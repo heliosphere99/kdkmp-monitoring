@@ -1,0 +1,288 @@
+@php
+    $fontConfig = \App\Services\DynamicConfigService::resolveFontConfig(kdkmp_setting('google_font', 'Plus Jakarta Sans'));
+    $font = $fontConfig['name'];
+    $fontUrl = $fontConfig['google_url'];
+    $geraiName = kdkmp_setting('gerai_name', 'KDKMP Desa Lawatan');
+    $appName = kdkmp_setting('app_name', 'KDKMP Monitoring');
+    $logoUrl = kdkmp_logo('logo_utama');
+    $user = auth()->user();
+
+    $navItems = [
+        ['key' => 'dashboard', 'label' => 'Beranda', 'route' => 'dashboard', 'pattern' => 'dashboard*', 'icon' => 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6'],
+        ['key' => 'absensi', 'label' => 'Absensi GPS', 'route' => 'absensi.index', 'pattern' => 'absensi*', 'icon' => 'M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z M15 11a3 3 0 11-6 0 3 3 0 016 0z'],
+        ['key' => 'absensi', 'label' => 'Papan Kehadiran', 'route' => 'absensi.board', 'pattern' => 'papan-kehadiran*', 'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01'],
+        ['key' => 'sdm', 'label' => 'Kepegawaian / SDM', 'route' => 'sdm.index', 'pattern' => 'sdm*', 'icon' => 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
+        ['key' => 'master', 'label' => 'Master Data', 'route' => 'master.index', 'pattern' => 'master*', 'icon' => 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4'],
+        ['key' => 'stb', 'label' => 'Penerimaan / STB', 'route' => 'stb.index', 'pattern' => 'stb*', 'icon' => 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4'],
+        ['key' => 'qc_gudang', 'label' => 'QC, Stok & Gas', 'route' => 'qc.index', 'pattern' => 'qc-gudang*', 'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4'],
+        ...(kdkmp_setting('enable_rack_module', '1') === '1' ? [
+            ['key' => 'rak', 'label' => 'Manajemen Rak', 'route' => 'rak.index', 'pattern' => 'rak', 'icon' => 'M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z'],
+            ['key' => 'rak', 'label' => 'Display & SO Rak', 'route' => 'rak.display.index', 'pattern' => 'rak/display*', 'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01'],
+        ] : []),
+        ['key' => 'penjualan', 'label' => 'Penjualan & Agrinas', 'route' => 'penjualan.index', 'pattern' => 'penjualan*', 'icon' => 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z'],
+        ['key' => 'operasional', 'label' => 'Operasional & Mitra', 'route' => 'operasional.index', 'pattern' => 'operasional*', 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
+        ['key' => 'dokumen', 'label' => 'Arsip Dokumen', 'route' => 'dokumen.index', 'pattern' => 'dokumen*', 'icon' => 'M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z'],
+        ['key' => 'surat', 'label' => 'Surat Masuk & Keluar', 'route' => 'surat.index', 'pattern' => 'surat*', 'icon' => 'M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'],
+        ['key' => 'kop_surat', 'label' => 'Kop Surat Otomatis', 'route' => 'kop-surat.index', 'pattern' => 'kop-surat*', 'icon' => 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
+        ['key' => 'laporan', 'label' => 'Laporan & SHU', 'route' => 'laporan.index', 'pattern' => 'laporan*', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
+        ['key' => 'laporan_eksternal', 'label' => 'Laporan Eksternal', 'route' => 'laporan-eksternal.index', 'pattern' => 'laporan-eksternal*', 'icon' => 'M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14'],
+        ['key' => 'analisis_tiktok', 'label' => 'Analisis TikTok', 'route' => 'analisis-tiktok.index', 'pattern' => 'analisis-tiktok*', 'icon' => 'M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z'],
+        ['key' => 'pengaturan', 'label' => 'Master Pengaturan', 'route' => 'pengaturan.index', 'pattern' => 'pengaturan*', 'icon' => 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z'],
+    ];
+@endphp
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="app-base" content="{{ url('/') }}">
+    <title>@yield('title', 'Beranda') - {{ $appName }}</title>
+    @if($logoUrl)
+        <link rel="icon" href="{{ $logoUrl }}">
+    @endif
+    @if($fontConfig['is_google'] && $fontUrl)
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="{{ $fontUrl }}" rel="stylesheet">
+    @endif
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <style>:root { --kdkmp-font: {!! $fontConfig['stack'] !!}; }</style>
+    @stack('styles')
+</head>
+<body class="bg-[#F4F7F6] text-slate-800 font-sans antialiased min-h-screen"
+    x-data="{
+        sidebarOpen: false,
+        onlineOpen: false,
+        userMenuOpen: false,
+        onlineCount: 1,
+        sessions: [],
+        async pingSession() {
+            try {
+                const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+                let netType = 'Unknown';
+                if (conn && conn.type) {
+                    netType = (conn.type === 'wifi' || conn.type === 'ethernet') ? 'WiFi' : 'Seluler';
+                } else if (conn && conn.effectiveType) {
+                    netType = conn.effectiveType === '4g' ? 'WiFi / 4G' : 'Seluler';
+                }
+                const res = await fetch('{{ route('session.heartbeat') }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content,
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        current_url: window.location.href,
+                        page_title: document.title.split(' - ')[0] || 'Beranda',
+                        network_type: netType
+                    })
+                });
+                if (res.status === 401) {
+                    window.location.href = '{{ route('login') }}';
+                    return;
+                }
+                if (res.ok) {
+                    const json = await res.json();
+                    this.onlineCount = json.online_count || 1;
+                    this.sessions = json.sessions || [];
+                }
+            } catch (e) {}
+        },
+        init() {
+            this.pingSession();
+            setInterval(() => this.pingSession(), 30000);
+        }
+    }"
+>
+    <x-toast />
+    <x-confirm-modal />
+    <x-image-lightbox />
+
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 bg-[#F4F7F6]/90 backdrop-blur-md border-b border-slate-200/70">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <button
+                    type="button"
+                    @click="sidebarOpen = !sidebarOpen"
+                    class="lg:hidden p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                >
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                </button>
+
+                <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5">
+                    @if($logoUrl)
+                        <img src="{{ $logoUrl }}" alt="Logo" class="h-9 w-9 rounded-xl object-contain bg-white p-1 border border-slate-200 shadow-2xs">
+                    @else
+                        <div class="h-9 w-9 rounded-xl bg-gradient-to-br from-[#134E5E] to-[#16A34A] text-white font-extrabold text-sm flex items-center justify-center shadow-xs">
+                            KD
+                        </div>
+                    @endif
+                    <div class="leading-tight">
+                        <div class="font-extrabold text-[#134E5E] text-base tracking-tight">{{ $appName }}</div>
+                        <div class="text-[11px] text-slate-500 font-medium hidden sm:block">{{ $geraiName }}</div>
+                    </div>
+                </a>
+            </div>
+
+            <div class="flex items-center gap-2.5 sm:gap-3">
+                <!-- Online Badge -->
+                <div class="relative">
+                    <button
+                        type="button"
+                        @click="onlineOpen = !onlineOpen"
+                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs hover:border-emerald-300 text-xs font-semibold text-slate-700 transition"
+                    >
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span class="hidden sm:inline">Online</span>
+                        <span class="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold" x-text="onlineCount"></span>
+                    </button>
+
+                    <div
+                        x-show="onlineOpen"
+                        x-cloak
+                        @click.outside="onlineOpen = false"
+                        class="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50"
+                    >
+                        <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                            <h4 class="text-sm font-bold text-slate-800">Pengguna Aktif Online</h4>
+                            <span class="text-[11px] text-emerald-600 font-semibold">Real-time</span>
+                        </div>
+                        <div class="mt-2.5 max-h-72 overflow-y-auto space-y-2">
+                            <template x-for="s in sessions" :key="s.session_id">
+                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div>
+                                            <span class="font-bold text-slate-800" x-text="s.user_name"></span>
+                                            <span class="ml-1 px-1.5 py-0.5 rounded bg-[#134E5E]/10 text-[#134E5E] text-[10px] font-semibold" x-text="s.jabatan"></span>
+                                        </div>
+                                        @if($user?->isManager())
+                                            <form x-show="!s.is_current" :action="window.appUrl(`/session/${s.id}/force-logout`)" method="POST" data-confirm="Putus paksa sesi perangkat ini?">
+                                                @csrf
+                                                <button type="submit" class="px-2 py-0.5 rounded bg-rose-100 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-semibold transition">
+                                                    Force Logout
+                                                </button>
+                                            </form>
+                                        @endif
+                                    </div>
+                                    <div class="text-slate-600 mt-1">Halaman: <strong x-text="s.page_title"></strong></div>
+                                    <div class="text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
+                                        <span x-text="s.device"></span>
+                                        <span>•</span>
+                                        <span x-text="'IP: ' + s.ip_address"></span>
+                                        <span>•</span>
+                                        <span x-text="s.network_type"></span>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- User Profile Dropdown -->
+                <div class="relative">
+                    <button
+                        type="button"
+                        @click="userMenuOpen = !userMenuOpen"
+                        class="inline-flex items-center gap-2.5 pl-2.5 pr-3 py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs hover:bg-slate-50 transition"
+                    >
+                        <div class="w-7 h-7 rounded-full bg-[#134E5E] text-white text-xs font-bold flex items-center justify-center">
+                            {{ strtoupper(substr($user->name ?? 'U', 0, 1)) }}
+                        </div>
+                        <div class="text-left hidden sm:block leading-tight">
+                            <div class="text-xs font-bold text-slate-800">{{ $user->name ?? '' }}</div>
+                            <div class="text-[10px] text-slate-500">{{ $user->role_jabatan ?? '' }}</div>
+                        </div>
+                        <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+
+                    <div
+                        x-show="userMenuOpen"
+                        x-cloak
+                        @click.outside="userMenuOpen = false"
+                        class="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 text-sm"
+                    >
+                        <div class="px-4 py-2 border-b border-slate-100">
+                            <div class="font-bold text-slate-800 truncate">{{ $user->name }}</div>
+                            <div class="text-xs text-slate-500 truncate">{{ $user->email }}</div>
+                        </div>
+                        <a href="{{ route('absensi.index') }}" class="block px-4 py-2 text-xs text-slate-700 hover:bg-slate-50">Absensi Hari Ini</a>
+                        @if(kdkmp_can('pengaturan'))
+                            <a href="{{ route('pengaturan.index') }}" class="block px-4 py-2 text-xs text-slate-700 hover:bg-slate-50">Pengaturan Sistem</a>
+                        @endif
+                        <form method="POST" action="{{ route('logout') }}" class="border-t border-slate-100 mt-1 pt-1">
+                            @csrf
+                            <button type="submit" class="w-full text-left px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50">
+                                Keluar / Logout
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 flex gap-6 items-start">
+        <!-- Mobile Sidebar Backdrop -->
+        <div
+            x-show="sidebarOpen"
+            x-cloak
+            @click="sidebarOpen = false"
+            class="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+        ></div>
+
+        <!-- Floating Rounded Sidebar (Simkopdes Style) -->
+        <aside
+            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
+            class="fixed lg:sticky top-4 lg:top-20 left-4 lg:left-auto z-50 lg:z-20 w-64 flex-shrink-0 transition-transform duration-200 ease-out"
+        >
+            <div class="bg-gradient-to-b from-[#134E5E] to-[#0F3D4C] text-white rounded-2xl shadow-lg p-3 max-h-[calc(100vh-6rem)] overflow-y-auto">
+                <div class="px-2.5 pb-2.5 mb-2 border-b border-white/15 flex items-center justify-between lg:hidden">
+                    <span class="font-bold text-sm">Menu Navigasi</span>
+                    <button @click="sidebarOpen = false" class="text-white/80 hover:text-white p-1">✕</button>
+                </div>
+
+                <nav class="space-y-1">
+                    @foreach($navItems as $item)
+                        @if(kdkmp_can($item['key'], 'can_view'))
+                            @php $active = request()->is($item['pattern']); @endphp
+                            <a
+                                href="{{ route($item['route']) }}"
+                                class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition {{ $active ? 'bg-white text-[#134E5E] font-bold shadow-sm' : 'text-white/90 hover:bg-white/10 hover:text-white' }}"
+                            >
+                                <svg class="w-4 h-4 flex-shrink-0 {{ $active ? 'text-[#16A34A]' : 'text-white/80' }}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="{{ $item['icon'] }}"/>
+                                </svg>
+                                <span class="truncate">{{ $item['label'] }}</span>
+                            </a>
+                        @endif
+                    @endforeach
+                </nav>
+
+                <div class="mt-4 pt-3 border-t border-white/15 px-2 text-[11px] text-white/65">
+                    <div>Zona Waktu: <strong class="text-white/90">{{ kdkmp_tz_label() }}</strong></div>
+                    <div class="mt-0.5 truncate">{{ $geraiName }}</div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Page Content -->
+        <main class="flex-1 min-w-0 space-y-5 pb-10">
+            @hasSection('subtabs')
+                <div class="bg-white rounded-2xl border border-slate-200/70 px-4 pt-2 shadow-2xs overflow-x-auto">
+                    <div class="flex items-center gap-6 whitespace-nowrap">
+                        @yield('subtabs')
+                    </div>
+                </div>
+            @endif
+
+            @yield('content')
+        </main>
+    </div>
+
+    @stack('scripts')
+</body>
+</html>

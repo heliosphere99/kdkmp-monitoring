@@ -1,0 +1,1339 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AgrinasTransfer;
+use App\Models\Customer;
+use App\Models\GasCirculationLog;
+use App\Models\GasCylinderBalance;
+use App\Models\PaymentMethod;
+use App\Models\Product;
+use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\ShiftReconciliation;
+use App\Services\DynamicConfigService;
+use App\Services\HybridMediaService;
+use App\Services\QrService;
+use App\Services\SalesAnalyticsService;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+
+class SalesController extends Controller
+{
+    public function index(Request $request, SalesAnalyticsService $analytics)
+    {
+        $tab = $request->query('tab', 'penjualan');
+        $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+            ? (int) $request->query('per_page', 10) : 10;
+        $q = trim((string) $request->query('q', ''));
+        $sort = (string) $request->query('sort', '');
+        $dir = strtolower((string) $request->query('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $todayStr = now($tz)->toDateString();
+        $isAnalyticsTab = in_array($tab, ['riwayat-konsumen', 'penjualan-barang'], true);
+        $defaultStart = $isAnalyticsTab ? now($tz)->startOfMonth()->toDateString() : $todayStr;
+        $defaultEnd = $isAnalyticsTab ? now($tz)->endOfMonth()->toDateString() : $todayStr;
+
+        $startDate = $request->query('start_date') ?: ($request->query('tanggal') ?: $defaultStart);
+        $endDate = $request->query('end_date') ?: ($request->query('tanggal') ?: $defaultEnd);
+
+        $statusKonsumen = (string) $request->query('status_konsumen', '');
+        $asalWilayah = (string) $request->query('asal_wilayah', '');
+
+        $products = Product::with('unit')->where('is_active', true)->orderBy('nama')->get();
+        $customers = Customer::where('is_active', true)->orderBy('nama_lengkap')->get();
+        $paymentMethods = PaymentMethod::where('is_active', true)->orderBy('tipe')->orderBy('nama')->get();
+        $nextNoNota = $this->generateNextNoNota();
+
+        $sales = null;
+        $shifts = null;
+        $activeOpenShift = ShiftReconciliation::with('opener')
+            ->where('status', 'open')
+            ->latest('tanggal')
+            ->first();
+        $pendingShiftSummary = null;
+        $pendingNonTunaiSales = collect();
+        $transfers = null;
+        $rekapAgrinas = null;
+        $unpaidAgrinasShifts = collect();
+        $closedShiftsForSelect = collect();
+        $unclosedAgrinasTotal = 0.0;
+        $customerHistoryPaginated = null;
+        $customerHistorySummary = null;
+        $productSalesPaginated = null;
+        $productSalesTopChart = collect();
+        $productSalesSummary = null;
+        $salesStatsRows = collect();
+        $salesStatsPaginated = null;
+        $salesStatsSummary = null;
+
+        if ($tab === 'penjualan') {
+            $query = Sale::with(['customer', 'cashier', 'paymentMethod', 'shiftReconciliation', 'items.product.unit'])
+                ->whereDate('tanggal_transaksi', '>=', $startDate)
+                ->whereDate('tanggal_transaksi', '<=', $endDate);
+            if ($q !== '') {
+                $query->where(function ($sub) use ($q) {
+                    $sub->where('no_nota', 'like', "%{$q}%")
+                        ->orWhereHas('customer', fn ($c) => $c->where('nama_lengkap', 'like', "%{$q}%"));
+                });
+            }
+            if ($tipe = $request->query('tipe_pembayaran')) {
+                $query->where('tipe_pembayaran', $tipe);
+            }
+            if ($pmId = $request->query('payment_method_id')) {
+                $query->where('payment_method_id', (int) $pmId);
+            }
+            if ($segmenBarang = $request->query('segmen_barang')) {
+                $query->whereHas('items.product', fn ($pq) => $pq->filterSegment($segmenBarang));
+            }
+            if ($request->query('pupuk') === '1') {
+                $query->where('has_pupuk_subsidi', true);
+            }
+            if ($statusKonsumen === 'anggota') {
+                $query->whereHas('customer', fn ($c) => $c->where('is_anggota_koperasi', true));
+            } elseif ($statusKonsumen === 'petani') {
+                $query->whereHas('customer', fn ($c) => $c->where('is_petani_erdkk', true));
+            } elseif ($statusKonsumen === 'non_anggota') {
+                $query->where(function ($sub) {
+                    $sub->whereNull('customer_id')
+                        ->orWhereHas('customer', fn ($c) => $c->where('is_anggota_koperasi', false));
+                });
+            }
+            if ($asalWilayah === 'Warga Desa' || $asalWilayah === 'Luar Desa') {
+                $query->whereHas('customer', fn ($c) => $c->where('asal_wilayah', $asalWilayah));
+            } elseif ($asalWilayah === 'umum') {
+                $query->whereNull('customer_id');
+            }
+            if (in_array($sort, ['no_nota', 'tanggal_transaksi', 'total_grand', 'tipe_pembayaran'], true)) {
+                $query->orderBy($sort, $dir);
+            } else {
+                $query->latest('tanggal_transaksi');
+            }
+            $sales = $query->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'riwayat-konsumen') {
+            $res = $analytics->buildCustomerPurchaseHistory($startDate, $endDate, $statusKonsumen, $asalWilayah, $q);
+            $customerHistoryPaginated = $analytics->paginateCollection($res['rows'], $perPage, $request);
+            $customerHistorySummary = $res['summary'];
+        } elseif ($tab === 'penjualan-barang') {
+            $kategori = (string) $request->query('kategori', '');
+            $sumber = (string) $request->query('sumber_barang', '');
+            $segmenBarang = (string) $request->query('segmen_barang', '');
+            $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+            $res = $analytics->buildProductSalesAnalytics(
+                $startDate,
+                $endDate,
+                $kategori,
+                $sumber,
+                $q,
+                $sort ?: 'qty_terjual',
+                $request->has('sort') ? $dir : 'desc',
+                $segmenBarang,
+                $pmId
+            );
+            $productSalesPaginated = $analytics->paginateCollection($res['rows'], $perPage, $request);
+            $productSalesTopChart = $res['topChart'];
+            $productSalesSummary = $res['summary'];
+        } elseif ($tab === 'statistik') {
+            $periode = $request->query('periode', 'bulanan');
+            $tahun = (int) ($request->query('tahun') ?: now($tz)->year);
+            $bulan = (int) ($request->query('bulan') ?: now($tz)->month);
+            $compareTahun = $request->filled('compare_tahun') ? (int) $request->query('compare_tahun') : null;
+            $compareBulan = $request->filled('compare_bulan') ? (int) $request->query('compare_bulan') : null;
+            $sumber = (string) $request->query('sumber_barang', '');
+            $tipe = (string) $request->query('tipe_pembayaran', '');
+            $segmenBarang = (string) $request->query('segmen_barang', '');
+            $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+
+            $res = $analytics->buildSalesStatistics($periode, $tahun, $bulan, $compareTahun, $compareBulan, $sumber, $tipe, $segmenBarang, $pmId);
+            $salesStatsRows = $res['rows'];
+            $salesStatsPaginated = $analytics->paginateCollection($res['rows'], $perPage, $request);
+            $salesStatsSummary = $res['summary'];
+        } elseif ($tab === 'tutup-shift') {
+
+            $openSales = Sale::with(['customer', 'cashier', 'paymentMethod', 'items.product'])
+                ->where('shift_reconciled', false)
+                ->latest('tanggal_transaksi')
+                ->get();
+
+            $pendingShiftSummary = $this->computeShiftMetrics($openSales);
+            $pendingNonTunaiSales = $openSales->where('tipe_pembayaran', 'non_tunai')->values();
+
+            $shiftQuery = ShiftReconciliation::with(['user', 'opener', 'agrinasTransfers', 'sales.customer', 'sales.paymentMethod', 'sales.items.product.unit'])
+                ->where('status', 'closed');
+            if ($q !== '') {
+                $shiftQuery->where('shift_nama', 'like', "%{$q}%");
+            }
+            if ($tgl = $request->query('tanggal')) {
+                $shiftQuery->whereDate('tanggal', $tgl);
+            }
+            $shifts = $shiftQuery->latest('tanggal')->latest('closed_at')->paginate($perPage)->withQueryString();
+            $shifts->getCollection()->transform(function (ShiftReconciliation $sh) {
+                $breakdowns = $this->buildShiftBreakdowns($sh);
+                $sh->items_breakdown = $breakdowns['items'];
+                $sh->customers_breakdown = $breakdowns['customers'];
+
+                return $sh;
+            });
+        } elseif ($tab === 'setoran-agrinas') {
+            $totalOmzetAgrinas = (float) Sale::sum('total_agrinas');
+            $totalTunaiAgrinas = (float) Sale::where('tipe_pembayaran', 'tunai')->sum('total_agrinas');
+            $totalNonTunaiAgrinas = (float) Sale::where('tipe_pembayaran', 'non_tunai')->sum('total_agrinas');
+            $totalSetorAgrinas = (float) AgrinasTransfer::sum('nominal');
+            $rekapAgrinas = [
+                'total_omzet' => $totalOmzetAgrinas,
+                'total_tunai_wajib' => $totalTunaiAgrinas,
+                'total_non_tunai' => $totalNonTunaiAgrinas,
+                'total_disetor' => $totalSetorAgrinas,
+                'belum_disetor' => $totalTunaiAgrinas - $totalSetorAgrinas,
+            ];
+
+            $closedAgrinasShifts = ShiftReconciliation::with(['agrinasTransfers', 'sales'])
+                ->where('status', 'closed')
+                ->orderByDesc('tanggal')
+                ->orderByDesc('closed_at')
+                ->get()
+                ->map(function ($sh) {
+                    $wajibTunai = $sh->sales->isNotEmpty()
+                        ? (float) $sh->sales->where('tipe_pembayaran', 'tunai')->sum('total_agrinas')
+                        : (float) $sh->total_agrinas;
+                    $nonTunaiAuto = (float) $sh->sales->where('tipe_pembayaran', 'non_tunai')->sum('total_agrinas');
+                    $disetor = (float) $sh->agrinasTransfers->sum('nominal');
+                    $sisa = max(0, $wajibTunai - $disetor);
+                    $sh->agrinas_wajib = $wajibTunai;
+                    $sh->agrinas_non_tunai = $nonTunaiAuto;
+                    $sh->agrinas_disetor = $disetor;
+                    $sh->agrinas_sisa = $sisa;
+                    return $sh;
+                });
+
+            $unpaidAgrinasShifts = $closedAgrinasShifts->filter(fn ($sh) => $sh->agrinas_wajib > 0 && $sh->agrinas_sisa > 0)->values();
+            $closedShiftsForSelect = $closedAgrinasShifts->values();
+            $unclosedAgrinasTotal = (float) Sale::where('shift_reconciled', false)
+                ->where('tipe_pembayaran', 'tunai')
+                ->sum('total_agrinas');
+
+            $tfQuery = AgrinasTransfer::with(['creator', 'verifier', 'shiftReconciliation']);
+            if ($q !== '') {
+                $tfQuery->where(function ($sub) use ($q) {
+                    $sub->where('bank_tujuan', 'like', "%{$q}%")
+                        ->orWhere('nomor_referensi', 'like', "%{$q}%")
+                        ->orWhere('catatan', 'like', "%{$q}%");
+                });
+            }
+            if ($status = $request->query('status_verifikasi')) {
+                $tfQuery->where('status_verifikasi', $status);
+            }
+            if ($tglShift = $request->query('tanggal_shift')) {
+                $tfQuery->whereDate('tanggal_shift', $tglShift);
+            }
+            if (in_array($sort, ['tanggal_transfer', 'tanggal_shift', 'nominal', 'bank_tujuan', 'status_verifikasi'], true)) {
+                $tfQuery->orderBy($sort, $dir);
+            } else {
+                $tfQuery->latest('tanggal_transfer');
+            }
+            $transfers = $tfQuery->paginate($perPage)->withQueryString();
+        }
+
+        return view('penjualan.index', compact(
+            'tab',
+            'products',
+            'customers',
+            'paymentMethods',
+            'nextNoNota',
+            'sales',
+            'shifts',
+            'activeOpenShift',
+            'pendingShiftSummary',
+            'pendingNonTunaiSales',
+            'transfers',
+            'rekapAgrinas',
+            'unpaidAgrinasShifts',
+            'closedShiftsForSelect',
+            'unclosedAgrinasTotal',
+            'startDate',
+            'endDate',
+            'statusKonsumen',
+            'asalWilayah',
+            'customerHistoryPaginated',
+            'customerHistorySummary',
+            'productSalesPaginated',
+            'productSalesTopChart',
+            'productSalesSummary',
+            'salesStatsRows',
+            'salesStatsPaginated',
+            'salesStatsSummary'
+        ));
+    }
+
+    public function storeSale(Request $request, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'no_nota' => 'required|string|max:60|unique:sales,no_nota',
+            'tanggal_transaksi' => 'required|date',
+            'customer_id' => 'nullable|exists:customers,id',
+            'payment_method_id' => 'required|exists:payment_methods,id',
+            'uang_diterima' => 'nullable|numeric|min:0',
+            'musim_tanam' => 'nullable|in:MT 1,MT 2,MT 3',
+            'status_pengambilan_pupuk' => 'nullable|in:Diambil Langsung,Diwakilkan',
+            'nama_pengambil' => 'nullable|string|max:120',
+            'catatan' => 'nullable|string|max:500',
+            'foto_penyerahan_pupuk' => 'nullable|array|max:5',
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.qty' => 'required|integer|min:1',
+            'items.*.harga_satuan' => 'nullable|numeric|min:0',
+        ]);
+
+        $saleDate = Carbon::parse($data['tanggal_transaksi'])->toDateString();
+        $openShift = ShiftReconciliation::where('status', 'open')
+            ->whereDate('tanggal', $saleDate)
+            ->first()
+            ?? ShiftReconciliation::where('status', 'open')->latest('tanggal')->first();
+
+        if (! $openShift) {
+            return back()->withInput()->with('error', 'Penjualan tidak dapat dilakukan sebelum Open Shift! Silakan lakukan Open Shift terlebih dahulu.');
+        }
+
+        $paymentMethod = PaymentMethod::findOrFail($data['payment_method_id']);
+        $customer = ! empty($data['customer_id']) ? Customer::find($data['customer_id']) : null;
+
+        $totalAgrinas = 0;
+        $totalUmkm = 0;
+        $hasPupuk = false;
+        $preparedItems = [];
+
+        foreach ($data['items'] as $row) {
+            $product = Product::findOrFail($row['product_id']);
+            $qty = max(1, (int) $row['qty']);
+            // Harga default mengikuti Master Produk pada saat input kasir baru
+            $harga = (float) $product->harga_jual;
+            $sub = $qty * $harga;
+
+            if ($product->sumber_barang === 'AGRINAS') {
+                $totalAgrinas += $sub;
+            } else {
+                $totalUmkm += $sub;
+            }
+
+            if ($product->is_pupuk_subsidi) {
+                $hasPupuk = true;
+            }
+
+            $preparedItems[] = [
+                'product' => $product,
+                'qty' => $qty,
+                'harga' => $harga,
+                'subtotal' => $sub,
+            ];
+        }
+
+        if ($customer && $customer->is_petani_erdkk) {
+            $hasPupuk = $hasPupuk || collect($preparedItems)->contains(fn ($i) => $i['product']->is_pupuk_subsidi);
+        }
+
+        $totalGrand = $totalAgrinas + $totalUmkm;
+        $uangDiterima = $request->filled('uang_diterima') ? (float) $data['uang_diterima'] : $totalGrand;
+        $kembalian = $paymentMethod->tipe === 'tunai' ? max(0, $uangDiterima - $totalGrand) : 0;
+
+        $pupukPhotos = $hasPupuk
+            ? $media->processUploaderItems([], $request->input('foto_penyerahan_pupuk', []), 'pupuk', "Penebusan Pupuk {$data['no_nota']}", 5)
+            : [];
+
+        DB::transaction(function () use ($request, $data, $openShift, $paymentMethod, $totalAgrinas, $totalUmkm, $totalGrand, $uangDiterima, $kembalian, $hasPupuk, $pupukPhotos, $preparedItems) {
+            $sale = Sale::create([
+                'no_nota' => strtoupper(trim($data['no_nota'])),
+                'tanggal_transaksi' => $data['tanggal_transaksi'],
+                'customer_id' => ($data['customer_id'] ?? null) ?: null,
+                'user_id' => $request->user()->id,
+                'payment_method_id' => $paymentMethod->id,
+                'tipe_pembayaran' => $paymentMethod->tipe,
+                'total_agrinas' => $totalAgrinas,
+                'total_umkm' => $totalUmkm,
+                'total_grand' => $totalGrand,
+                'uang_diterima' => $uangDiterima,
+                'kembalian' => $kembalian,
+                'has_pupuk_subsidi' => $hasPupuk,
+                'musim_tanam' => $hasPupuk ? ($data['musim_tanam'] ?? 'MT 1') : null,
+                'status_pengambilan_pupuk' => $hasPupuk ? ($data['status_pengambilan_pupuk'] ?? 'Diambil Langsung') : null,
+                'nama_pengambil' => $hasPupuk ? ($data['nama_pengambil'] ?? null) : null,
+                'foto_penyerahan_pupuk' => $pupukPhotos,
+                'shift_reconciliation_id' => $openShift->id,
+                'catatan' => $data['catatan'] ?? null,
+            ]);
+
+            foreach ($preparedItems as $item) {
+                /** @var Product $prod */
+                $prod = $item['product'];
+                SaleItem::create([
+                    'sale_id' => $sale->id,
+                    'product_id' => $prod->id,
+                    'sumber_barang' => $prod->sumber_barang,
+                    'qty' => $item['qty'],
+                    'harga_satuan' => $item['harga'],
+                    'subtotal' => $item['subtotal'],
+                ]);
+
+                $this->adjustStockAndGas($prod, (int) $item['qty'], "Penjualan {$sale->no_nota}", $request->user()->id, $data['tanggal_transaksi']);
+            }
+        });
+
+        return redirect()->route('penjualan.index', ['tab' => 'penjualan'])
+            ->with('success', "Transaksi penjualan {$data['no_nota']} berhasil disimpan.");
+    }
+
+    public function updateSale(Request $request, Sale $sale, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'no_nota' => 'required|string|max:60|unique:sales,no_nota,'.$sale->id,
+            'tanggal_transaksi' => 'required|date',
+            'customer_id' => 'nullable|exists:customers,id',
+            'payment_method_id' => 'required|exists:payment_methods,id',
+            'uang_diterima' => 'nullable|numeric|min:0',
+            'musim_tanam' => 'nullable|in:MT 1,MT 2,MT 3',
+            'status_pengambilan_pupuk' => 'nullable|in:Diambil Langsung,Diwakilkan',
+            'nama_pengambil' => 'nullable|string|max:120',
+            'catatan' => 'nullable|string|max:500',
+            'foto_penyerahan_pupuk' => 'nullable|array|max:5',
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.qty' => 'required|integer|min:1',
+            'items.*.harga_satuan' => 'required|numeric|min:0',
+        ]);
+
+        $paymentMethod = PaymentMethod::findOrFail($data['payment_method_id']);
+        $customer = ! empty($data['customer_id']) ? Customer::find($data['customer_id']) : null;
+
+        $totalAgrinas = 0;
+        $totalUmkm = 0;
+        $hasPupuk = false;
+        $preparedItems = [];
+
+        foreach ($data['items'] as $row) {
+            $product = Product::findOrFail($row['product_id']);
+            $qty = max(1, (int) $row['qty']);
+            // Pada mode Edit/Koreksi, harga satuan dapat dikoreksi sesuai catatan rekap
+            $harga = max(0.0, (float) $row['harga_satuan']);
+            $sub = $qty * $harga;
+
+            if ($product->sumber_barang === 'AGRINAS') {
+                $totalAgrinas += $sub;
+            } else {
+                $totalUmkm += $sub;
+            }
+
+            if ($product->is_pupuk_subsidi) {
+                $hasPupuk = true;
+            }
+
+            $preparedItems[] = [
+                'product' => $product,
+                'qty' => $qty,
+                'harga' => $harga,
+                'subtotal' => $sub,
+            ];
+        }
+
+        if ($customer && $customer->is_petani_erdkk) {
+            $hasPupuk = $hasPupuk || collect($preparedItems)->contains(fn ($i) => $i['product']->is_pupuk_subsidi);
+        }
+
+        $totalGrand = $totalAgrinas + $totalUmkm;
+        $uangDiterima = $request->filled('uang_diterima') ? (float) $data['uang_diterima'] : $totalGrand;
+        $kembalian = $paymentMethod->tipe === 'tunai' ? max(0, $uangDiterima - $totalGrand) : 0;
+
+        $pupukPhotos = $hasPupuk
+            ? ($request->has('foto_penyerahan_pupuk__submitted')
+                ? $media->processUploaderItems($sale->foto_penyerahan_pupuk ?? [], $request->input('foto_penyerahan_pupuk', []), 'pupuk', "Koreksi Pupuk {$data['no_nota']}", 5)
+                : ($sale->foto_penyerahan_pupuk ?? []))
+            : [];
+
+        DB::transaction(function () use ($request, $sale, $data, $paymentMethod, $totalAgrinas, $totalUmkm, $totalGrand, $uangDiterima, $kembalian, $hasPupuk, $pupukPhotos, $preparedItems) {
+            $sale->load('items.product');
+            foreach ($sale->items as $oldItem) {
+                if ($oldItem->product) {
+                    $this->adjustStockAndGas($oldItem->product, -(int) round((float) $oldItem->qty), "Reversal Koreksi {$sale->no_nota}", $request->user()->id, $sale->tanggal_transaksi);
+                }
+            }
+            $sale->items()->delete();
+
+            $sale->update([
+                'no_nota' => strtoupper(trim($data['no_nota'])),
+                'tanggal_transaksi' => $data['tanggal_transaksi'],
+                'customer_id' => ($data['customer_id'] ?? null) ?: null,
+                'payment_method_id' => $paymentMethod->id,
+                'tipe_pembayaran' => $paymentMethod->tipe,
+                'total_agrinas' => $totalAgrinas,
+                'total_umkm' => $totalUmkm,
+                'total_grand' => $totalGrand,
+                'uang_diterima' => $uangDiterima,
+                'kembalian' => $kembalian,
+                'has_pupuk_subsidi' => $hasPupuk,
+                'musim_tanam' => $hasPupuk ? ($data['musim_tanam'] ?? 'MT 1') : null,
+                'status_pengambilan_pupuk' => $hasPupuk ? ($data['status_pengambilan_pupuk'] ?? 'Diambil Langsung') : null,
+                'nama_pengambil' => $hasPupuk ? ($data['nama_pengambil'] ?? null) : null,
+                'foto_penyerahan_pupuk' => $pupukPhotos,
+                'catatan' => $data['catatan'] ?? null,
+            ]);
+
+            foreach ($preparedItems as $item) {
+                /** @var Product $prod */
+                $prod = $item['product']->fresh();
+                SaleItem::create([
+                    'sale_id' => $sale->id,
+                    'product_id' => $prod->id,
+                    'sumber_barang' => $prod->sumber_barang,
+                    'qty' => $item['qty'],
+                    'harga_satuan' => $item['harga'],
+                    'subtotal' => $item['subtotal'],
+                ]);
+
+                $this->adjustStockAndGas($prod, (int) $item['qty'], "Koreksi Penjualan {$sale->no_nota}", $request->user()->id, $data['tanggal_transaksi']);
+            }
+
+            $this->recalculateShiftMetricsIfLinked($sale->shift_reconciliation_id);
+        });
+
+        return back()->with('success', "Transaksi penjualan {$sale->no_nota} berhasil dikoreksi / diperbarui.");
+    }
+
+    public function destroySale(Request $request, Sale $sale)
+    {
+        $noNota = $sale->no_nota;
+        DB::transaction(function () use ($request, $sale) {
+            $shiftId = $sale->shift_reconciliation_id;
+            $sale->load('items.product');
+            foreach ($sale->items as $oldItem) {
+                if ($oldItem->product) {
+                    $this->adjustStockAndGas($oldItem->product, -(int) round((float) $oldItem->qty), "Hapus Penjualan {$sale->no_nota}", $request->user()->id, $sale->tanggal_transaksi);
+                }
+            }
+            $sale->items()->delete();
+            $sale->delete();
+
+            $this->recalculateShiftMetricsIfLinked($shiftId);
+        });
+
+        return back()->with('success', "Transaksi penjualan {$noNota} berhasil dihapus dan stok dikembalikan.");
+    }
+
+    public function openShift(Request $request)
+    {
+        $data = $request->validate([
+            'tanggal' => 'required|date',
+        ]);
+
+        $date = Carbon::parse($data['tanggal']);
+        $dateStr = $date->toDateString();
+
+        $existingOpen = ShiftReconciliation::where('status', 'open')
+            ->whereDate('tanggal', $dateStr)
+            ->first();
+
+        if ($existingOpen) {
+            return redirect()->route('penjualan.index', ['tab' => 'tutup-shift'])
+                ->with('warning', "{$existingOpen->shift_nama} sudah dalam status BUKA.");
+        }
+
+        DB::transaction(function () use ($request, $date, $dateStr) {
+            $shift = ShiftReconciliation::create([
+                'tanggal' => $dateStr,
+                'shift_nama' => $this->formatDailyShiftName($date),
+                'user_id' => $request->user()->id,
+                'status' => 'open',
+                'opened_at' => now(),
+                'opened_by' => $request->user()->id,
+            ]);
+
+            Sale::where('shift_reconciled', false)
+                ->whereDate('tanggal_transaksi', $dateStr)
+                ->whereNull('shift_reconciliation_id')
+                ->update(['shift_reconciliation_id' => $shift->id]);
+        });
+
+        return redirect()->route('penjualan.index', ['tab' => 'tutup-shift'])
+            ->with('success', $this->formatDailyShiftName($date).' berhasil dibuka.');
+    }
+
+    public function closeShift(Request $request)
+    {
+        $data = $request->validate([
+            'tanggal' => 'nullable|date',
+            'shift_nama' => 'nullable|string|max:80',
+            'tunai_fisik_laci' => 'required|numeric|min:0',
+            'catatan' => 'nullable|string|max:500',
+        ]);
+
+        $openShift = ShiftReconciliation::where('status', 'open')
+            ->when(! empty($data['tanggal']), fn ($q) => $q->whereDate('tanggal', $data['tanggal']))
+            ->latest('tanggal')
+            ->first();
+
+        $targetDate = ! empty($data['tanggal'])
+            ? Carbon::parse($data['tanggal'])
+            : ($openShift?->tanggal ? Carbon::parse($openShift->tanggal) : now());
+
+        $openSalesQuery = Sale::with(['paymentMethod', 'items.product'])
+            ->where('shift_reconciled', false);
+
+        if ($request->boolean('filter_by_tanggal') && ! empty($data['tanggal'])) {
+            $openSalesQuery->whereDate('tanggal_transaksi', $targetDate->toDateString());
+        }
+
+        $openSales = $openSalesQuery->get();
+        if ($openSales->isEmpty() && ! $openShift) {
+            return back()->with('warning', 'Tidak ada transaksi penjualan baru atau shift terbuka yang perlu direkonsiliasi.');
+        }
+
+        $metrics = $this->computeShiftMetrics($openSales);
+        $fisik = (float) $data['tunai_fisik_laci'];
+        $shiftName = trim((string) ($data['shift_nama'] ?? '')) ?: ($openShift?->shift_nama ?: $this->formatDailyShiftName($targetDate));
+
+        DB::transaction(function () use ($request, $data, $openShift, $targetDate, $shiftName, $metrics, $fisik, $openSales) {
+            $payload = [
+                'tanggal' => $targetDate->toDateString(),
+                'shift_nama' => $shiftName,
+                'user_id' => $request->user()->id,
+                'status' => 'closed',
+                'total_penjualan_sistem' => $metrics['total'],
+                'total_tunai_sistem' => $metrics['tunai'],
+                'total_non_tunai_sistem' => $metrics['non_tunai'],
+                'total_agrinas' => $metrics['total_agrinas'],
+                'total_umkm' => $metrics['total_umkm'],
+                'total_hpp' => $metrics['total_hpp'],
+                'total_keuntungan' => $metrics['total_keuntungan'],
+                'rincian_pembayaran' => $metrics['payment_breakdown'],
+                'tunai_fisik_laci' => $fisik,
+                'selisih' => $fisik - $metrics['tunai'],
+                'catatan' => $data['catatan'] ?? null,
+                'closed_at' => now(),
+            ];
+
+            if ($openShift) {
+                $openShift->update($payload);
+                $shift = $openShift;
+            } else {
+                $payload['opened_at'] = $openSales->min('tanggal_transaksi') ?? now();
+                $payload['opened_by'] = $request->user()->id;
+                $shift = ShiftReconciliation::create($payload);
+            }
+
+            if ($openSales->isNotEmpty()) {
+                Sale::whereIn('id', $openSales->pluck('id'))
+                    ->update([
+                        'shift_reconciled' => true,
+                        'shift_reconciliation_id' => $shift->id,
+                    ]);
+            }
+        });
+
+        return redirect()->route('penjualan.index', ['tab' => 'tutup-shift'])
+            ->with('success', "Rekonsiliasi {$shiftName} berhasil disimpan.");
+    }
+
+    public function shiftSalesPrint(Request $request, ShiftReconciliation $shift, DynamicConfigService $configService)
+    {
+        $mode = in_array($request->query('mode'), ['barang', 'konsumen'], true)
+            ? $request->query('mode')
+            : 'barang';
+
+        $shift->load(['user', 'opener', 'sales.customer', 'sales.paymentMethod', 'sales.items.product.unit']);
+        $breakdowns = $this->buildShiftBreakdowns($shift);
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+
+        return view('penjualan.shift-print', array_merge($configService->kopSuratWebData(), [
+            'settings' => $configService->all(),
+            'shift' => $shift,
+            'mode' => $mode,
+            'itemsBreakdown' => $breakdowns['items'],
+            'customersBreakdown' => $breakdowns['customers'],
+            'printedAt' => format_tanggal_id(now($tz), true),
+        ]));
+    }
+
+    public function printCustomerHistory(
+        Request $request,
+        DynamicConfigService $configService,
+        SalesAnalyticsService $analytics
+    ) {
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $startDate = $request->query('start_date') ?: now($tz)->startOfMonth()->toDateString();
+        $endDate = $request->query('end_date') ?: now($tz)->endOfMonth()->toDateString();
+        $key = (string) $request->query('key', '');
+
+        $res = $analytics->buildCustomerPurchaseHistory($startDate, $endDate);
+        $customerRow = $res['rows']->firstWhere('key', $key);
+        abort_if(! $customerRow, 404, 'Riwayat pembelian customer tidak ditemukan.');
+
+        return view('components.customer-history-print', array_merge($configService->kopSuratWebData(), [
+            'settings' => $configService->all(),
+            'docTitle' => 'RIWAYAT PEMBELIAN CUSTOMER',
+            'backUrl' => route('penjualan.index', ['tab' => 'riwayat-konsumen', 'start_date' => $startDate, 'end_date' => $endDate]),
+            'customerRow' => $customerRow,
+            'startDate' => $startDate,
+            'endDate' => $endDate,
+            'printedAt' => format_tanggal_id(now($tz), true),
+        ]));
+    }
+
+    public function printProductSales(
+        Request $request,
+        DynamicConfigService $configService,
+        SalesAnalyticsService $analytics
+    ) {
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $startDate = $request->query('start_date') ?: now($tz)->startOfMonth()->toDateString();
+        $endDate = $request->query('end_date') ?: now($tz)->endOfMonth()->toDateString();
+        $kategori = (string) $request->query('kategori', '');
+        $sumber = (string) $request->query('sumber_barang', '');
+        $segmenBarang = (string) $request->query('segmen_barang', '');
+        $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+        $q = trim((string) $request->query('q', ''));
+
+        $res = $analytics->buildProductSalesAnalytics($startDate, $endDate, $kategori, $sumber, $q, 'qty_terjual', 'desc', $segmenBarang, $pmId);
+
+        return view('penjualan.barang-print', array_merge($configService->kopSuratWebData(), [
+            'settings' => $configService->all(),
+            'rows' => $res['rows'],
+            'summary' => $res['summary'],
+            'startDate' => $startDate,
+            'endDate' => $endDate,
+            'kategori' => $kategori,
+            'sumber' => $sumber,
+            'printedAt' => format_tanggal_id(now($tz), true),
+        ]));
+    }
+
+    public function exportProductSalesExcel(Request $request, SalesAnalyticsService $analytics)
+    {
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $startDate = $request->query('start_date') ?: now($tz)->startOfMonth()->toDateString();
+        $endDate = $request->query('end_date') ?: now($tz)->endOfMonth()->toDateString();
+        $kategori = (string) $request->query('kategori', '');
+        $sumber = (string) $request->query('sumber_barang', '');
+        $segmenBarang = (string) $request->query('segmen_barang', '');
+        $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+        $q = trim((string) $request->query('q', ''));
+
+        $res = $analytics->buildProductSalesAnalytics($startDate, $endDate, $kategori, $sumber, $q, 'qty_terjual', 'desc', $segmenBarang, $pmId);
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Penjualan Barang');
+
+        $headers = ['No', 'SKU', 'Nama Barang', 'Jenis / Kategori', 'Segmen Barang', 'Frekuensi Nota', 'Qty Terjual', 'Satuan', 'Total Omzet (Rp)', 'Estimasi Laba (Rp)', 'Stok Jual Saat Ini'];
+        foreach ($headers as $i => $h) {
+            $sheet->setCellValue([$i + 1, 1], $h);
+        }
+
+        $r = 2;
+        foreach ($res['rows'] as $idx => $row) {
+            $sheet->setCellValue([1, $r], $idx + 1);
+            $sheet->setCellValueExplicit([2, $r], (string) $row['sku'], DataType::TYPE_STRING);
+            $sheet->setCellValue([3, $r], $row['nama']);
+            $sheet->setCellValue([4, $r], $row['kategori']);
+            $sheet->setCellValue([5, $r], $row['segment_label'] ?? $row['sumber']);
+            $sheet->setCellValue([6, $r], $row['frekuensi_nota']);
+            $sheet->setCellValue([7, $r], (float) $row['qty_terjual']);
+            $sheet->setCellValue([8, $r], $row['satuan']);
+            $sheet->setCellValue([9, $r], (float) $row['total_omzet']);
+            $sheet->setCellValue([10, $r], (float) $row['estimasi_laba']);
+            $sheet->setCellValue([11, $r], (float) $row['stok_jual_sekarang']);
+            $r++;
+        }
+
+        $writer = new Xlsx($spreadsheet);
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, "Penjualan-Barang-{$startDate}-sd-{$endDate}.xlsx", [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    public function printSalesStatistics(
+        Request $request,
+        DynamicConfigService $configService,
+        SalesAnalyticsService $analytics
+    ) {
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $periode = $request->query('periode', 'bulanan');
+        $tahun = (int) ($request->query('tahun') ?: now($tz)->year);
+        $bulan = (int) ($request->query('bulan') ?: now($tz)->month);
+        $compareTahun = $request->filled('compare_tahun') ? (int) $request->query('compare_tahun') : null;
+        $compareBulan = $request->filled('compare_bulan') ? (int) $request->query('compare_bulan') : null;
+        $sumber = (string) $request->query('sumber_barang', '');
+        $tipe = (string) $request->query('tipe_pembayaran', '');
+        $segmenBarang = (string) $request->query('segmen_barang', '');
+        $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+
+        $res = $analytics->buildSalesStatistics($periode, $tahun, $bulan, $compareTahun, $compareBulan, $sumber, $tipe, $segmenBarang, $pmId);
+
+        return view('penjualan.statistik-print', array_merge($configService->kopSuratWebData(), [
+            'settings' => $configService->all(),
+            'rows' => $res['rows'],
+            'summary' => $res['summary'],
+            'sumber' => $sumber,
+            'tipePembayaran' => $tipe,
+            'printedAt' => format_tanggal_id(now($tz), true),
+        ]));
+    }
+
+    public function exportSalesStatisticsExcel(Request $request, SalesAnalyticsService $analytics)
+    {
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $periode = $request->query('periode', 'bulanan');
+        $tahun = (int) ($request->query('tahun') ?: now($tz)->year);
+        $bulan = (int) ($request->query('bulan') ?: now($tz)->month);
+        $compareTahun = $request->filled('compare_tahun') ? (int) $request->query('compare_tahun') : null;
+        $compareBulan = $request->filled('compare_bulan') ? (int) $request->query('compare_bulan') : null;
+        $sumber = (string) $request->query('sumber_barang', '');
+        $tipe = (string) $request->query('tipe_pembayaran', '');
+        $segmenBarang = (string) $request->query('segmen_barang', '');
+        $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+
+        $res = $analytics->buildSalesStatistics($periode, $tahun, $bulan, $compareTahun, $compareBulan, $sumber, $tipe, $segmenBarang, $pmId);
+        $summary = $res['summary'];
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Statistik Penjualan');
+
+        $headers = [
+            $summary['periode'] === 'bulanan' ? 'Tanggal' : 'Bulan',
+            'Nota',
+            'Qty Terjual',
+            'Tunai (Rp)',
+            'Non-Tunai (Rp)',
+            'Agrinas Subsidi (Rp)',
+            'Agrinas Non-Subsidi (Rp)',
+            'UMKM (Rp)',
+            'Omzet '.$summary['primary_label'].' (Rp)',
+            'Pembanding '.$summary['compare_label'].' (Rp)',
+            'Selisih (Rp)',
+            'Pertumbuhan (%)',
+        ];
+        foreach ($headers as $i => $h) {
+            $sheet->setCellValue([$i + 1, 1], $h);
+        }
+
+        $r = 2;
+        foreach ($res['rows'] as $row) {
+            $sheet->setCellValue([1, $r], $row['full_label']);
+            $sheet->setCellValue([2, $r], (int) $row['transaksi_count']);
+            $sheet->setCellValue([3, $r], (float) $row['qty_terjual']);
+            $sheet->setCellValue([4, $r], (float) $row['tunai']);
+            $sheet->setCellValue([5, $r], (float) $row['non_tunai']);
+            $sheet->setCellValue([6, $r], (float) ($row['agrinas_subsidi'] ?? 0));
+            $sheet->setCellValue([7, $r], (float) ($row['agrinas_non_subsidi'] ?? 0));
+            $sheet->setCellValue([8, $r], (float) $row['umkm']);
+            $sheet->setCellValue([9, $r], (float) $row['omzet']);
+            $sheet->setCellValue([10, $r], (float) $row['compare_omzet']);
+            $sheet->setCellValue([11, $r], (float) $row['selisih']);
+            $sheet->setCellValue([12, $r], $row['growth_pct'] !== null ? number_format((float) $row['growth_pct'], 2, '.', '').'%' : '-');
+            $r++;
+        }
+
+        $writer = new Xlsx($spreadsheet);
+        $slug = $periode === 'bulanan' ? "{$tahun}-".str_pad((string) $bulan, 2, '0', STR_PAD_LEFT) : (string) $tahun;
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, "Statistik-Penjualan-{$periode}-{$slug}.xlsx", [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    public function saleReceipt(Sale $sale, DynamicConfigService $configService, QrService $qr)
+    {
+        $sale->load(['customer', 'cashier', 'paymentMethod', 'shiftReconciliation', 'items.product.unit']);
+        $waText = $this->buildReceiptWhatsAppText($sale, $configService);
+        $rawPhone = preg_replace('/\D+/', '', (string) ($sale->customer?->no_whatsapp ?? ''));
+        if (str_starts_with($rawPhone, '0')) {
+            $rawPhone = '62'.substr($rawPhone, 1);
+        }
+        $waUrl = $rawPhone !== ''
+            ? "https://wa.me/{$rawPhone}?text=".rawurlencode($waText)
+            : 'https://wa.me/?text='.rawurlencode($waText);
+
+        return view('penjualan.struk', [
+            'sale' => $sale,
+            'geraiName' => $configService->get('gerai_name', 'KDKMP Desa Lawatan'),
+            'kopHeader' => $configService->get('kop_surat_header'),
+            'kopFooter' => $configService->get('kop_surat_footer'),
+            'alamat' => kdkmp_alamat_lengkap() ?: $configService->get('alamat_gerai'),
+            'telepon' => $configService->get('telepon_wa'),
+            'logoUrl' => $configService->assetFromSetting('logo_kop_kiri') ?: $configService->assetFromSetting('logo_utama'),
+            'qrUri' => $qr->toDataUri("NOTA|{$sale->no_nota}|{$sale->total_grand}", 4),
+            'waText' => $waText,
+            'waPhone' => $rawPhone,
+            'waUrl' => $waUrl,
+        ]);
+    }
+
+    public function salePdf(Sale $sale, DynamicConfigService $configService, QrService $qr)
+    {
+        $sale->load(['customer', 'cashier', 'paymentMethod', 'items.product.unit']);
+        $pupukPhotoUrls = [];
+        foreach ($sale->foto_penyerahan_pupuk ?? [] as $p) {
+            $path = is_array($p) ? ($p['local_path'] ?? null) : $p;
+            if ($path && file_exists(public_path($path))) {
+                $pupukPhotoUrls[] = asset($path);
+            }
+        }
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+
+        return view('penjualan.nota-pdf', array_merge($configService->kopSuratWebData(), [
+            'settings' => $configService->all(),
+            'sale' => $sale,
+            'qrUri' => $qr->toDataUri("NOTA|{$sale->no_nota}|{$sale->total_grand}", 4),
+            'pupukPhotoUrls' => $pupukPhotoUrls,
+            'printedAt' => format_tanggal_id(now($tz), true),
+        ]));
+    }
+
+    // ==================== BUKTI TRANSFER KE REKENING AGRINAS ====================
+    public function storeAgrinasTransfer(Request $request, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'shift_reconciliation_id' => 'nullable|exists:shift_reconciliations,id',
+            'tanggal_shift' => 'nullable|date',
+            'tanggal_transfer' => 'required|date',
+            'nominal' => 'required|numeric|min:1',
+            'bank_tujuan' => 'required|string|max:100',
+            'nomor_rekening' => 'nullable|string|max:80',
+            'nomor_referensi' => 'nullable|string|max:100',
+            'catatan' => 'nullable|string|max:500',
+            'photos' => 'nullable|array|max:5',
+        ]);
+
+        $shift = ! empty($data['shift_reconciliation_id'])
+            ? ShiftReconciliation::find($data['shift_reconciliation_id'])
+            : null;
+        $tanggalShift = $shift?->tanggal?->toDateString() ?: (($data['tanggal_shift'] ?? null) ?: null);
+
+        $photos = $media->processUploaderItems([], $request->input('photos', []), 'setoran-agrinas', "Transfer Agrinas Rp ".number_format($data['nominal'], 0, ',', '.'), 5);
+
+        AgrinasTransfer::create([
+            'shift_reconciliation_id' => $shift?->id,
+            'tanggal_shift' => $tanggalShift,
+            'tanggal_transfer' => $data['tanggal_transfer'],
+            'nominal' => $data['nominal'],
+            'bank_tujuan' => $data['bank_tujuan'],
+            'nomor_rekening' => $data['nomor_rekening'] ?? null,
+            'nomor_referensi' => $data['nomor_referensi'] ?? null,
+            'catatan' => $data['catatan'] ?? null,
+            'photos' => $photos,
+            'created_by' => $request->user()->id,
+            'status_verifikasi' => $request->user()->isManager() ? 'terverifikasi' : 'tercatat',
+            'verified_by' => $request->user()->isManager() ? $request->user()->id : null,
+        ]);
+
+        return redirect()->route('penjualan.index', ['tab' => 'setoran-agrinas'])
+            ->with('success', 'Bukti transfer setoran ke PT. Agrinas Pangan Nusantara berhasil dicatat.');
+    }
+
+    public function updateAgrinasTransfer(Request $request, AgrinasTransfer $transfer, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'shift_reconciliation_id' => 'nullable|exists:shift_reconciliations,id',
+            'tanggal_shift' => 'nullable|date',
+            'tanggal_transfer' => 'required|date',
+            'nominal' => 'required|numeric|min:1',
+            'bank_tujuan' => 'required|string|max:100',
+            'nomor_rekening' => 'nullable|string|max:80',
+            'nomor_referensi' => 'nullable|string|max:100',
+            'catatan' => 'nullable|string|max:500',
+            'photos' => 'nullable|array|max:5',
+        ]);
+
+        $shift = ! empty($data['shift_reconciliation_id'])
+            ? ShiftReconciliation::find($data['shift_reconciliation_id'])
+            : null;
+        $tanggalShift = $shift?->tanggal?->toDateString() ?: (($data['tanggal_shift'] ?? null) ?: null);
+
+        $photos = $media->processUploaderItems($transfer->photos ?? [], $request->input('photos', []), 'setoran-agrinas', "Update Transfer Agrinas #{$transfer->id}", 5);
+
+        $transfer->update([
+            'shift_reconciliation_id' => $shift?->id,
+            'tanggal_shift' => $tanggalShift,
+            'tanggal_transfer' => $data['tanggal_transfer'],
+            'nominal' => $data['nominal'],
+            'bank_tujuan' => $data['bank_tujuan'],
+            'nomor_rekening' => $data['nomor_rekening'] ?? null,
+            'nomor_referensi' => $data['nomor_referensi'] ?? null,
+            'catatan' => $data['catatan'] ?? null,
+            'photos' => $photos,
+        ]);
+
+        return redirect()->route('penjualan.index', ['tab' => 'setoran-agrinas'])
+            ->with('success', 'Data bukti transfer Agrinas berhasil diperbarui.');
+    }
+
+    public function verifyAgrinasTransfer(Request $request, AgrinasTransfer $transfer)
+    {
+        if (! $request->user()->isManager()) {
+            abort(403);
+        }
+        $transfer->update([
+            'status_verifikasi' => 'terverifikasi',
+            'verified_by' => $request->user()->id,
+        ]);
+        return back()->with('success', 'Setoran transfer Agrinas telah diverifikasi.');
+    }
+
+    public function destroyAgrinasTransfer(AgrinasTransfer $transfer)
+    {
+        $transfer->delete();
+        return back()->with('success', 'Catatan setoran transfer dihapus.');
+    }
+
+    public function exportAgrinasPdf(DynamicConfigService $configService)
+    {
+        $transfers = AgrinasTransfer::with(['creator', 'verifier', 'shiftReconciliation'])->latest('tanggal_transfer')->get()
+            ->map(function ($t) {
+                $urls = [];
+                foreach ($t->photos ?? [] as $p) {
+                    $path = is_array($p) ? ($p['local_path'] ?? null) : $p;
+                    if ($path && file_exists(public_path($path))) {
+                        $urls[] = asset($path);
+                    }
+                }
+                $t->photo_urls = $urls;
+
+                return $t;
+            });
+        $totalOmzetAgrinas = (float) Sale::sum('total_agrinas');
+        $totalTunaiAgrinas = (float) Sale::where('tipe_pembayaran', 'tunai')->sum('total_agrinas');
+        $totalNonTunaiAgrinas = (float) Sale::where('tipe_pembayaran', 'non_tunai')->sum('total_agrinas');
+        $totalDisetor = (float) $transfers->sum('nominal');
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+
+        return view('penjualan.agrinas-pdf', array_merge($configService->kopSuratWebData(), [
+            'settings' => $configService->all(),
+            'transfers' => $transfers,
+            'totalOmzetAgrinas' => $totalOmzetAgrinas,
+            'totalTunaiAgrinas' => $totalTunaiAgrinas,
+            'totalNonTunaiAgrinas' => $totalNonTunaiAgrinas,
+            'totalDisetor' => $totalDisetor,
+            'selisih' => $totalTunaiAgrinas - $totalDisetor,
+            'printedAt' => format_tanggal_id(now($tz), true),
+        ]));
+    }
+
+    public function exportAgrinasExcel()
+    {
+        $transfers = AgrinasTransfer::with(['creator', 'verifier', 'shiftReconciliation'])->latest('tanggal_transfer')->get();
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Setoran Agrinas');
+
+        $headers = ['No', 'Tanggal Transfer', 'Untuk Close Shift (Tgl)', 'Bank Tujuan', 'No. Rekening', 'No. Referensi', 'Nominal (Rp)', 'Status', 'Petugas', 'Catatan'];
+        foreach ($headers as $idx => $h) {
+            $sheet->setCellValue([$idx + 1, 1], $h);
+        }
+
+        $rowNum = 2;
+        foreach ($transfers as $i => $t) {
+            $shiftLabel = $t->shiftReconciliation
+                ? ($t->shiftReconciliation->shift_nama.' ('.format_tanggal_id($t->shiftReconciliation->tanggal).')')
+                : ($t->tanggal_shift ? format_tanggal_id($t->tanggal_shift) : '-');
+            $sheet->setCellValue([1, $rowNum], $i + 1);
+            $sheet->setCellValue([2, $rowNum], format_tanggal_id($t->tanggal_transfer, true));
+            $sheet->setCellValue([3, $rowNum], $shiftLabel);
+            $sheet->setCellValue([4, $rowNum], $t->bank_tujuan);
+            $sheet->setCellValueExplicit([5, $rowNum], (string) ($t->nomor_rekening ?? '-'), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit([6, $rowNum], (string) ($t->nomor_referensi ?? '-'), DataType::TYPE_STRING);
+            $sheet->setCellValue([7, $rowNum], (float) $t->nominal);
+            $sheet->setCellValue([8, $rowNum], strtoupper($t->status_verifikasi));
+            $sheet->setCellValue([9, $rowNum], $t->creator?->name ?? '-');
+            $sheet->setCellValue([10, $rowNum], $t->catatan ?? '-');
+            $rowNum++;
+        }
+
+        $writer = new Xlsx($spreadsheet);
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, 'Rekap-Setoran-Agrinas-'.now()->format('Ymd').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    private function buildShiftBreakdowns(ShiftReconciliation $shift): array
+    {
+        $itemBuckets = [];
+
+        foreach ($shift->sales as $sale) {
+            $seenInSale = [];
+            foreach ($sale->items as $it) {
+                $prod = $it->product;
+                $pid = (string) ($it->product_id ?? $prod?->id ?? $it->id);
+                if (! isset($itemBuckets[$pid])) {
+                    $itemBuckets[$pid] = [
+                        'product_id' => $it->product_id,
+                        'sku' => $prod?->sku ?? '-',
+                        'barcode' => $prod?->barcode ?? '',
+                        'nama' => $prod?->nama ?? '-',
+                        'sumber' => $it->sumber_barang ?: ($prod?->sumber_barang ?? '-'),
+                        'satuan' => $prod?->unit?->nama ?? '-',
+                        'qty' => 0.0,
+                        'total_nilai' => 0.0,
+                        'stok_jual_sekarang' => $prod ? rtrim(rtrim(number_format((float) $prod->stok_jual, 2, ',', '.'), '0'), ',') : '-',
+                        'stok_gudang_sekarang' => $prod ? rtrim(rtrim(number_format((float) $prod->stok_gudang, 2, ',', '.'), '0'), ',') : '-',
+                        'nota_count' => 0,
+                    ];
+                }
+                $itemBuckets[$pid]['qty'] += (float) $it->qty;
+                $itemBuckets[$pid]['total_nilai'] += (float) $it->subtotal;
+                if (! isset($seenInSale[$pid])) {
+                    $itemBuckets[$pid]['nota_count']++;
+                    $seenInSale[$pid] = true;
+                }
+            }
+        }
+
+        $itemsBreakdown = collect(array_values($itemBuckets))
+            ->map(function (array $row) {
+                $row['qty_fmt'] = rtrim(rtrim(number_format($row['qty'], 2, ',', '.'), '0'), ',');
+                $row['total_nilai_rp'] = rupiah($row['total_nilai']);
+
+                return $row;
+            })
+            ->sortByDesc('qty')
+            ->values()
+            ->all();
+
+        $customersBreakdown = $shift->sales
+            ->groupBy(fn (Sale $s) => $s->customer_id ? (string) $s->customer_id : 'umum')
+            ->map(function (Collection $grp) {
+                /** @var Sale $first */
+                $first = $grp->first();
+                $cust = $first->customer;
+                $prodQtys = [];
+                $totalQty = 0.0;
+
+                foreach ($grp as $s) {
+                    foreach ($s->items as $it) {
+                        $pName = $it->product?->nama ?? '-';
+                        $unit = $it->product?->unit?->nama ?? '';
+                        $key = $pName.($unit ? " ({$unit})" : '');
+                        $prodQtys[$key] = ($prodQtys[$key] ?? 0.0) + (float) $it->qty;
+                        $totalQty += (float) $it->qty;
+                    }
+                }
+
+                $itemsSummary = collect($prodQtys)->map(function ($q, $name) {
+                    $qFmt = rtrim(rtrim(number_format($q, 2, ',', '.'), '0'), ',');
+
+                    return "{$name} × {$qFmt}";
+                })->implode(', ');
+
+                $totalBelanja = (float) $grp->sum('total_grand');
+
+                return [
+                    'customer_id' => $cust?->id,
+                    'nama' => $cust?->nama_lengkap ?? 'Pembeli Umum',
+                    'wilayah' => $cust?->asal_wilayah ?? '-',
+                    'is_anggota' => (bool) ($cust?->is_anggota_koperasi ?? false),
+                    'is_petani' => (bool) ($cust?->is_petani_erdkk ?? false),
+                    'transaksi_count' => $grp->count(),
+                    'no_notas' => $grp->pluck('no_nota')->implode(', '),
+                    'metodes' => $grp->map(fn (Sale $s) => $s->paymentMethod?->nama ?? $s->tipe_pembayaran)->unique()->implode(', '),
+                    'total_qty' => $totalQty,
+                    'total_qty_fmt' => rtrim(rtrim(number_format($totalQty, 2, ',', '.'), '0'), ','),
+                    'items_summary' => $itemsSummary ?: '-',
+                    'total_belanja' => $totalBelanja,
+                    'total_belanja_rp' => rupiah($totalBelanja),
+                ];
+            })
+            ->sortByDesc('total_belanja')
+            ->values()
+            ->all();
+
+        return [
+            'items' => $itemsBreakdown,
+            'customers' => $customersBreakdown,
+        ];
+    }
+
+    private function formatDailyShiftName(Carbon $date): string
+    {
+        return 'Shift Harian — '.$date->copy()->locale('id')->translatedFormat('l, d M Y');
+    }
+
+    private function computeShiftMetrics(Collection $sales): array
+    {
+        $totalHpp = 0.0;
+        $totalKeuntungan = 0.0;
+        $itemsWithoutHpp = 0;
+
+        $totalAgrinasSubsidi = 0.0;
+        $totalAgrinasNonSubsidi = 0.0;
+
+        foreach ($sales as $sale) {
+            foreach ($sale->items as $item) {
+                $segKey = $item->product?->segment_key ?? ($item->sumber_barang === 'AGRINAS' ? 'agrinas_non_subsidi' : 'umkm');
+                if ($segKey === 'agrinas_subsidi') {
+                    $totalAgrinasSubsidi += (float) $item->subtotal;
+                } elseif ($segKey === 'agrinas_non_subsidi') {
+                    $totalAgrinasNonSubsidi += (float) $item->subtotal;
+                }
+
+                $hargaBeli = $item->product?->harga_beli;
+                if ($hargaBeli !== null && (float) $hargaBeli > 0) {
+                    $hpp = (float) $hargaBeli * (float) $item->qty;
+                    $totalHpp += $hpp;
+                    $totalKeuntungan += ((float) $item->subtotal - $hpp);
+                } else {
+                    $itemsWithoutHpp++;
+                }
+            }
+        }
+
+        $paymentBreakdown = $sales->groupBy('payment_method_id')->map(function (Collection $group) {
+            $first = $group->first();
+            return [
+                'payment_method_id' => $first->payment_method_id,
+                'nama' => $first->paymentMethod?->nama ?? ($first->tipe_pembayaran === 'non_tunai' ? 'Non-Tunai' : 'Tunai'),
+                'tipe' => $first->tipe_pembayaran,
+                'count' => $group->count(),
+                'total' => (float) $group->sum('total_grand'),
+            ];
+        })->values()->all();
+
+        return [
+            'count' => $sales->count(),
+            'total' => (float) $sales->sum('total_grand'),
+            'tunai' => (float) $sales->where('tipe_pembayaran', 'tunai')->sum('total_grand'),
+            'non_tunai' => (float) $sales->where('tipe_pembayaran', 'non_tunai')->sum('total_grand'),
+            'total_agrinas' => (float) $sales->sum('total_agrinas'),
+            'total_agrinas_subsidi' => $totalAgrinasSubsidi,
+            'total_agrinas_non_subsidi' => $totalAgrinasNonSubsidi,
+            'total_umkm' => (float) $sales->sum('total_umkm'),
+            'total_hpp' => $totalHpp,
+            'total_keuntungan' => $totalKeuntungan,
+            'items_without_hpp' => $itemsWithoutHpp,
+            'payment_breakdown' => $paymentBreakdown,
+        ];
+    }
+
+    private function adjustStockAndGas(Product $prod, int $qtySoldDelta, string $note, int $userId, mixed $tanggal): void
+    {
+        if ($qtySoldDelta > 0) {
+            $prod->decrement('stok_jual', min((float) $prod->stok_jual, $qtySoldDelta));
+        } elseif ($qtySoldDelta < 0) {
+            $prod->increment('stok_jual', abs($qtySoldDelta));
+        }
+
+        if ($qtySoldDelta !== 0 && $prod->is_gas_lpg && $prod->ukuran_gas) {
+            $balance = GasCylinderBalance::firstOrCreate(
+                ['ukuran_gas' => $prod->ukuran_gas],
+                ['product_id' => $prod->id]
+            );
+
+            if ($qtySoldDelta > 0) {
+                $balance->isi_layak_jual = max(0, $balance->isi_layak_jual - $qtySoldDelta);
+                $balance->kosong_layak_tukar += $qtySoldDelta;
+            } else {
+                $abs = abs($qtySoldDelta);
+                $balance->isi_layak_jual += $abs;
+                $balance->kosong_layak_tukar = max(0, $balance->kosong_layak_tukar - $abs);
+            }
+            $balance->save();
+
+            GasCirculationLog::create([
+                'ukuran_gas' => $prod->ukuran_gas,
+                'tipe_aktivitas' => $qtySoldDelta > 0 ? 'penjualan_isi_ke_kosong' : 'koreksi_penjualan_gas',
+                'qty_isi_delta' => -$qtySoldDelta,
+                'qty_kosong_delta' => $qtySoldDelta,
+                'qty_rusak_delta' => 0,
+                'catatan' => $note,
+                'created_by' => $userId,
+                'tanggal' => $tanggal,
+            ]);
+        }
+    }
+
+    private function recalculateShiftMetricsIfLinked(?int $shiftId): void
+    {
+        if (! $shiftId) {
+            return;
+        }
+        $shift = ShiftReconciliation::find($shiftId);
+        if (! $shift || $shift->status !== 'closed') {
+            return;
+        }
+        $sales = Sale::with(['paymentMethod', 'items.product'])
+            ->where('shift_reconciliation_id', $shift->id)
+            ->get();
+        $metrics = $this->computeShiftMetrics($sales);
+
+        $shift->update([
+            'total_penjualan_sistem' => $metrics['total'],
+            'total_tunai_sistem' => $metrics['tunai'],
+            'total_non_tunai_sistem' => $metrics['non_tunai'],
+            'total_agrinas' => $metrics['total_agrinas'],
+            'total_umkm' => $metrics['total_umkm'],
+            'total_hpp' => $metrics['total_hpp'],
+            'total_keuntungan' => $metrics['total_keuntungan'],
+            'rincian_pembayaran' => $metrics['payment_breakdown'],
+            'selisih' => (float) $shift->tunai_fisik_laci - $metrics['tunai'],
+        ]);
+    }
+
+    private function buildReceiptWhatsAppText(Sale $sale, DynamicConfigService $configService): string
+    {
+        $gerai = $configService->get('gerai_name', 'KDKMP Desa Lawatan');
+        $alamat = kdkmp_alamat_lengkap() ?: $configService->get('alamat_gerai');
+        $telp = $configService->get('telepon_wa');
+
+        $lines = [
+            "*STRUK PENJUALAN - {$gerai}*",
+            $alamat,
+        ];
+        if ($telp) {
+            $lines[] = "Telp/WA: {$telp}";
+        }
+        $lines[] = '--------------------------------';
+        $lines[] = "No. Nota : {$sale->no_nota}";
+        $lines[] = 'Tanggal  : '.format_tanggal_id($sale->tanggal_transaksi, true);
+        $lines[] = 'Kasir    : '.($sale->cashier?->name ?? '-');
+        $lines[] = 'Pembeli  : '.($sale->customer?->nama_lengkap ?? 'Pembeli Umum');
+        $lines[] = '--------------------------------';
+        foreach ($sale->items as $it) {
+            $qty = rtrim(rtrim(number_format((float) $it->qty, 2, ',', '.'), '0'), ',');
+            $unit = $it->product?->unit?->nama ?? '';
+            $lines[] = "• {$it->product?->nama} ({$qty} {$unit} x ".rupiah($it->harga_satuan).') = '.rupiah($it->subtotal);
+        }
+        $lines[] = '--------------------------------';
+        $lines[] = '*TOTAL   : '.rupiah($sale->total_grand).'*';
+        $lines[] = 'Bayar    : '.($sale->paymentMethod?->nama ?? $sale->tipe_pembayaran);
+        if ($sale->tipe_pembayaran === 'tunai') {
+            $lines[] = 'Diterima : '.rupiah($sale->uang_diterima);
+            $lines[] = 'Kembali  : '.rupiah($sale->kembalian);
+        }
+        if ($sale->has_pupuk_subsidi) {
+            $lines[] = "Pupuk e-RDKK: {$sale->musim_tanam} ({$sale->status_pengambilan_pupuk})";
+        }
+        if ($sale->catatan) {
+            $lines[] = "Catatan  : {$sale->catatan}";
+        }
+        $lines[] = '--------------------------------';
+        $lines[] = "Terima kasih telah berbelanja di {$gerai}.";
+
+        return implode("\n", $lines);
+    }
+
+    private function generateNextNoNota(): string
+    {
+        $prefix = kdkmp_setting('prefix_penjualan', 'INV-');
+        $datePart = now()->format('Ymd');
+        $count = Sale::whereDate('created_at', now()->toDateString())->count() + 1;
+        return $prefix.$datePart.'-'.str_pad((string) $count, 3, '0', STR_PAD_LEFT);
+    }
+}

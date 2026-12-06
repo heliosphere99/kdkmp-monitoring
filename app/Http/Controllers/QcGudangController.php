@@ -1,0 +1,652 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exports\ExpiredBatchExport;
+use App\Http\Requests\StoreProductBatchRequest;
+use App\Models\GasCirculationLog;
+use App\Models\GasCylinderBalance;
+use App\Models\Product;
+use App\Models\ProductBatch;
+use App\Models\QcInspection;
+use App\Models\ReturnItem;
+use App\Models\Stb;
+use App\Models\Supplier;
+use App\Models\WaTemplate;
+use App\Services\DynamicConfigService;
+use App\Services\HybridMediaService;
+use App\Services\QrService;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class QcGudangController extends Controller
+{
+    public function index(Request $request)
+    {
+        $tab = $request->query('tab', 'qc');
+        $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+            ? (int) $request->query('per_page', 10) : 10;
+        $q = trim((string) $request->query('q', ''));
+        $sort = (string) $request->query('sort', '');
+        $dir = strtolower((string) $request->query('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $pendingStbs = null;
+        $inspections = null;
+        $products = null;
+        $batches = null;
+        $batchStats = null;
+        $returns = null;
+        $gasBalances = null;
+        $gasLogs = null;
+
+        $timezone = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $thresholdDays = max(1, (int) kdkmp_setting('expired_threshold_days', 30));
+        $nextBatchCode = ProductBatch::generateNextBatchCode();
+        $categories = Product::CATEGORIES;
+
+        $suppliers = Supplier::where('is_active', true)->orderBy('nama')->get();
+        $allProducts = Product::with('unit')->where('is_active', true)->orderBy('nama')->get();
+        $waReturTemplates = WaTemplate::where('is_active', true)->whereIn('kategori', ['retur', 'umum'])->get();
+
+        if ($tab === 'qc') {
+            $pendingStbs = Stb::with(['supplier', 'items.product.unit'])
+                ->where('qc_status', 'pending')
+                ->latest('tanggal_terima')
+                ->get();
+
+            $insQuery = QcInspection::with(['stb.supplier', 'inspector']);
+            if ($q !== '') {
+                $insQuery->whereHas('stb', fn ($s) => $s->where('no_stb', 'like', "%{$q}%"));
+            }
+            $inspections = $insQuery->latest('inspected_at')->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'stok') {
+            $prodQuery = Product::with('unit')->where('is_active', true);
+            if ($q !== '') {
+                $prodQuery->where(fn ($sub) => $sub->where('nama', 'like', "%{$q}%")->orWhere('sku', 'like', "%{$q}%"));
+            }
+            if ($segmenBarang = $request->query('segmen_barang')) {
+                $prodQuery->filterSegment($segmenBarang);
+            }
+            if ($request->query('filter') === 'kritis') {
+                $prodQuery->whereColumn('stok_jual', '<=', 'stok_kritis');
+            }
+            if (in_array($sort, ['nama', 'stok_gudang', 'stok_jual', 'stok_kritis'], true)) {
+                $prodQuery->orderBy($sort, $dir);
+            } else {
+                $prodQuery->orderBy('nama');
+            }
+            $products = $prodQuery->paginate($perPage)->withQueryString();
+
+            $batchPerPage = in_array((int) $request->query('batch_per_page', 10), [10, 25, 50, 100], true)
+                ? (int) $request->query('batch_per_page', 10) : 10;
+            $batchQ = trim((string) $request->query('batch_q', ''));
+            $batchesQuery = ProductBatch::with(['product.unit', 'supplier'])
+                ->where('qty_sisa', '>', 0)
+                ->whereNotNull('expired_date')
+                ->orderBy('expired_date');
+            if ($batchQ !== '') {
+                $batchesQuery->where(function ($sub) use ($batchQ) {
+                    $sub->where('kode_batch', 'like', "%{$batchQ}%")
+                        ->orWhereHas('product', fn ($p) => $p->where('nama', 'like', "%{$batchQ}%")->orWhere('sku', 'like', "%{$batchQ}%"));
+                });
+            }
+            $batches = $batchesQuery->paginate($batchPerPage, ['*'], 'batch_page')->withQueryString();
+        } elseif ($tab === 'kadaluwarsa') {
+            $today = Carbon::now($timezone)->toDateString();
+            $cutoff = Carbon::now($timezone)->addDays($thresholdDays)->toDateString();
+
+            $batchStats = [
+                'total_aktif' => ProductBatch::where('qty_sisa', '>', 0)->whereNotNull('expired_date')->count(),
+                'mendekati' => ProductBatch::where('qty_sisa', '>', 0)->whereNotNull('expired_date')
+                    ->whereDate('expired_date', '>=', $today)
+                    ->whereDate('expired_date', '<=', $cutoff)
+                    ->count(),
+                'kadaluwarsa' => ProductBatch::where('qty_sisa', '>', 0)->whereNotNull('expired_date')
+                    ->whereDate('expired_date', '<', $today)
+                    ->count(),
+                'non_expired' => ProductBatch::where('qty_sisa', '>', 0)->whereNull('expired_date')->count(),
+            ];
+
+            $batchQuery = $this->buildBatchQuery($request, $timezone, $thresholdDays);
+            if (in_array($sort, ['kode_batch', 'expired_date', 'qty_awal', 'qty_sisa', 'created_at'], true)) {
+                $batchQuery->orderBy($sort, $dir);
+            } else {
+                $batchQuery->orderByRaw('CASE WHEN expired_date IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('expired_date', 'asc')
+                    ->orderByDesc('id');
+            }
+
+            $batches = $batchQuery->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'retur') {
+            $retQuery = ReturnItem::with(['supplier', 'product.unit', 'stb', 'creator', 'resolver']);
+            if ($q !== '') {
+                $retQuery->where(fn ($sub) => $sub->where('no_retur', 'like', "%{$q}%")->orWhere('alasan', 'like', "%{$q}%"));
+            }
+            if ($status = $request->query('status')) {
+                $retQuery->where('status', $status);
+            }
+            if (in_array($sort, ['no_retur', 'tanggal_retur', 'status', 'qty'], true)) {
+                $retQuery->orderBy($sort, $dir);
+            } else {
+                $retQuery->latest('tanggal_retur');
+            }
+            $returns = $retQuery->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'gas') {
+            $gasBalances = GasCylinderBalance::orderBy('ukuran_gas')->get();
+            $logQuery = GasCirculationLog::with(['supplier', 'creator']);
+            if ($q !== '') {
+                $logQuery->where(fn ($sub) => $sub->where('ukuran_gas', 'like', "%{$q}%")->orWhere('catatan', 'like', "%{$q}%"));
+            }
+            $gasLogs = $logQuery->latest('tanggal')->paginate($perPage)->withQueryString();
+        }
+
+        return view('qc-gudang.index', compact(
+            'tab',
+            'pendingStbs',
+            'inspections',
+            'products',
+            'batches',
+            'batchStats',
+            'returns',
+            'gasBalances',
+            'gasLogs',
+            'suppliers',
+            'allProducts',
+            'waReturTemplates',
+            'timezone',
+            'thresholdDays',
+            'nextBatchCode',
+            'categories'
+        ));
+    }
+
+    public function submitQc(Request $request, Stb $stb, HybridMediaService $media)
+    {
+        if ($stb->qc_status === 'completed') {
+            return back()->with('warning', 'STB ini sudah selesai diperiksa QC.');
+        }
+
+        $data = $request->validate([
+            'catatan' => 'nullable|string|max:500',
+            'photos' => 'nullable|array|max:5',
+            'items' => 'required|array',
+            'items.*.qty_baik' => 'required|numeric|min:0',
+            'items.*.qty_rusak' => 'required|numeric|min:0',
+            'items.*.expired_date' => 'nullable|date',
+            'items.*.kode_batch' => 'nullable|string|max:80',
+            'items.*.alasan_rusak' => 'nullable|string|max:300',
+        ]);
+
+        $photos = $media->processUploaderItems([], $request->input('photos', []), 'qc', "QC {$stb->no_stb}", 5);
+
+        DB::transaction(function () use ($request, $stb, $data, $photos) {
+            $stb->load('items.product');
+
+            QcInspection::create([
+                'stb_id' => $stb->id,
+                'inspected_by' => $request->user()->id,
+                'inspected_at' => now(),
+                'catatan' => $data['catatan'] ?? null,
+                'photos' => $photos,
+            ]);
+
+            foreach ($stb->items as $stbItem) {
+                $input = $data['items'][$stbItem->id] ?? ['qty_baik' => $stbItem->qty_diterima, 'qty_rusak' => 0];
+                $baik = (float) $input['qty_baik'];
+                $rusak = (float) $input['qty_rusak'];
+                $product = $stbItem->product;
+                $expiredDate = $product?->tanpa_kadaluarsa
+                    ? null
+                    : (! empty($input['expired_date']) ? $input['expired_date'] : $stbItem->expired_date);
+                $kodeBatchInput = trim((string) ($input['kode_batch'] ?? $stbItem->kode_batch ?? ''));
+
+                $stbItem->update([
+                    'qty_baik' => $baik,
+                    'qty_rusak' => $rusak,
+                    'expired_date' => $expiredDate,
+                    'kode_batch' => $kodeBatchInput ?: null,
+                    'qc_checked' => true,
+                ]);
+
+                if ($product && $baik > 0) {
+                    $product->increment('stok_gudang', $baik);
+
+                    if ($expiredDate || ($product->tanpa_kadaluarsa && $kodeBatchInput !== '')) {
+                        ProductBatch::create([
+                            'product_id' => $product->id,
+                            'supplier_id' => $stb->supplier_id,
+                            'stb_id' => $stb->id,
+                            'stb_item_id' => $stbItem->id,
+                            'kode_batch' => $kodeBatchInput !== '' ? strtoupper($kodeBatchInput) : ProductBatch::generateNextBatchCode(),
+                            'expired_date' => $expiredDate,
+                            'qty_awal' => $baik,
+                            'qty_sisa' => $baik,
+                            'notes' => "Masuk otomatis via QC Droping {$stb->no_stb}".($product->tanpa_kadaluarsa ? ' (Tanpa Kedaluwarsa)' : ''),
+                            'created_by' => $request->user()->id,
+                        ]);
+                    }
+
+                    if ($product->is_gas_lpg && $product->ukuran_gas) {
+                        $qtyInt = (int) round($baik);
+                        $bal = GasCylinderBalance::firstOrCreate(['ukuran_gas' => $product->ukuran_gas], ['product_id' => $product->id]);
+                        $kondisi = $stbItem->kondisi_gas ?: 'Tabung Isi';
+                        $isiDelta = 0;
+                        $kosongDelta = 0;
+                        $rusakDelta = 0;
+
+                        if ($kondisi === 'Tabung Isi') {
+                            $bal->increment('isi_layak_jual', $qtyInt);
+                            $isiDelta = $qtyInt;
+                        } elseif ($kondisi === 'Tabung Kosong') {
+                            $bal->increment('kosong_layak_tukar', $qtyInt);
+                            $kosongDelta = $qtyInt;
+                        } else {
+                            $bal->increment('tabung_rusak', $qtyInt);
+                            $rusakDelta = $qtyInt;
+                        }
+
+                        GasCirculationLog::create([
+                            'ukuran_gas' => $product->ukuran_gas,
+                            'tipe_aktivitas' => 'masuk_stb',
+                            'supplier_id' => $stb->supplier_id,
+                            'qty_isi_delta' => $isiDelta,
+                            'qty_kosong_delta' => $kosongDelta,
+                            'qty_rusak_delta' => $rusakDelta,
+                            'catatan' => "QC Droping {$stb->no_stb} ({$kondisi})",
+                            'created_by' => $request->user()->id,
+                            'tanggal' => now(),
+                        ]);
+                    }
+                }
+
+                if ($product && $rusak > 0) {
+                    ReturnItem::create([
+                        'no_retur' => kdkmp_setting('prefix_retur', 'RTR-').now()->format('Ymd').'-'.str_pad((string) (ReturnItem::count() + 1), 3, '0', STR_PAD_LEFT),
+                        'stb_id' => $stb->id,
+                        'supplier_id' => $stb->supplier_id,
+                        'product_id' => $product->id,
+                        'qty' => $rusak,
+                        'alasan' => $input['alasan_rusak'] ?: "Kerusakan ditemukan saat QC Droping {$stb->no_stb}",
+                        'sumber_retur' => 'qc_droping',
+                        'status' => 'menunggu',
+                        'tanggal_retur' => now(),
+                        'photos' => $photos,
+                        'created_by' => $request->user()->id,
+                    ]);
+                }
+            }
+
+            $stb->update(['qc_status' => 'completed']);
+        });
+
+        return redirect()->route('qc.index', ['tab' => 'qc'])->with('success', "QC Droping {$stb->no_stb} selesai. Stok gudang & antrean retur disinkronkan.");
+    }
+
+    public function transferDisplayStock(Request $request, Product $product)
+    {
+        $data = $request->validate(['qty' => 'required|numeric|min:0.01']);
+        $qty = min((float) $data['qty'], (float) $product->stok_gudang);
+        if ($qty <= 0) {
+            return back()->with('warning', 'Stok gudang kosong.');
+        }
+
+        DB::transaction(function () use ($product, $qty) {
+            $product->decrement('stok_gudang', $qty);
+            $product->increment('stok_jual', $qty);
+        });
+
+        return back()->with('success', "{$qty} {$product->unit?->nama} {$product->nama} dipindahkan ke Stok Jual.");
+    }
+
+    public function storeReturn(Request $request, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'supplier_id' => 'required|exists:suppliers,id',
+            'product_id' => 'required|exists:products,id',
+            'qty' => 'required|numeric|min:0.01',
+            'alasan' => 'required|string|max:500',
+            'photos' => 'nullable|array|max:5',
+        ]);
+
+        $noRetur = kdkmp_setting('prefix_retur', 'RTR-').now()->format('Ymd').'-'.str_pad((string) (ReturnItem::count() + 1), 3, '0', STR_PAD_LEFT);
+        $photos = $media->processUploaderItems([], $request->input('photos', []), 'retur', "Retur {$noRetur}", 5);
+
+        ReturnItem::create([
+            'no_retur' => $noRetur,
+            'supplier_id' => $data['supplier_id'],
+            'product_id' => $data['product_id'],
+            'qty' => $data['qty'],
+            'alasan' => $data['alasan'],
+            'sumber_retur' => 'mandiri',
+            'status' => 'menunggu',
+            'tanggal_retur' => now(),
+            'photos' => $photos,
+            'created_by' => $request->user()->id,
+        ]);
+
+        return redirect()->route('qc.index', ['tab' => 'retur'])->with('success', "Retur {$noRetur} berhasil dicatat.");
+    }
+
+    public function resolveReturn(Request $request, ReturnItem $returnItem)
+    {
+        if ($returnItem->status === 'selesai') {
+            return back()->with('warning', 'Retur ini sudah diselesaikan.');
+        }
+
+        $data = $request->validate([
+            'jenis_penyelesaian' => 'required|in:Ganti Barang Baru,Potong Tagihan',
+        ]);
+
+        DB::transaction(function () use ($request, $returnItem, $data) {
+            $returnItem->update([
+                'status' => 'selesai',
+                'jenis_penyelesaian' => $data['jenis_penyelesaian'],
+                'tanggal_selesai' => now(),
+                'resolved_by' => $request->user()->id,
+            ]);
+
+            if ($data['jenis_penyelesaian'] === 'Ganti Barang Baru' && $returnItem->product) {
+                $returnItem->product->increment('stok_gudang', (float) $returnItem->qty);
+            }
+        });
+
+        return back()->with('success', "Retur {$returnItem->no_retur} diselesaikan ({$data['jenis_penyelesaian']}).");
+    }
+
+    public function returnPdf(ReturnItem $returnItem, DynamicConfigService $configService, QrService $qr)
+    {
+        $returnItem->load(['supplier', 'product.unit', 'stb', 'creator', 'resolver']);
+        $photoUrls = [];
+        foreach ($returnItem->photos ?? [] as $p) {
+            $path = is_array($p) ? ($p['local_path'] ?? null) : $p;
+            if ($path && file_exists(public_path($path))) {
+                $photoUrls[] = asset($path);
+            }
+        }
+
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+
+        return view('qc-gudang.retur-pdf', array_merge($configService->kopSuratWebData(), [
+            'settings' => $configService->all(),
+            'retur' => $returnItem,
+            'qrUri' => $qr->toDataUri("RETUR|{$returnItem->no_retur}|{$returnItem->qty}", 4),
+            'photoUrls' => $photoUrls,
+            'printedAt' => format_tanggal_id(now($tz), true),
+        ]));
+    }
+
+    public function submitGasOpname(Request $request, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'ukuran_gas' => 'required|string|max:30',
+            'tipe_aktivitas' => 'required|in:pengambilan_agen,stock_opname',
+            'supplier_id' => 'nullable|exists:suppliers,id',
+            'isi_layak_jual' => 'nullable|integer|min:0',
+            'kosong_layak_tukar' => 'nullable|integer|min:0',
+            'tabung_rusak' => 'nullable|integer|min:0',
+            'qty_ambil_kosong' => 'nullable|integer|min:1',
+            'catatan' => 'nullable|string|max:500',
+            'photos' => 'nullable|array|max:5',
+        ]);
+
+        $photos = $media->processUploaderItems([], $request->input('photos', []), 'gas', "Sirkulasi Gas {$data['ukuran_gas']}", 5);
+
+        DB::transaction(function () use ($request, $data, $photos) {
+            $bal = GasCylinderBalance::firstOrCreate(['ukuran_gas' => $data['ukuran_gas']]);
+
+            if ($data['tipe_aktivitas'] === 'pengambilan_agen') {
+                $ambil = (int) ($data['qty_ambil_kosong'] ?? 0);
+                $bal->kosong_layak_tukar = max(0, $bal->kosong_layak_tukar - $ambil);
+                $bal->save();
+
+                GasCirculationLog::create([
+                    'ukuran_gas' => $data['ukuran_gas'],
+                    'tipe_aktivitas' => 'pengambilan_agen',
+                    'supplier_id' => $data['supplier_id'] ?? null,
+                    'qty_isi_delta' => 0,
+                    'qty_kosong_delta' => -$ambil,
+                    'qty_rusak_delta' => 0,
+                    'catatan' => ($data['catatan'] ?? null) ?: "Pengambilan {$ambil} tabung kosong oleh agen",
+                    'photos' => $photos,
+                    'created_by' => $request->user()->id,
+                    'tanggal' => now(),
+                ]);
+            } else {
+                $newIsi = (int) ($data['isi_layak_jual'] ?? $bal->isi_layak_jual);
+                $newKosong = (int) ($data['kosong_layak_tukar'] ?? $bal->kosong_layak_tukar);
+                $newRusak = (int) ($data['tabung_rusak'] ?? $bal->tabung_rusak);
+
+                GasCirculationLog::create([
+                    'ukuran_gas' => $data['ukuran_gas'],
+                    'tipe_aktivitas' => 'stock_opname',
+                    'qty_isi_delta' => $newIsi - $bal->isi_layak_jual,
+                    'qty_kosong_delta' => $newKosong - $bal->kosong_layak_tukar,
+                    'qty_rusak_delta' => $newRusak - $bal->tabung_rusak,
+                    'catatan' => ($data['catatan'] ?? null) ?: 'Stock Opname fisik tabung gas',
+                    'photos' => $photos,
+                    'created_by' => $request->user()->id,
+                    'tanggal' => now(),
+                ]);
+
+                $bal->update([
+                    'isi_layak_jual' => $newIsi,
+                    'kosong_layak_tukar' => $newKosong,
+                    'tabung_rusak' => $newRusak,
+                ]);
+            }
+        });
+
+        return redirect()->route('qc.index', ['tab' => 'gas'])->with('success', 'Data sirkulasi tabung gas berhasil diperbarui.');
+    }
+
+    // ==================== PENCATATAN BATCH & KEDALUWARSA ====================
+    public function storeBatch(StoreProductBatchRequest $request)
+    {
+        $data = $request->validated();
+        $kodeBatch = trim((string) ($data['kode_batch'] ?? '')) !== ''
+            ? strtoupper(trim($data['kode_batch']))
+            : ProductBatch::generateNextBatchCode();
+        $tanpaKadaluarsa = $request->boolean('tanpa_kadaluarsa') || empty($data['expired_date']);
+
+        ProductBatch::create([
+            'product_id' => $data['product_id'],
+            'supplier_id' => $data['supplier_id'] ?? null,
+            'stb_id' => null,
+            'stb_item_id' => null,
+            'kode_batch' => $kodeBatch,
+            'qty_awal' => (int) $data['qty'],
+            'qty_sisa' => (int) ($data['qty_sisa'] ?? $data['qty']),
+            'expired_date' => $tanpaKadaluarsa ? null : $data['expired_date'],
+            'notes' => $data['notes'] ?? null,
+            'created_by' => $request->user()->id,
+        ]);
+
+        return redirect()->route('qc.index', ['tab' => 'kadaluwarsa'])
+            ->with('success', "Batch {$kodeBatch} berhasil dicatat.");
+    }
+
+    public function updateBatch(StoreProductBatchRequest $request, ProductBatch $batch)
+    {
+        $data = $request->validated();
+        $kodeBatch = trim((string) ($data['kode_batch'] ?? '')) !== ''
+            ? strtoupper(trim($data['kode_batch']))
+            : $batch->kode_batch;
+        $tanpaKadaluarsa = $request->boolean('tanpa_kadaluarsa') || empty($data['expired_date']);
+
+        $batch->update([
+            'product_id' => $data['product_id'],
+            'supplier_id' => $data['supplier_id'] ?? null,
+            'kode_batch' => $kodeBatch,
+            'qty_awal' => (int) $data['qty'],
+            'qty_sisa' => (int) $data['qty_sisa'],
+            'expired_date' => $tanpaKadaluarsa ? null : $data['expired_date'],
+            'notes' => $data['notes'] ?? null,
+        ]);
+
+        return redirect()->route('qc.index', ['tab' => 'kadaluwarsa'])
+            ->with('success', "Batch {$kodeBatch} berhasil diperbarui.");
+    }
+
+    public function destroyBatch(ProductBatch $batch)
+    {
+        $kode = $batch->kode_batch;
+        $batch->delete();
+
+        return redirect()->route('qc.index', ['tab' => 'kadaluwarsa'])
+            ->with('success', "Batch {$kode} berhasil dihapus.");
+    }
+
+    public function quickReturnFromBatch(Request $request, ProductBatch $batch)
+    {
+        $batch->load(['product.unit', 'supplier', 'stb.supplier']);
+        $supplierId = $batch->supplier_id ?: $batch->stb?->supplier_id;
+
+        if (! $supplierId) {
+            return back()->with('error', "Batch {$batch->kode_batch} belum memiliki data Penyalur / Supplier. Edit batch terlebih dahulu untuk memilih penyalur.");
+        }
+
+        $maxQty = max(1, (int) round((float) $batch->qty_sisa));
+        $qtyInput = (int) $request->input('qty', $maxQty);
+        $qty = max(1, min($maxQty, $qtyInput));
+
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $threshold = max(1, (int) kdkmp_setting('expired_threshold_days', 30));
+        $statusLabel = $batch->expiryStatusLabel($threshold, $tz);
+        $expStr = $batch->expired_date ? $batch->expired_date->format('d/m/Y') : '-';
+        $alasan = trim((string) $request->input('alasan', ''))
+            ?: "Pengajuan retur cepat batch {$batch->kode_batch} ({$statusLabel}, Exp: {$expStr})";
+
+        $noRetur = DB::transaction(function () use ($request, $batch, $supplierId, $qty, $alasan) {
+            $noRetur = kdkmp_setting('prefix_retur', 'RTR-').now()->format('Ymd').'-'.str_pad((string) (ReturnItem::count() + 1), 3, '0', STR_PAD_LEFT);
+
+            ReturnItem::create([
+                'no_retur' => $noRetur,
+                'stb_id' => $batch->stb_id,
+                'supplier_id' => $supplierId,
+                'product_id' => $batch->product_id,
+                'qty' => $qty,
+                'alasan' => $alasan,
+                'sumber_retur' => 'mandiri',
+                'status' => 'menunggu',
+                'tanggal_retur' => now(),
+                'photos' => [],
+                'created_by' => $request->user()->id,
+            ]);
+
+            $batch->update([
+                'qty_sisa' => max(0, (float) $batch->qty_sisa - $qty),
+                'notes' => trim(($batch->notes ? $batch->notes.' | ' : '')."Diajukan retur {$noRetur} ({$qty})"),
+            ]);
+
+            return $noRetur;
+        });
+
+        return redirect()->route('qc.index', ['tab' => 'retur'])
+            ->with('success', "Antrean Retur {$noRetur} untuk batch {$batch->kode_batch} berhasil dibuat.");
+    }
+
+    public function exportExpiredBatches(Request $request, DynamicConfigService $configService)
+    {
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $threshold = max(1, (int) $configService->get('expired_threshold_days', 30));
+
+        $batches = $this->buildBatchQuery($request, $tz, $threshold)
+            ->orderBy('expired_date', 'asc')
+            ->orderByDesc('id')
+            ->get();
+
+        $filterSummary = [];
+        if ($q = trim((string) $request->query('q', ''))) {
+            $filterSummary[] = "Cari: \"{$q}\"";
+        }
+        if ($supplierId = $request->query('supplier_id')) {
+            $supName = Supplier::find($supplierId)?->nama ?? "#{$supplierId}";
+            $filterSummary[] = "Penyalur: {$supName}";
+        }
+        if ($from = $request->query('expired_from')) {
+            $filterSummary[] = "Exp Dari: {$from}";
+        }
+        if ($to = $request->query('expired_to')) {
+            $filterSummary[] = "Exp Sampai: {$to}";
+        }
+        if ($kat = $request->query('kategori')) {
+            $filterSummary[] = "Kategori: {$kat}";
+        }
+        if ($sumber = $request->query('sumber_barang')) {
+            $filterSummary[] = "Sumber: {$sumber}";
+        }
+        if ($status = $request->query('expiry_status')) {
+            $statusMap = ['aman' => 'Aman', 'mendekati' => 'Mendekati Kedaluwarsa', 'kadaluwarsa' => 'Sudah Kedaluwarsa', 'non_expired' => 'Tanpa Kedaluwarsa'];
+            $filterSummary[] = 'Status: '.($statusMap[$status] ?? $status);
+        }
+
+        $filename = 'Batch-Kedaluwarsa-KDKMP-'.Carbon::now($tz)->format('Ymd-His').'.xlsx';
+
+        return (new ExpiredBatchExport($batches, $filterSummary, $configService, $threshold, $tz))
+            ->download($filename);
+    }
+
+    private function buildBatchQuery(Request $request, string $tz, int $threshold): Builder
+    {
+        $query = ProductBatch::with(['product.unit', 'supplier', 'stb.supplier', 'creator']);
+
+        $q = trim((string) $request->query('q', ''));
+        if ($q !== '') {
+            $query->where(function (Builder $sub) use ($q) {
+                $sub->where('kode_batch', 'like', "%{$q}%")
+                    ->orWhere('notes', 'like', "%{$q}%")
+                    ->orWhereHas('product', function (Builder $pq) use ($q) {
+                        $pq->where('nama', 'like', "%{$q}%")
+                            ->orWhere('sku', 'like', "%{$q}%")
+                            ->orWhere('barcode', 'like', "%{$q}%");
+                    });
+            });
+        }
+
+        if ($supplierId = $request->query('supplier_id')) {
+            $query->where(function (Builder $sub) use ($supplierId) {
+                $sub->where('supplier_id', $supplierId)
+                    ->orWhereHas('stb', fn (Builder $sq) => $sq->where('supplier_id', $supplierId));
+            });
+        }
+
+        if ($from = $request->query('expired_from')) {
+            $query->whereDate('expired_date', '>=', $from);
+        }
+        if ($to = $request->query('expired_to')) {
+            $query->whereDate('expired_date', '<=', $to);
+        }
+
+        if ($kat = $request->query('kategori')) {
+            $query->whereHas('product', function (Builder $pq) use ($kat) {
+                $pq->where('kategori', $kat);
+            });
+        }
+
+        if ($sumber = $request->query('sumber_barang')) {
+            $query->whereHas('product', function (Builder $pq) use ($sumber) {
+                $pq->where('sumber_barang', $sumber);
+            });
+        }
+
+        if ($status = $request->query('expiry_status')) {
+            $today = Carbon::now($tz)->toDateString();
+            $cutoff = Carbon::now($tz)->addDays($threshold)->toDateString();
+
+            if ($status === 'aman') {
+                $query->whereNotNull('expired_date')->whereDate('expired_date', '>', $cutoff);
+            } elseif ($status === 'mendekati') {
+                $query->whereNotNull('expired_date')->whereDate('expired_date', '>=', $today)
+                    ->whereDate('expired_date', '<=', $cutoff);
+            } elseif ($status === 'kadaluwarsa') {
+                $query->whereNotNull('expired_date')->whereDate('expired_date', '<', $today);
+            } elseif ($status === 'non_expired') {
+                $query->whereNull('expired_date');
+            }
+        }
+
+        return $query;
+    }
+}

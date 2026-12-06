@@ -1,0 +1,963 @@
+@extends('layouts.app')
+@section('title', 'Master Pengaturan')
+
+@section('subtabs')
+    @include('pengaturan.partials.subtabs', ['tab' => $tab])
+@endsection
+
+@section('content')
+@if($tab === 'identitas')
+    <form
+        action="{{ route('pengaturan.general') }}"
+        method="POST"
+        x-data="{
+            provinces: [], kabs: [], kecs: [], kels: [],
+            w: {
+                prov_kode: @js($settings['gerai_provinsi_kode'] ?? '33'),
+                prov_nama: @js($settings['gerai_provinsi_nama'] ?? 'Jawa Tengah'),
+                kab_kode: @js($settings['gerai_kabupaten_kode'] ?? '3328'),
+                kab_nama: @js($settings['gerai_kabupaten_nama'] ?? 'Kabupaten Tegal'),
+                kec_kode: @js($settings['gerai_kecamatan_kode'] ?? '332813'),
+                kec_nama: @js($settings['gerai_kecamatan_nama'] ?? 'Dukuhturi'),
+                kel_kode: @js($settings['gerai_kelurahan_kode'] ?? '3328132007'),
+                kel_nama: @js($settings['gerai_kelurahan_nama'] ?? 'Lawatan'),
+            },
+            async fetchW(path) {
+                try { const r = await fetch(window.appUrl(path)); return (await r.json()).data || []; }
+                catch (e) { return []; }
+            },
+            async init() {
+                this.provinces = await this.fetchW('/wilayah/provinces');
+                if (this.w.prov_kode) this.kabs = await this.fetchW(`/wilayah/regencies/${this.w.prov_kode}`);
+                if (this.w.kab_kode) this.kecs = await this.fetchW(`/wilayah/districts/${this.w.kab_kode}`);
+                if (this.w.kec_kode) this.kels = await this.fetchW(`/wilayah/villages/${this.w.kec_kode}`);
+            },
+            async onProv() {
+                this.w.kab_kode = ''; this.w.kab_nama = '';
+                this.w.kec_kode = ''; this.w.kec_nama = '';
+                this.w.kel_kode = ''; this.w.kel_nama = '';
+                this.kabs = this.w.prov_kode ? await this.fetchW(`/wilayah/regencies/${this.w.prov_kode}`) : [];
+                this.kecs = []; this.kels = [];
+            },
+            async onKab() {
+                this.w.kec_kode = ''; this.w.kec_nama = '';
+                this.w.kel_kode = ''; this.w.kel_nama = '';
+                this.kecs = this.w.kab_kode ? await this.fetchW(`/wilayah/districts/${this.w.kab_kode}`) : [];
+                this.kels = [];
+            },
+            async onKec() {
+                this.w.kel_kode = ''; this.w.kel_nama = '';
+                this.kels = this.w.kec_kode ? await this.fetchW(`/wilayah/villages/${this.w.kec_kode}`) : [];
+            }
+        }"
+        class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-5"
+    >
+        @csrf
+        <input type="hidden" name="group" value="identitas">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <h1 class="text-lg font-extrabold text-[#134E5E]">Identitas Gerai, Wilayah Alamat Koperasi, Kop Surat & Media Sosial</h1>
+            <a href="{{ route('kop-surat.index') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#134E5E] text-xs font-bold transition">
+                Lihat Preview Kop Surat Otomatis →
+            </a>
+        </div>
+
+        <div class="grid sm:grid-cols-2 gap-4">
+            <div><label class="block text-xs font-bold mb-1">Nama Aplikasi</label><input type="text" name="settings[app_name]" value="{{ $settings['app_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+            <div><label class="block text-xs font-bold mb-1">Nama Gerai / Koperasi</label><input type="text" name="settings[gerai_name]" value="{{ $settings['gerai_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+            <div><label class="block text-xs font-bold mb-1">Badan Hukum / SK AHU</label><input type="text" name="settings[badan_hukum]" value="{{ $settings['badan_hukum'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+            <div><label class="block text-xs font-bold mb-1">Telepon / WhatsApp Gerai</label><input type="text" name="settings[telepon_wa]" value="{{ $settings['telepon_wa'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+
+            <!-- Wilayah Alamat Koperasi (API kodewilayah.web.id + Select2 UI) -->
+            <div class="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div class="text-xs font-extrabold text-[#134E5E]">Wilayah Alamat Koperasi (API Kode Wilayah Indonesia)</div>
+                <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <x-select2-wilayah
+                        label="Provinsi"
+                        codeModel="w.prov_kode"
+                        nameModel="w.prov_nama"
+                        codeInput="settings[gerai_provinsi_kode]"
+                        nameInput="settings[gerai_provinsi_nama]"
+                        optionsExpr="provinces"
+                        placeholder="-- Pilih Provinsi --"
+                        onChange="onProv()"
+                    />
+                    <x-select2-wilayah
+                        label="Kabupaten / Kota"
+                        codeModel="w.kab_kode"
+                        nameModel="w.kab_nama"
+                        codeInput="settings[gerai_kabupaten_kode]"
+                        nameInput="settings[gerai_kabupaten_nama]"
+                        optionsExpr="kabs"
+                        placeholder="-- Pilih Kab/Kota --"
+                        disabledExpr="!w.prov_kode"
+                        onChange="onKab()"
+                    />
+                    <x-select2-wilayah
+                        label="Kecamatan"
+                        codeModel="w.kec_kode"
+                        nameModel="w.kec_nama"
+                        codeInput="settings[gerai_kecamatan_kode]"
+                        nameInput="settings[gerai_kecamatan_nama]"
+                        optionsExpr="kecs"
+                        placeholder="-- Pilih Kecamatan --"
+                        disabledExpr="!w.kab_kode"
+                        onChange="onKec()"
+                    />
+                    <x-select2-wilayah
+                        label="Kelurahan / Desa"
+                        codeModel="w.kel_kode"
+                        nameModel="w.kel_nama"
+                        codeInput="settings[gerai_kelurahan_kode]"
+                        nameInput="settings[gerai_kelurahan_nama]"
+                        optionsExpr="kels"
+                        placeholder="-- Pilih Desa/Kel --"
+                        disabledExpr="!w.kec_kode"
+                    />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">Detail Jalan / Dusun / RT / RW Gerai</label>
+                    <input type="text" name="settings[alamat_gerai]" value="{{ $settings['alamat_gerai'] }}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                </div>
+            </div>
+
+            <div><label class="block text-xs font-bold mb-1">Kop Surat Header PDF A4</label><input type="text" name="settings[kop_surat_header]" value="{{ $settings['kop_surat_header'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+            @php
+                $fontOptions = \App\Services\DynamicConfigService::availableFonts();
+                $currentFont = $settings['google_font'] ?? 'Plus Jakarta Sans';
+            @endphp
+            <div
+                x-data="{
+                    open: false,
+                    search: '',
+                    filterType: 'all',
+                    selected: @js($currentFont),
+                    fonts: @js($fontOptions),
+                    get selectedObj() {
+                        return this.fonts.find(f => f.name === this.selected) || this.fonts[0];
+                    },
+                    get filteredFonts() {
+                        const q = this.search.trim().toLowerCase();
+                        return this.fonts.filter(f => {
+                            if (this.filterType !== 'all' && f.type !== this.filterType) return false;
+                            if (!q) return true;
+                            return (f.name + ' ' + f.category + ' ' + f.style_hint).toLowerCase().includes(q);
+                        });
+                    },
+                    choose(name) {
+                        this.selected = name;
+                        this.open = false;
+                        this.search = '';
+                    }
+                }"
+                @click.outside="open = false"
+                @keydown.escape.window="open = false"
+                class="relative"
+            >
+                <label class="block text-xs font-bold mb-1">Pilihan Font Aplikasi &amp; Cetak A4 (20 Google Fonts + 12 Font Klasik)</label>
+                <input type="hidden" name="settings[google_font]" :value="selected">
+
+                <!-- Trigger Select2 -->
+                <button
+                    type="button"
+                    @click="open = !open; if (open) { $nextTick(() => $refs.fontSearch?.focus()); }"
+                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-left flex items-center justify-between gap-2 hover:border-[#134E5E] focus:outline-none focus:ring-2 focus:ring-[#134E5E]/15 cursor-pointer"
+                >
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="font-semibold text-slate-800 truncate" :style="`font-family: ${selectedObj.stack}`" x-text="selectedObj.name"></span>
+                        <span
+                            class="px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0"
+                            :class="selectedObj.type === 'google' ? 'bg-teal-50 text-[#134E5E]' : 'bg-amber-50 text-amber-800'"
+                            x-text="selectedObj.category"
+                        ></span>
+                    </div>
+                    <svg class="w-4 h-4 text-slate-400 flex-shrink-0 transition-transform" :class="{ 'rotate-180': open }" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                </button>
+                <div class="text-[11px] text-slate-500 mt-1" :style="`font-family: ${selectedObj.stack}`">
+                    Pratinjau: <span class="font-semibold text-slate-700" x-text="`${selectedObj.name} — ${selectedObj.style_hint} (Rp 125.000)`"></span>
+                </div>
+
+                <!-- Dropdown Select2 -->
+                <div
+                    x-show="open"
+                    x-cloak
+                    class="absolute left-0 right-0 mt-1 z-[70] bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
+                >
+                    <div class="p-2 border-b border-slate-100 bg-slate-50 space-y-2">
+                        <input
+                            x-ref="fontSearch"
+                            type="text"
+                            x-model="search"
+                            placeholder="🔍 Ketik nama font (mis. Inter, Arial, Times New Roman, Tahoma)..."
+                            class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-[#134E5E] focus:outline-none"
+                        >
+                        <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                            <button type="button" @click="filterType = 'all'" class="px-2.5 py-1 rounded-lg cursor-pointer" :class="filterType === 'all' ? 'bg-[#134E5E] text-white' : 'bg-white border border-slate-200 text-slate-600'">Semua (<span x-text="fonts.length"></span>)</button>
+                            <button type="button" @click="filterType = 'google'" class="px-2.5 py-1 rounded-lg cursor-pointer" :class="filterType === 'google' ? 'bg-[#134E5E] text-white' : 'bg-white border border-slate-200 text-slate-600'">Google Fonts (20)</button>
+                            <button type="button" @click="filterType = 'classic'" class="px-2.5 py-1 rounded-lg cursor-pointer" :class="filterType === 'classic' ? 'bg-[#134E5E] text-white' : 'bg-white border border-slate-200 text-slate-600'">Font Klasik (12)</button>
+                        </div>
+                    </div>
+
+                    <div class="max-h-60 overflow-y-auto py-1">
+                        <template x-for="f in filteredFonts" :key="f.name">
+                            <button
+                                type="button"
+                                @click="choose(f.name)"
+                                class="w-full text-left px-3 py-2 text-xs hover:bg-[#134E5E] hover:text-white transition flex items-center justify-between gap-2 cursor-pointer"
+                                :class="selected === f.name ? 'bg-teal-50 text-[#134E5E] font-bold' : 'text-slate-700'"
+                            >
+                                <div>
+                                    <div class="font-bold" :style="`font-family: ${f.stack}`" x-text="f.name"></div>
+                                    <div class="text-[10px] opacity-75" x-text="f.style_hint"></div>
+                                </div>
+                                <span
+                                    class="px-2 py-0.5 rounded-full text-[9px] font-bold flex-shrink-0"
+                                    :class="f.type === 'google' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'"
+                                    x-text="f.category"
+                                ></span>
+                            </button>
+                        </template>
+                        <div x-show="filteredFonts.length === 0" class="px-3 py-4 text-xs text-slate-400 text-center">
+                            Font tidak ditemukan.
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="sm:col-span-2"><label class="block text-xs font-bold mb-1">Footer Dokumen PDF A4</label><input type="text" name="settings[kop_surat_footer]" value="{{ $settings['kop_surat_footer'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+        </div>
+
+        <div class="pt-4 border-t border-slate-100">
+            <h2 class="text-sm font-extrabold text-slate-800 mb-3">Media Sosial Resmi Gerai (Opsional)</h2>
+            <div class="grid sm:grid-cols-3 gap-3">
+                <div><label class="block text-xs font-bold mb-1">Instagram URL</label><input type="url" name="settings[social_instagram]" value="{{ $settings['social_instagram'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                <div><label class="block text-xs font-bold mb-1">TikTok URL</label><input type="url" name="settings[social_tiktok]" value="{{ $settings['social_tiktok'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                <div><label class="block text-xs font-bold mb-1">Facebook URL</label><input type="url" name="settings[social_facebook]" value="{{ $settings['social_facebook'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                <div><label class="block text-xs font-bold mb-1">YouTube URL</label><input type="url" name="settings[social_youtube]" value="{{ $settings['social_youtube'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                <div><label class="block text-xs font-bold mb-1">WhatsApp Resmi (https://wa.me/...)</label><input type="url" name="settings[social_whatsapp]" value="{{ $settings['social_whatsapp'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                <div><label class="block text-xs font-bold mb-1">Website Resmi</label><input type="url" name="settings[social_website]" value="{{ $settings['social_website'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+            </div>
+        </div>
+
+        <div class="text-right"><button type="submit" class="px-6 py-2.5 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Identitas & Medsos</button></div>
+    </form>
+
+@elseif($tab === 'waktu')
+    <form action="{{ route('pengaturan.general') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-5" x-data="{ mode: '{{ $settings['age_reference_mode'] }}' }">
+        @csrf
+        <input type="hidden" name="group" value="waktu">
+        <h1 class="text-lg font-extrabold text-[#134E5E]">Zona Waktu, Acuan Umur Karyawan & Format Penomoran</h1>
+
+        <div class="grid sm:grid-cols-3 gap-4">
+            <div>
+                <label class="block text-xs font-bold mb-1">Zona Waktu Aktif</label>
+                <select name="settings[timezone]" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    <option value="Asia/Jakarta" @selected($settings['timezone'] === 'Asia/Jakarta')>Asia/Jakarta (WIB)</option>
+                    <option value="Asia/Makassar" @selected($settings['timezone'] === 'Asia/Makassar')>Asia/Makassar (WITA)</option>
+                    <option value="Asia/Jayapura" @selected($settings['timezone'] === 'Asia/Jayapura')>Asia/Jayapura (WIT)</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold mb-1">Acuan Tanggal Hitung Umur Karyawan</label>
+                <select name="settings[age_reference_mode]" x-model="mode" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    <option value="today">Per Hari Ini / Otomatis</option>
+                    <option value="cutoff">Acuan Tanggal Cut-Off Tertentu</option>
+                </select>
+            </div>
+            <div x-show="mode === 'cutoff'">
+                <label class="block text-xs font-bold mb-1">Tanggal Cut-Off Umur</label>
+                <input type="date" name="settings[age_cutoff_date]" value="{{ $settings['age_cutoff_date'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            </div>
+        </div>
+
+        <div class="grid sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100">
+            <div><label class="block text-xs font-bold mb-1">Prefix No. Pegawai</label><input type="text" name="settings[prefix_pegawai]" value="{{ $settings['prefix_pegawai'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"></div>
+            <div><label class="block text-xs font-bold mb-1">Prefix No. STB</label><input type="text" name="settings[prefix_stb]" value="{{ $settings['prefix_stb'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"></div>
+            <div><label class="block text-xs font-bold mb-1">Prefix No. Retur</label><input type="text" name="settings[prefix_retur]" value="{{ $settings['prefix_retur'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"></div>
+            <div><label class="block text-xs font-bold mb-1">Prefix Nota Penjualan</label><input type="text" name="settings[prefix_penjualan]" value="{{ $settings['prefix_penjualan'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"></div>
+            <div><label class="block text-xs font-bold mb-1">Prefix Kode Dokumen</label><input type="text" name="settings[prefix_dokumen]" value="{{ $settings['prefix_dokumen'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"></div>
+            <div><label class="block text-xs font-bold mb-1">Batas Default Stok Kritis</label><input type="number" name="settings[stok_kritis_default]" value="{{ $settings['stok_kritis_default'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+            <div><label class="block text-xs font-bold mb-1">Ambang Peringatan Kedaluwarsa (Hari)</label><input type="number" min="1" name="settings[expired_threshold_days]" value="{{ $settings['expired_threshold_days'] ?? 30 }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+        </div>
+
+        <div class="text-right"><button type="submit" class="px-6 py-2.5 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Pengaturan Waktu & Penomoran</button></div>
+    </form>
+
+@elseif($tab === 'wa')
+    <div
+        x-data="{
+            editUrl: '{{ route('pengaturan.wa.store') }}',
+            editMode: false,
+            kode: '',
+            nama: '',
+            kategori: 'stb',
+            isi: @js($waTemplates->first()?->isi_template ?? ''),
+            vars: ['{NAMA_KDKMP}','{NO_DO}','{NO_PO}','{TANGGAL}','{JAM_WIB}','{PENYALUR}','{PENERIMA}','{DAFTAR_BARANG}','{JUMLAH_FOTO}','{NO_RETUR}','{ALASAN_RETUR}','{CATATAN}'],
+            insertVar(v) { this.isi = (this.isi || '') + ' ' + v; },
+            selectTemplate(t) {
+                this.editMode = true;
+                this.editUrl = window.appUrl(`/pengaturan/wa-template/${t.id}`);
+                this.kode = t.kode;
+                this.nama = t.nama;
+                this.kategori = t.kategori;
+                this.isi = t.isi_template;
+            },
+            newTemplate() {
+                this.editMode = false;
+                this.editUrl = '{{ route('pengaturan.wa.store') }}';
+                this.kode = ''; this.nama = ''; this.kategori = 'stb'; this.isi = '';
+            },
+            get liveBubble() {
+                let txt = this.isi || '';
+                const sample = {
+                    '{NAMA_KDKMP}': @js($settings['gerai_name']),
+                    '{NO_DO}': 'DO-2026-081',
+                    '{NO_PO}': 'PO-0091',
+                    '{TANGGAL}': '03 Des 2026',
+                    '{JAM_WIB}': '09:30 WIB',
+                    '{PENYALUR}': 'PT. Agrinas Pangan Nusantara',
+                    '{PENERIMA}': '{{ auth()->user()->name }}',
+                    '{DAFTAR_BARANG}': '• Beras SPHP 5 Kg: 40 Sak\n• Gas LPG 3 Kg: 30 Tabung [Tabung Isi]',
+                    '{JUMLAH_FOTO}': '3',
+                    '{NO_RETUR}': 'RTR-20261203-001',
+                    '{ALASAN_RETUR}': 'Kemasan sobek 2 sak',
+                    '{CATATAN}': 'Barang diterima lengkap'
+                };
+                Object.entries(sample).forEach(([k, v]) => { txt = txt.split(k).join(v); });
+                return txt;
+            }
+        }"
+        class="space-y-5"
+    >
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h1 class="text-lg font-extrabold text-[#134E5E]">Custom Multi-Template Pesan WhatsApp (Split-View)</h1>
+                    <p class="text-xs text-slate-500">Klik variabel untuk menyisipkan otomatis dan lihat pratinjau gelembung chat WhatsApp di kanan.</p>
+                </div>
+                <button type="button" @click="newTemplate()" class="px-3.5 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">+ Template Baru</button>
+            </div>
+
+            <div class="flex flex-wrap gap-2 mb-4">
+                @foreach($waTemplates as $tpl)
+                    <div class="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 overflow-hidden text-xs">
+                        <button type="button" @click='selectTemplate(@json($tpl))' class="px-3 py-1.5 font-semibold hover:bg-[#134E5E] hover:text-white transition">
+                            {{ $tpl->nama }} <span class="opacity-60">({{ $tpl->kategori }})</span>
+                        </button>
+                        <form action="{{ route('pengaturan.wa.destroy', $tpl) }}" method="POST" data-confirm="Hapus template {{ $tpl->nama }}?">
+                            @csrf @method('DELETE')
+                            <button type="submit" class="px-2 py-1.5 text-rose-600 hover:bg-rose-50">✕</button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+
+            <div class="grid lg:grid-cols-2 gap-5">
+                <!-- Left Editor -->
+                <form :action="editUrl" method="POST" class="space-y-3">
+                    @csrf
+                    <template x-if="editMode"><input type="hidden" name="_method" value="PUT"></template>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div x-show="!editMode">
+                            <label class="block text-[11px] font-bold mb-1">Kode *</label>
+                            <input type="text" name="kode" x-model="kode" :required="!editMode" placeholder="stb-custom" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
+                        </div>
+                        <div :class="editMode ? 'col-span-2' : ''">
+                            <label class="block text-[11px] font-bold mb-1">Nama Template *</label>
+                            <input type="text" name="nama" x-model="nama" required class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold mb-1">Kategori</label>
+                            <select name="kategori" x-model="kategori" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
+                                <option value="stb">STB</option>
+                                <option value="retur">Retur</option>
+                                <option value="umum">Umum</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Klik Sisip Variabel:</label>
+                        <div class="flex flex-wrap gap-1.5">
+                            <template x-for="v in vars" :key="v">
+                                <button type="button" @click="insertVar(v)" class="px-2 py-1 rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white font-mono text-[10px] font-bold transition" x-text="v"></button>
+                            </template>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Isi Template Pesan *</label>
+                        <textarea name="isi_template" x-model="isi" rows="9" required class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono"></textarea>
+                    </div>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold" x-text="editMode ? 'Simpan Perubahan Template' : 'Simpan Template Baru'"></button>
+                </form>
+
+                <!-- Right Live WhatsApp Bubble Preview -->
+                <div class="rounded-2xl bg-[#ECE5DD] p-5 border border-slate-200 flex flex-col justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-[#075E54] mb-3">Live WhatsApp Bubble Preview</div>
+                        <div class="bg-[#DCF8C6] text-slate-800 rounded-2xl rounded-tr-xs p-4 shadow-sm text-xs whitespace-pre-wrap leading-relaxed" x-text="liveBubble"></div>
+                    </div>
+                    <div class="text-[10px] text-slate-500 mt-4 text-right">Simulasi data contoh otomatis ✓✓</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+@elseif($tab === 'logo')
+    @php
+        $cfgService = app(\App\Services\DynamicConfigService::class);
+        $logoSlots = [
+            'logo_utama' => ['label' => '1. Logo Utama & Favicon', 'hint' => 'Tampil di Sidebar, Login, & Favicon.'],
+            'logo_kop_kiri' => ['label' => '2. Logo Kiri Kop PDF A4', 'hint' => 'Tampil di sudut kiri kop surat PDF.'],
+            'logo_kop_kanan' => ['label' => '3. Logo Kanan Kop PDF A4', 'hint' => 'Tampil di sudut kanan kop surat PDF.'],
+        ];
+        $slotPaths = collect($logoSlots)->mapWithKeys(fn($meta, $k) => [$k => $cfgService->localPathFromSetting($k)]);
+        $slotInit = fn($k) => ($p = $slotPaths[$k] ?? null) ? [['local_path' => $p, 'name' => $k]] : [];
+    @endphp
+
+    @foreach($logoSlots as $slotKey => $slotMeta)
+        @if(!empty($slotPaths[$slotKey]))
+            <form id="delete-logo-{{ $slotKey }}" action="{{ route('pengaturan.logo.destroy', $slotKey) }}" method="POST" data-confirm="Hapus {{ $slotMeta['label'] }}?">
+                @csrf
+                @method('DELETE')
+            </form>
+        @endif
+    @endforeach
+
+    <form action="{{ route('pengaturan.logo-galeri') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-6">
+        @csrf
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+                <h1 class="text-lg font-extrabold text-[#134E5E]">Manajemen 3 Slot Logo (Aplikasi/Favicon & Kop PDF) + Galeri Gerai</h1>
+                <p class="text-xs text-slate-500 mt-0.5">Mendukung PNG transparan, JPEG, & WebP. Klik <strong>Ganti Foto</strong> untuk mengganti langsung atau <strong>Hapus Logo</strong> untuk mengosongkan slot.</p>
+            </div>
+            <a href="{{ route('kop-surat.index') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#134E5E] text-xs font-bold transition self-start sm:self-auto">
+                Lihat Preview Kop Surat Otomatis →
+            </a>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-4">
+            @foreach($logoSlots as $slotKey => $slotMeta)
+                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between gap-3">
+                    <x-photo-uploader
+                        :name="$slotKey"
+                        :max-files="1"
+                        :initial="$slotInit($slotKey)"
+                        :label="$slotMeta['label']"
+                        :hint="$slotMeta['hint']"
+                    />
+                    @if(!empty($slotPaths[$slotKey]))
+                        <div class="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                            <span class="text-[11px] text-emerald-700 font-semibold">● Terpasang</span>
+                            <button
+                                type="submit"
+                                form="delete-logo-{{ $slotKey }}"
+                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-[11px] font-bold transition cursor-pointer"
+                            >
+                                <x-action-icon name="delete" class="w-3.5 h-3.5" />
+                                <span>Hapus Logo</span>
+                            </button>
+                        </div>
+                    @endif
+                </div>
+            @endforeach
+        </div>
+
+        <div class="pt-4 border-t border-slate-100 space-y-3">
+            <h2 class="text-sm font-extrabold text-slate-800">Tambah Foto Galeri Gerai KDKMP (Untuk Beranda)</h2>
+            <div class="grid sm:grid-cols-2 gap-3">
+                <div><label class="block text-xs font-bold mb-1">Judul Foto Galeri</label><input type="text" name="gallery_judul" placeholder="Contoh: Tampak Depan Gerai" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                <div><label class="block text-xs font-bold mb-1">Keterangan Singkat</label><input type="text" name="gallery_keterangan" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+            </div>
+            <x-photo-uploader name="gallery_photos" :max-files="5" label="Upload Foto Galeri (Maks. 5 Foto / Batch)" />
+        </div>
+
+        <div class="text-right"><button type="submit" class="px-6 py-2.5 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer">Simpan Logo & Unggah Galeri</button></div>
+    </form>
+
+    @if($galleryPhotos->isNotEmpty())
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs mt-5">
+            <h3 class="text-sm font-bold text-slate-800 mb-3">Galeri Terpasang</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                @foreach($galleryPhotos as $gp)
+                    @php $p = $gp->photo['local_path'] ?? ''; @endphp
+                    <div class="rounded-xl border overflow-hidden">
+                        @if($p)<img src="{{ asset($p) }}" class="h-28 w-full object-cover">@endif
+                        <div class="p-2 flex items-center justify-between text-xs">
+                            <span class="truncate font-semibold">{{ $gp->judul }}</span>
+                            <form action="{{ route('pengaturan.galeri.destroy', $gp) }}" method="POST" data-confirm="Hapus foto galeri ini?">
+                                @csrf @method('DELETE')
+                                <button type="submit" title="Hapus Foto Galeri" aria-label="Hapus Foto Galeri" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
+                            </form>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
+@elseif($tab === 'akses')
+    <div class="space-y-5">
+        <form action="{{ route('pengaturan.permissions') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+            @csrf
+            <input type="hidden" name="scope_type" value="role">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-lg font-extrabold text-[#134E5E]">Matriks Hak Akses per Jabatan (Khusus Manajer)</h1>
+                    <p class="text-xs text-slate-500">Jabatan Manajer selalu memiliki akses penuh ke seluruh modul.</p>
+                </div>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Matriks Jabatan</button>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-xs simkop-table">
+                    <thead>
+                        <tr>
+                            <th class="px-3 py-2.5 text-left">Modul Aplikasi</th>
+                            @foreach($roles as $role)
+                                <th class="px-3 py-2.5 text-center">{{ $role }}<br><span class="text-[9px] font-normal opacity-80">Lihat | Buat | Edit | Hapus | Ekspor</span></th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach($modules as $modKey => $modLabel)
+                            <tr>
+                                <td class="px-3 py-2.5 font-bold text-slate-700">{{ $modLabel }}</td>
+                                @foreach($roles as $role)
+                                    @php
+                                        $perm = ($rolePermissions[$role] ?? collect())->firstWhere('module_key', $modKey);
+                                    @endphp
+                                    <td class="px-2 py-2.5 text-center">
+                                        <div class="inline-flex items-center gap-1.5">
+                                            @foreach(['can_view' => 'V', 'can_create' => 'C', 'can_edit' => 'E', 'can_delete' => 'D', 'can_export' => 'X'] as $ab => $lbl)
+                                                <label class="inline-flex flex-col items-center text-[9px] cursor-pointer">
+                                                    <input type="checkbox" name="perms[{{ $role }}][{{ $modKey }}][{{ $ab }}]" value="1" @checked($perm && $perm->{$ab}) class="rounded border-slate-300 text-[#134E5E]">
+                                                    <span>{{ $lbl }}</span>
+                                                </label>
+                                            @endforeach
+                                        </div>
+                                    </td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </form>
+
+        <!-- Override Per Individu -->
+        @if($employeesUsers->isNotEmpty())
+            <form action="{{ route('pengaturan.permissions') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+                @csrf
+                <input type="hidden" name="scope_type" value="user">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-base font-extrabold text-slate-800">Override Hak Akses Spesifik Per Individu Karyawan</h2>
+                        <p class="text-xs text-slate-500">Jika dicentang di sini, izin individu menimpa preset jabatannya.</p>
+                    </div>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-[#16A34A] text-white text-xs font-bold">Simpan Override Individu</button>
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-xs simkop-table">
+                        <thead>
+                            <tr>
+                                <th class="px-3 py-2.5 text-left">Karyawan</th>
+                                @foreach($modules as $modKey => $modLabel)
+                                    <th class="px-2 py-2.5 text-center">{{ $modLabel }}</th>
+                                @endforeach
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach($employeesUsers as $eu)
+                                <tr>
+                                    <td class="px-3 py-2 font-bold">{{ $eu->name }} <div class="text-[10px] font-normal text-slate-500">{{ $eu->role_jabatan }}</div></td>
+                                    @foreach($modules as $modKey => $modLabel)
+                                        @php $up = ($userPermissions[(string)$eu->id] ?? collect())->firstWhere('module_key', $modKey); @endphp
+                                        <td class="px-2 py-2 text-center">
+                                            <label class="inline-flex items-center gap-1 text-[10px]" title="Akses Lihat">
+                                                <input type="checkbox" name="perms[{{ $eu->id }}][{{ $modKey }}][can_view]" value="1" @checked($up ? $up->can_view : app(\App\Services\AccessControlService::class)->can($eu, $modKey, 'can_view'))> V
+                                            </label>
+                                            <label class="inline-flex items-center gap-1 text-[10px]" title="Buat/Edit">
+                                                <input type="checkbox" name="perms[{{ $eu->id }}][{{ $modKey }}][can_create]" value="1" @checked($up ? $up->can_create : app(\App\Services\AccessControlService::class)->can($eu, $modKey, 'can_create'))> C
+                                            </label>
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </form>
+        @endif
+    </div>
+
+@elseif($tab === 'peta')
+    @php
+        $polyMeta = json_decode((string) ($settings['gerai_polygon_meta'] ?? ''), true) ?: [];
+    @endphp
+    <div
+        x-data="{
+            lat: @js($settings['gerai_lat']),
+            lng: @js($settings['gerai_lng']),
+            radius: @js($settings['gerai_radius_meter']),
+            geojson: @js($settings['gerai_polygon_geojson']),
+            luasM2: @js($settings['gerai_luas_m2'] ?? ''),
+            kelilingM: @js($settings['gerai_keliling_m'] ?? ''),
+            meta: @js($polyMeta),
+            uploading: false,
+            autoSaveOnUpload: true,
+            layerMode: 'osm',
+            map: null,
+            osmLayer: null,
+            satLayer: null,
+            marker: null,
+            circle: null,
+            polyLayer: null,
+            init() {
+                this.$nextTick(() => this.initMap());
+            },
+            initMap() {
+                if (!window.L || !document.getElementById('peta-preview-map')) return;
+                const cLat = parseFloat(this.lat) || -6.91523;
+                const cLng = parseFloat(this.lng) || 109.11341;
+                this.map = window.L.map('peta-preview-map').setView([cLat, cLng], 18);
+                this.osmLayer = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(this.map);
+                this.satLayer = window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: '© Esri World Imagery' });
+
+                this.marker = window.L.marker([cLat, cLng], { draggable: true }).addTo(this.map)
+                    .bindPopup('Titik Pusat / Centroid Gerai (Geser untuk ubah)')
+                    .on('dragend', (e) => {
+                        const pos = e.target.getLatLng();
+                        this.lat = pos.lat.toFixed(7);
+                        this.lng = pos.lng.toFixed(7);
+                        this.redrawOverlays(false);
+                    });
+
+                this.redrawOverlays(true);
+            },
+            switchLayer(mode) {
+                this.layerMode = mode;
+                if (!this.map) return;
+                if (mode === 'sat') {
+                    this.map.removeLayer(this.osmLayer);
+                    this.satLayer.addTo(this.map);
+                } else {
+                    this.map.removeLayer(this.satLayer);
+                    this.osmLayer.addTo(this.map);
+                }
+            },
+            redrawOverlays(fitBounds = false) {
+                if (!this.map) return;
+                const cLat = parseFloat(this.lat);
+                const cLng = parseFloat(this.lng);
+                const rad = parseFloat(this.radius) || 150;
+                if (!isNaN(cLat) && !isNaN(cLng)) {
+                    this.marker?.setLatLng([cLat, cLng]);
+                    if (this.circle) this.map.removeLayer(this.circle);
+                    this.circle = window.L.circle([cLat, cLng], { radius: rad, color: '#134E5E', weight: 1.5, fillOpacity: 0.08 }).addTo(this.map);
+                }
+                if (this.polyLayer) {
+                    this.map.removeLayer(this.polyLayer);
+                    this.polyLayer = null;
+                }
+                if (this.geojson) {
+                    try {
+                        const parsed = JSON.parse(this.geojson);
+                        this.polyLayer = window.L.geoJSON(parsed, {
+                            style: { color: '#16A34A', weight: 3, fillColor: '#16A34A', fillOpacity: 0.25 }
+                        }).addTo(this.map);
+                        if (fitBounds && this.polyLayer.getBounds().isValid()) {
+                            this.map.fitBounds(this.polyLayer.getBounds(), { padding: [30, 30] });
+                        }
+                    } catch (e) {}
+                } else if (fitBounds && !isNaN(cLat) && !isNaN(cLng)) {
+                    this.map.setView([cLat, cLng], 18);
+                }
+            },
+            async handlePolygonUpload(event) {
+                const files = Array.from(event.target.files || []);
+                event.target.value = '';
+                if (!files.length) return;
+
+                const fd = new FormData();
+                files.forEach(f => fd.append('polygon_files[]', f));
+                if (this.autoSaveOnUpload) fd.append('auto_save', '1');
+
+                this.uploading = true;
+                try {
+                    const res = await fetch('{{ route('pengaturan.parse-polygon') }}', {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content,
+                            'Accept': 'application/json'
+                        },
+                        body: fd
+                    });
+                    const json = await res.json();
+                    if (!res.ok || !json.ok) {
+                        window.showToast('error', json.message || 'Gagal membaca file polygon.');
+                    } else {
+                        const d = json.data;
+                        this.lat = String(d.centroid_lat);
+                        this.lng = String(d.centroid_lng);
+                        this.geojson = d.geojson;
+                        this.luasM2 = String(d.luas_m2);
+                        this.kelilingM = String(d.keliling_m);
+                        this.meta = d.meta || {};
+                        this.redrawOverlays(true);
+                        window.showToast('success', json.message + ` Centroid (${this.lat}, ${this.lng}), Luas ${this.luasM2} m²`);
+                    }
+                } catch (e) {
+                    window.showToast('error', 'Terjadi kesalahan saat mengunggah shapefile.');
+                }
+                this.uploading = false;
+            }
+        }"
+        class="space-y-5"
+    >
+        <!-- Upload Shapefile OSS-RBA / SIMKOPDES -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h1 class="text-lg font-extrabold text-[#134E5E]">Upload Polygon OSS-RBA / SIMKOPDES (`.zip` / `.shp+.dbf+.prj`)</h1>
+                    <p class="text-xs text-slate-500">Unggah arsip ZIP polygon koperasi (atau pilih file `.shp`, `.dbf`, `.shx`, `.prj`, `.cpg` bersamaan). Sistem otomatis menghitung <strong>Luas</strong>, <strong>Batas Wilayah</strong>, dan <strong>Centroid → Latitude/Longitude</strong> (tetap bisa diedit manual).</p>
+                </div>
+                <label class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer transition flex-shrink-0">
+                    <span x-show="!uploading">📁 Upload Polygon (.zip / .shp)</span>
+                    <span x-show="uploading" class="animate-pulse">Memproses Shapefile...</span>
+                    <input type="file" multiple accept=".zip,.shp,.dbf,.shx,.prj,.cpg,.geojson,.json" @change="handlePolygonUpload($event)" class="hidden">
+                </label>
+            </div>
+
+            <!-- Ringkasan Luas, Batas & Metadata DBF -->
+            <div x-show="luasM2 || geojson" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+                <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs">
+                    <div class="text-slate-500">Luas Area Tapak</div>
+                    <div class="text-lg font-black text-[#134E5E]" x-text="luasM2 ? `${Number(luasM2).toLocaleString('id-ID')} m²` : '-'"></div>
+                    <div class="text-[11px] text-emerald-700" x-text="luasM2 ? `≈ ${(Number(luasM2)/10000).toFixed(4)} Ha` : ''"></div>
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    <div class="text-slate-500">Keliling Batas & Titik</div>
+                    <div class="text-lg font-black text-slate-800" x-text="kelilingM ? `${Number(kelilingM).toLocaleString('id-ID')} m` : '-'"></div>
+                    <div class="text-[11px] text-slate-500" x-text="meta.jumlah_titik ? `${meta.jumlah_titik} titik batas (${meta.crs || 'WGS 84'})` : ''"></div>
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    <div class="text-slate-500">Centroid (Titik Tengah)</div>
+                    <div class="font-mono font-bold text-[#134E5E] mt-1" x-text="`${lat}, ${lng}`"></div>
+                    <div class="text-[11px] text-slate-400">Otomatis mengisi Lat/Lng</div>
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    <div class="text-slate-500">Batas Koordinat (BBox)</div>
+                    <template x-if="meta.bbox">
+                        <div class="font-mono text-[10px] text-slate-700 mt-1 space-y-0.5">
+                            <div>Lat: <span x-text="meta.bbox.min_lat"></span> .. <span x-text="meta.bbox.max_lat"></span></div>
+                            <div>Lng: <span x-text="meta.bbox.min_lng"></span> .. <span x-text="meta.bbox.max_lng"></span></div>
+                        </div>
+                    </template>
+                    <div x-show="!meta.bbox" class="text-slate-400 mt-1">-</div>
+                </div>
+            </div>
+
+            <div x-show="meta.pemrakarsa || meta.kegiatan || meta.keterangan" class="p-3.5 rounded-xl bg-[#134E5E]/5 border border-[#134E5E]/20 text-xs grid sm:grid-cols-3 gap-3">
+                <div><span class="text-slate-500">Pemrakarsa (.dbf):</span><div class="font-bold text-slate-800" x-text="meta.pemrakarsa || '-'"></div></div>
+                <div><span class="text-slate-500">Kegiatan (.dbf):</span><div class="font-semibold text-slate-700" x-text="meta.kegiatan || '-'"></div></div>
+                <div><span class="text-slate-500">Keterangan / Alamat (.dbf):</span><div class="text-slate-700" x-text="meta.alamat || meta.keterangan || '-'"></div></div>
+            </div>
+        </div>
+
+        <!-- Form Edit & Peta Preview -->
+        <form action="{{ route('pengaturan.general') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-4">
+            @csrf
+            <input type="hidden" name="group" value="peta">
+            <input type="hidden" name="settings[gerai_luas_m2]" x-model="luasM2">
+            <input type="hidden" name="settings[gerai_keliling_m]" x-model="kelilingM">
+            <input type="hidden" name="settings[gerai_polygon_meta]" :value="JSON.stringify(meta)">
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-base font-extrabold text-[#134E5E]">Koordinat Pusat, Geofencing & Jadwal Jam Kerja Absensi</h2>
+                <div class="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50 text-xs font-semibold">
+                    <button type="button" @click="switchLayer('osm')" :class="layerMode === 'osm' ? 'bg-[#134E5E] text-white' : 'text-slate-600'" class="px-3 py-1 rounded-lg">Peta Jalan</button>
+                    <button type="button" @click="switchLayer('sat')" :class="layerMode === 'sat' ? 'bg-[#134E5E] text-white' : 'text-slate-600'" class="px-3 py-1 rounded-lg">Citra Satelit</button>
+                </div>
+            </div>
+
+            <div id="peta-preview-map" class="w-full h-80 rounded-2xl border border-slate-200 z-10"></div>
+            <p class="text-[11px] text-slate-500">Tip: Anda dapat menggeser pin marker biru di peta atau mengubah nilai Latitude/Longitude di bawah ini secara manual.</p>
+
+            <div class="grid sm:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-xs font-bold mb-1">Latitude Pusat Gerai (Centroid)</label>
+                    <input type="text" name="settings[gerai_lat]" x-model="lat" @input="redrawOverlays(false)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">Longitude Pusat Gerai (Centroid)</label>
+                    <input type="text" name="settings[gerai_lng]" x-model="lng" @input="redrawOverlays(false)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">Radius Toleransi Absen (Meter)</label>
+                    <input type="number" name="settings[gerai_radius_meter]" x-model="radius" @input="redrawOverlays(false)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">Jam Masuk Standar</label>
+                    <input type="time" name="settings[jam_masuk_standar]" value="{{ $settings['jam_masuk_standar'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">Jam Pulang Standar</label>
+                    <input type="time" name="settings[jam_pulang_standar]" value="{{ $settings['jam_pulang_standar'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold mb-1">Batas Poligon GeoJSON Gerai (Otomatis dari Shapefile / Edit Manual)</label>
+                <textarea name="settings[gerai_polygon_geojson]" x-model="geojson" @input="redrawOverlays(true)" rows="4" placeholder='{"type":"FeatureCollection","features":[...]}' class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono"></textarea>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2">
+                <a href="{{ route('pengaturan.index', ['tab' => 'jadwal']) }}" class="text-xs font-bold text-[#134E5E] hover:underline">
+                    Atur Jadwal Buka Harian, Off Karyawan & Libur Resmi →
+                </a>
+                <button type="submit" class="px-6 py-2.5 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold">Simpan Peta, Polygon & Jadwal</button>
+            </div>
+        </form>
+    </div>
+
+@elseif($tab === 'jadwal')
+    @include('pengaturan.partials.jadwal')
+
+@elseif($tab === 'integrasi')
+    <div class="grid lg:grid-cols-2 gap-5">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+            <h2 class="text-base font-extrabold text-[#134E5E]">Integrasi Telegram Bot API (Backup Foto & Dokumen)</h2>
+            <form action="{{ route('pengaturan.general') }}" method="POST" class="space-y-3">
+                @csrf
+                <input type="hidden" name="group" value="telegram">
+                <div><label class="block text-xs font-bold mb-1">Bot Token</label><input type="text" name="settings[telegram_bot_token]" value="{{ $settings['telegram_bot_token'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono"></div>
+                <div><label class="block text-xs font-bold mb-1">Chat ID Tujuan</label><input type="text" name="settings[telegram_chat_id]" value="{{ $settings['telegram_chat_id'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono"></div>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Konfigurasi Telegram</button>
+            </form>
+            <form action="{{ route('pengaturan.test-telegram') }}" method="POST" class="pt-3 border-t border-slate-100">
+                @csrf
+                <button type="submit" class="px-4 py-2 rounded-xl border border-[#16A34A] text-[#16A34A] hover:bg-emerald-50 text-xs font-bold">✈ Tes Koneksi Telegram</button>
+            </form>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+            <h2 class="text-base font-extrabold text-[#134E5E]">Konfigurasi SMTP Email (Lupa Password & Notifikasi)</h2>
+            <form action="{{ route('pengaturan.general') }}" method="POST" class="space-y-3">
+                @csrf
+                <input type="hidden" name="group" value="smtp">
+                <div class="grid grid-cols-2 gap-3">
+                    <div><label class="block text-xs font-bold mb-1">SMTP Host</label><input type="text" name="settings[smtp_host]" value="{{ $settings['smtp_host'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                    <div><label class="block text-xs font-bold mb-1">Port</label><input type="text" name="settings[smtp_port]" value="{{ $settings['smtp_port'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                    <div><label class="block text-xs font-bold mb-1">Enkripsi</label><select name="settings[smtp_encryption]" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"><option value="tls" @selected($settings['smtp_encryption']==='tls')>TLS</option><option value="ssl" @selected($settings['smtp_encryption']==='ssl')>SSL</option><option value="none" @selected($settings['smtp_encryption']==='none')>None</option></select></div>
+                    <div><label class="block text-xs font-bold mb-1">Username</label><input type="text" name="settings[smtp_username]" value="{{ $settings['smtp_username'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                    <div><label class="block text-xs font-bold mb-1">Password SMTP</label><input type="password" name="settings[smtp_password]" value="{{ $settings['smtp_password'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                    <div><label class="block text-xs font-bold mb-1">From Email</label><input type="email" name="settings[smtp_from_email]" value="{{ $settings['smtp_from_email'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                </div>
+                <div><label class="block text-xs font-bold mb-1">From Name</label><input type="text" name="settings[smtp_from_name]" value="{{ $settings['smtp_from_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan SMTP Email</button>
+            </form>
+            <form action="{{ route('pengaturan.test-email') }}" method="POST" class="pt-3 border-t border-slate-100 flex gap-2">
+                @csrf
+                <input type="email" name="test_email" required placeholder="email-tujuan@gmail.com" class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                <button type="submit" class="px-4 py-2 rounded-xl border border-[#134E5E] text-[#134E5E] text-xs font-bold">✉ Tes Kirim Email</button>
+            </form>
+        </div>
+    </div>
+
+@elseif($tab === 'sistem')
+    <div class="space-y-5">
+        <!-- Monitoring Sesi Online -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
+            <h2 class="text-base font-extrabold text-[#134E5E] mb-3">Monitoring Sesi Akun Online Real-Time</h2>
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-xs simkop-table">
+                    <thead><tr><th class="px-3 py-2.5 text-left">User & Jabatan</th><th class="px-3 py-2.5 text-left">Halaman Dibuka</th><th class="px-3 py-2.5 text-left">IP & Perangkat</th><th class="px-3 py-2.5 text-left">Jaringan</th><th class="px-3 py-2.5 text-center">Aksi</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach($onlineSessions as $os)
+                            <tr>
+                                <td class="px-3 py-2 font-bold">{{ $os->user?->name }} <span class="font-normal text-slate-500">({{ $os->user?->role_jabatan }})</span></td>
+                                <td class="px-3 py-2">{{ $os->current_page_title ?: 'Beranda' }}</td>
+                                <td class="px-3 py-2 font-mono text-[11px]">{{ $os->ip_address }} &bull; {{ $os->device_type }} ({{ $os->os_name }}/{{ $os->browser_name }})</td>
+                                <td class="px-3 py-2">{{ $os->network_type }}</td>
+                                <td class="px-3 py-2 text-center">
+                                    @if($os->session_id !== session()->getId())
+                                        <form action="{{ route('session.force-logout', $os) }}" method="POST" data-confirm="Putus paksa sesi {{ $os->user?->name }}?">
+                                            @csrf
+                                            <button type="submit" title="Putus Paksa Sesi (Force Logout)" aria-label="Putus Paksa Sesi" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="logout" /></button>
+                                        </form>
+                                    @else
+                                        <span class="text-emerald-600 font-semibold">Sesi Ini</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="grid lg:grid-cols-2 gap-5">
+            <!-- Mode Maintenance 503 -->
+            <form action="{{ route('pengaturan.general') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-3">
+                @csrf
+                <input type="hidden" name="group" value="sistem">
+                <input type="hidden" name="maintenance_toggle_present" value="1">
+                <h2 class="text-base font-extrabold text-[#134E5E]">Mode Maintenance (503)</h2>
+                <label class="inline-flex items-center gap-2 text-xs font-bold cursor-pointer p-3 rounded-xl bg-amber-50 border border-amber-200 w-full">
+                    <input type="checkbox" name="settings[maintenance_mode]" value="1" @checked(($settings['maintenance_mode'] ?? '0') === '1')>
+                    <span>Aktifkan Mode Maintenance 503 (Non-Manajer diblokir sementara)</span>
+                </label>
+                <div><label class="block text-xs font-bold mb-1">Pesan Layar Maintenance</label><textarea name="settings[maintenance_message]" rows="2" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs">{{ $settings['maintenance_message'] }}</textarea></div>
+                <div><label class="block text-xs font-bold mb-1">Token Bypass Link</label><input type="text" name="settings[maintenance_bypass_token]" value="{{ $settings['maintenance_bypass_token'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
+                    <div class="text-[11px] text-slate-400 mt-1">URL Bypass: <code>{{ url('/maintenance-bypass/'.$settings['maintenance_bypass_token']) }}</code></div>
+                </div>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Status Maintenance</button>
+            </form>
+
+            <!-- Saklar Opsional Modul Rak & Barang Display -->
+            <form action="{{ route('pengaturan.general') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-3">
+                @csrf
+                <input type="hidden" name="group" value="sistem">
+                <input type="hidden" name="rack_module_toggle_present" value="1">
+                <h2 class="text-base font-extrabold text-[#134E5E]">Modul Opsional: Manajemen Rak & Barang Display</h2>
+                <p class="text-[11px] text-slate-500">Jika dinonaktifkan, menu <strong>Manajemen Rak</strong> dan <strong>Display &amp; SO Rak</strong> disembunyikan dari sidebar dan seluruh akses ke modul rak ditutup. Jika aktif, hak akses otomatis mengikuti Matriks Hak Akses Karyawan.</p>
+                <label class="inline-flex items-center gap-2 text-xs font-bold cursor-pointer p-3 rounded-xl bg-emerald-50 border border-emerald-200 w-full">
+                    <input type="checkbox" name="settings[enable_rack_module]" value="1" @checked(($settings['enable_rack_module'] ?? '1') === '1')>
+                    <span>Aktifkan Modul Rak &amp; Barang Display (<code>enable_rack_module</code>)</span>
+                </label>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Pengaturan Modul Rak</button>
+            </form>
+
+            <!-- Backup & Restore JSON + Media ZIP + Telegram Resync -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+                <h2 class="text-base font-extrabold text-[#134E5E]">Backup & Restore (Pure PHP JSON + Media ZIP — Tanpa mysqldump)</h2>
+                <div class="flex flex-wrap gap-2">
+                    <a href="{{ route('pengaturan.backup.json') }}" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">⬇ Unduh Backup DB (.json)</a>
+                    <a href="{{ route('pengaturan.backup.zip') }}" class="px-4 py-2 rounded-xl border border-[#134E5E] text-[#134E5E] text-xs font-bold">📦 Unduh Arsip Media (.zip)</a>
+                </div>
+
+                <form action="{{ route('pengaturan.restore.json') }}" method="POST" enctype="multipart/form-data" class="pt-3 border-t border-slate-100 space-y-2" data-confirm="Restore database JSON akan menimpa seluruh data saat ini. Lanjutkan?">
+                    @csrf
+                    <label class="block text-xs font-bold">Restore Database dari File Backup (.json)</label>
+                    <div class="flex gap-2">
+                        <input type="file" name="backup_file" accept=".json,application/json" required class="flex-1 text-xs border border-slate-300 rounded-xl p-1.5">
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Restore JSON</button>
+                    </div>
+                </form>
+
+                <form action="{{ route('pengaturan.resync-telegram') }}" method="POST" class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    @csrf
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-[#16A34A] text-white text-xs font-bold">🔄 Sinkronisasi Ulang Foto/Dokumen dari Telegram</button>
+                    @if(auth()->user()?->isManager())
+                        <a href="{{ route('pengaturan.update-app.index') }}" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold">
+                            ⬆ Pembaruan Aplikasi (.zip) &rarr;
+                        </a>
+                    @endif
+                </form>
+            </div>
+        </div>
+    </div>
+@endif
+@endsection

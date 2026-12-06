@@ -1,0 +1,30 @@
+# Anti-Eksekusi Script di Direktori Upload Publik (Keamanan Shared Hosting cPanel)
+Options -ExecCGI -Indexes
+
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>
+<IfModule lsapi_module>
+    php_flag engine off
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule \.(php[0-9]?|phtml|phar|sh|py|pl|cgi|asp|aspx|jsp|exe|bat)$ - [F,L,NC]
+</IfModule>
+
+<FilesMatch "\.(php[0-9]?|phtml|phar|sh|py|pl|cgi|asp|aspx|jsp|exe|bat)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

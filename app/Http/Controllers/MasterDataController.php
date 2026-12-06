@@ -1,0 +1,673 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Customer;
+use App\Models\ExpenseCategory;
+use App\Models\GasCylinderBalance;
+use App\Models\PaymentMethod;
+use App\Models\Product;
+use App\Models\ProductPriceHistory;
+use App\Models\Supplier;
+use App\Models\Unit;
+use App\Services\Barcode1DService;
+use App\Services\DynamicConfigService;
+use App\Services\HybridMediaService;
+use App\Services\QrService;
+use App\Services\SecurityCryptoService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class MasterDataController extends Controller
+{
+    public function index(Request $request)
+    {
+        $tab = $request->query('tab', 'produk');
+        $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+            ? (int) $request->query('per_page', 10) : 10;
+        $q = trim((string) $request->query('q', ''));
+        $sort = (string) $request->query('sort', '');
+        $dir = strtolower((string) $request->query('dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        $units = Unit::orderBy('nama')->get();
+
+        $products = null;
+        $unitRows = null;
+        $suppliers = null;
+        $customers = null;
+        $paymentMethods = null;
+        $expenseCategories = null;
+
+        if ($tab === 'produk') {
+            $query = Product::with(['unit', 'priceHistories.user']);
+            if ($q !== '') {
+                $query->where(function ($sub) use ($q) {
+                    $sub->where('nama', 'like', "%{$q}%")
+                        ->orWhere('sku', 'like', "%{$q}%")
+                        ->orWhere('barcode', 'like', "%{$q}%");
+                });
+            }
+            if ($sumber = $request->query('sumber_barang')) {
+                $query->where('sumber_barang', $sumber);
+            }
+            if ($segmenBarang = $request->query('segmen_barang')) {
+                $query->filterSegment($segmenBarang);
+            }
+            if ($kat = $request->query('kategori')) {
+                $query->where('kategori', $kat);
+            }
+            if ($khusus = $request->query('khusus')) {
+                if ($khusus === 'subsidi') {
+                    $query->where('is_subsidi', true);
+                } elseif ($khusus === 'non_expired') {
+                    $query->where('tanpa_kadaluarsa', true);
+                } elseif ($khusus === 'gas') {
+                    $query->where('is_gas_lpg', true);
+                } elseif ($khusus === 'pupuk') {
+                    $query->where('is_pupuk_subsidi', true);
+                } elseif ($khusus === 'kritis') {
+                    $query->whereColumn('stok_jual', '<=', 'stok_kritis');
+                }
+            }
+            $allowedSorts = ['sku', 'nama', 'sumber_barang', 'harga_beli', 'harga_jual', 'stok_jual', 'stok_gudang'];
+            if (in_array($sort, $allowedSorts, true)) {
+                $query->orderBy($sort, $dir);
+            } else {
+                $query->latest('id');
+            }
+            $products = $query->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'satuan') {
+            $query = Unit::query();
+            if ($q !== '') {
+                $query->where(fn ($sub) => $sub->where('kode', 'like', "%{$q}%")->orWhere('nama', 'like', "%{$q}%"));
+            }
+            if (in_array($sort, ['kode', 'nama', 'is_active'], true)) {
+                $query->orderBy($sort, $dir);
+            } else {
+                $query->orderBy('nama');
+            }
+            $unitRows = $query->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'penyalur') {
+            $query = Supplier::query();
+            if ($q !== '') {
+                $query->where(fn ($sub) => $sub->where('nama', 'like', "%{$q}%")->orWhere('kode', 'like', "%{$q}%")->orWhere('pic_nama', 'like', "%{$q}%"));
+            }
+            if ($kat = $request->query('kategori')) {
+                $query->where('kategori', $kat);
+            }
+            if (in_array($sort, ['kode', 'nama', 'kategori', 'pic_nama'], true)) {
+                $query->orderBy($sort, $dir);
+            } else {
+                $query->orderBy('nama');
+            }
+            $suppliers = $query->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'konsumen') {
+            $query = Customer::query();
+            if ($q !== '') {
+                $hash = app(SecurityCryptoService::class)->hash($q);
+                $query->where(function ($sub) use ($q, $hash) {
+                    $sub->where('nama_lengkap', 'like', "%{$q}%")
+                        ->orWhere('no_whatsapp', 'like', "%{$q}%")
+                        ->orWhere('nomor_anggota', 'like', "%{$q}%")
+                        ->orWhere('nama_poktan', 'like', "%{$q}%")
+                        ->orWhere('nik_hash', $hash);
+                });
+            }
+            if ($wilayah = $request->query('asal_wilayah')) {
+                $query->where('asal_wilayah', $wilayah);
+            }
+            if ($status = $request->query('status_khusus')) {
+                if ($status === 'anggota') {
+                    $query->where('is_anggota_koperasi', true);
+                } elseif ($status === 'petani') {
+                    $query->where('is_petani_erdkk', true);
+                }
+            }
+            if (in_array($sort, ['nama_lengkap', 'asal_wilayah', 'tanggal_bergabung'], true)) {
+                $query->orderBy($sort, $dir);
+            } else {
+                $query->latest('id');
+            }
+            $customers = $query->paginate($perPage)->withQueryString();
+        } elseif ($tab === 'pembayaran') {
+            $pmQuery = PaymentMethod::query();
+            if ($q !== '') {
+                $pmQuery->where('nama', 'like', "%{$q}%");
+            }
+            $paymentMethods = $pmQuery->orderBy('tipe')->orderBy('nama')->paginate($perPage, ['*'], 'pm_page')->withQueryString();
+
+            $ecQuery = ExpenseCategory::query();
+            if ($q !== '') {
+                $ecQuery->where('nama', 'like', "%{$q}%");
+            }
+            $expenseCategories = $ecQuery->orderBy('nama')->paginate($perPage, ['*'], 'ec_page')->withQueryString();
+        }
+
+        return view('master.index', compact(
+            'tab',
+            'units',
+            'products',
+            'unitRows',
+            'suppliers',
+            'customers',
+            'paymentMethods',
+            'expenseCategories'
+        ));
+    }
+
+    // ==================== PRODUK ====================
+    public function storeProduct(Request $request, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'sku' => 'required|string|max:60|unique:products,sku',
+            'barcode' => 'nullable|string|max:80',
+            'nama' => 'required|string|max:200',
+            'sumber_barang' => 'required|in:AGRINAS,UMKM',
+            'kategori' => 'nullable|string|max:80',
+            'is_subsidi' => 'nullable|boolean',
+            'tanpa_kadaluarsa' => 'nullable|boolean',
+            'unit_id' => 'required|exists:units,id',
+            'keterangan_kemasan' => 'nullable|string|max:160',
+            'isi_konversi' => 'nullable|numeric|min:0.01',
+            'satuan_kecil_info' => 'nullable|string|max:60',
+            'is_gas_lpg' => 'nullable|boolean',
+            'ukuran_gas' => 'nullable|string|max:30',
+            'is_pupuk_subsidi' => 'nullable|boolean',
+            'harga_beli' => 'nullable|numeric|min:0',
+            'harga_jual' => 'required|numeric|min:0',
+            'stok_gudang' => 'nullable|numeric|min:0',
+            'stok_jual' => 'nullable|numeric|min:0',
+            'stok_kritis' => 'nullable|numeric|min:0',
+            'photos' => 'nullable|array|max:1',
+        ]);
+
+        // Foto produk: maks 1 foto, maks 500 KB, simpan di hosting lokal saja (tanpa Telegram)
+        $photos = $media->processUploaderItems([], $request->input('photos', []), 'produk', "Produk {$data['nama']}", 1, false, 512000);
+        $isGas = $request->boolean('is_gas_lpg');
+        $ukuranGas = $isGas ? (($data['ukuran_gas'] ?? null) ?: '3 kg') : null;
+
+        $product = Product::create([
+            'sku' => strtoupper(trim($data['sku'])),
+            'barcode' => ($data['barcode'] ?? null) ?: null,
+            'qr_payload' => 'KDKMP|'.strtoupper(trim($data['sku'])),
+            'nama' => $data['nama'],
+            'sumber_barang' => $data['sumber_barang'],
+            'kategori' => ($data['kategori'] ?? null) ?: 'Sembako',
+            'is_subsidi' => $request->boolean('is_subsidi'),
+            'tanpa_kadaluarsa' => $request->boolean('tanpa_kadaluarsa'),
+            'unit_id' => $data['unit_id'],
+            'keterangan_kemasan' => $data['keterangan_kemasan'] ?? null,
+            'isi_konversi' => ($data['isi_konversi'] ?? null) ?: 1,
+            'satuan_kecil_info' => $data['satuan_kecil_info'] ?? null,
+            'is_gas_lpg' => $isGas,
+            'ukuran_gas' => $ukuranGas,
+            'is_pupuk_subsidi' => $request->boolean('is_pupuk_subsidi'),
+            'harga_beli' => $request->filled('harga_beli') ? $data['harga_beli'] : null,
+            'harga_jual' => $data['harga_jual'],
+            'stok_gudang' => $data['stok_gudang'] ?? 0,
+            'stok_jual' => $data['stok_jual'] ?? 0,
+            'stok_kritis' => $data['stok_kritis'] ?? (float) kdkmp_setting('stok_kritis_default', 5),
+            'photos' => $photos,
+            'is_active' => true,
+        ]);
+
+        if ($isGas && $ukuranGas) {
+            GasCylinderBalance::firstOrCreate(
+                ['ukuran_gas' => $ukuranGas],
+                ['product_id' => $product->id, 'isi_layak_jual' => 0, 'kosong_layak_tukar' => 0, 'tabung_rusak' => 0]
+            );
+        }
+
+        return redirect()->route('master.index', ['tab' => 'produk'])
+            ->with('success', "Produk {$product->nama} berhasil ditambahkan.");
+    }
+
+    public function updateProduct(Request $request, Product $product, HybridMediaService $media)
+    {
+        $data = $request->validate([
+            'sku' => 'required|string|max:60|unique:products,sku,'.$product->id,
+            'barcode' => 'nullable|string|max:80',
+            'nama' => 'required|string|max:200',
+            'sumber_barang' => 'required|in:AGRINAS,UMKM',
+            'kategori' => 'nullable|string|max:80',
+            'is_subsidi' => 'nullable|boolean',
+            'tanpa_kadaluarsa' => 'nullable|boolean',
+            'unit_id' => 'required|exists:units,id',
+            'keterangan_kemasan' => 'nullable|string|max:160',
+            'isi_konversi' => 'nullable|numeric|min:0.01',
+            'satuan_kecil_info' => 'nullable|string|max:60',
+            'is_gas_lpg' => 'nullable|boolean',
+            'ukuran_gas' => 'nullable|string|max:30',
+            'is_pupuk_subsidi' => 'nullable|boolean',
+            'harga_beli' => 'nullable|numeric|min:0',
+            'harga_jual' => 'required|numeric|min:0',
+            'stok_gudang' => 'nullable|numeric|min:0',
+            'stok_jual' => 'nullable|numeric|min:0',
+            'stok_kritis' => 'nullable|numeric|min:0',
+            'photos' => 'nullable|array|max:1',
+            'alasan_harga' => 'nullable|string|max:200',
+        ]);
+
+        DB::transaction(function () use ($request, $data, $product, $media) {
+            $oldBeli = $product->harga_beli !== null ? (float) $product->harga_beli : null;
+            $oldJual = (float) $product->harga_jual;
+            $newBeli = $request->filled('harga_beli') ? (float) $data['harga_beli'] : null;
+            $newJual = (float) $data['harga_jual'];
+
+            if ($oldBeli !== $newBeli || $oldJual !== $newJual) {
+                ProductPriceHistory::create([
+                    'product_id' => $product->id,
+                    'harga_beli_lama' => $oldBeli,
+                    'harga_beli_baru' => $newBeli,
+                    'harga_jual_lama' => $oldJual,
+                    'harga_jual_baru' => $newJual,
+                    'changed_by' => $request->user()->id,
+                    'catatan' => ($data['alasan_harga'] ?? null) ?: 'Pembaruan harga dari Master Produk',
+                    'created_at' => now(),
+                ]);
+            }
+
+            $photos = $media->processUploaderItems($product->photos ?? [], $request->input('photos', []), 'produk', "Produk {$data['nama']}", 1, false, 512000);
+            $isGas = $request->boolean('is_gas_lpg');
+            $ukuranGas = $isGas ? (($data['ukuran_gas'] ?? null) ?: '3 kg') : null;
+
+            $product->update([
+                'sku' => strtoupper(trim($data['sku'])),
+                'barcode' => ($data['barcode'] ?? null) ?: null,
+                'qr_payload' => 'KDKMP|'.strtoupper(trim($data['sku'])),
+                'nama' => $data['nama'],
+                'sumber_barang' => $data['sumber_barang'],
+                'kategori' => ($data['kategori'] ?? null) ?: ($product->kategori ?: 'Sembako'),
+                'is_subsidi' => $request->boolean('is_subsidi'),
+                'tanpa_kadaluarsa' => $request->boolean('tanpa_kadaluarsa'),
+                'unit_id' => $data['unit_id'],
+                'keterangan_kemasan' => $data['keterangan_kemasan'] ?? null,
+                'isi_konversi' => ($data['isi_konversi'] ?? null) ?: 1,
+                'satuan_kecil_info' => $data['satuan_kecil_info'] ?? null,
+                'is_gas_lpg' => $isGas,
+                'ukuran_gas' => $ukuranGas,
+                'is_pupuk_subsidi' => $request->boolean('is_pupuk_subsidi'),
+                'harga_beli' => $newBeli,
+                'harga_jual' => $newJual,
+                'stok_gudang' => $data['stok_gudang'] ?? $product->stok_gudang,
+                'stok_jual' => $data['stok_jual'] ?? $product->stok_jual,
+                'stok_kritis' => $data['stok_kritis'] ?? $product->stok_kritis,
+                'photos' => $photos,
+            ]);
+
+            if ($isGas && $ukuranGas) {
+                GasCylinderBalance::firstOrCreate(
+                    ['ukuran_gas' => $ukuranGas],
+                    ['product_id' => $product->id]
+                );
+            }
+        });
+
+        return redirect()->route('master.index', ['tab' => 'produk'])
+            ->with('success', "Produk {$product->nama} berhasil diperbarui.");
+    }
+
+    public function destroyProduct(Product $product)
+    {
+        try {
+            $product->delete();
+            return back()->with('success', 'Produk berhasil dihapus.');
+        } catch (\Throwable) {
+            $product->update(['is_active' => false]);
+            return back()->with('warning', 'Produk sudah dipakai pada transaksi sehingga dinonaktifkan.');
+        }
+    }
+
+    public function shelfLabels(Request $request, Barcode1DService $barcode1d, DynamicConfigService $configService)
+    {
+        $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+            ? (int) $request->query('per_page', 10) : 10;
+        $q = trim((string) $request->query('q', ''));
+        $kategori = trim((string) $request->query('kategori', ''));
+        $sumber = trim((string) $request->query('sumber_barang', ''));
+        $sort = (string) $request->query('sort', '');
+        $dir = strtolower((string) $request->query('dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        $selectedQuantities = $request->input('qty', []);
+        $attrs = $request->input('attrs', ['nama', 'harga', 'satuan', 'kemasan', 'barcode']);
+        $showBarcode = in_array('barcode', $attrs, true) || in_array('qr', $attrs, true);
+
+        $buildPayload = function (Product $p) use ($barcode1d): array {
+            $code = (string) ($p->barcode ?: ($p->qr_payload ?: $p->sku));
+
+            return [
+                'id' => (int) $p->id,
+                'nama' => (string) $p->nama,
+                'sku' => (string) $p->sku,
+                'kategori' => (string) $p->kategori,
+                'sumber_barang' => (string) $p->sumber_barang,
+                'satuan' => (string) ($p->unit?->nama ?? ''),
+                'kemasan' => (string) ($p->keterangan_kemasan ?? ''),
+                'harga_jual' => (float) $p->harga_jual,
+                'harga_rp' => rupiah($p->harga_jual),
+                'barcode_code' => $code,
+                'barcode_uri' => $barcode1d->toSvgDataUri($code, 38, true),
+            ];
+        };
+
+        $selectedIds = collect($selectedQuantities)
+            ->filter(fn ($qty) => (int) $qty > 0)
+            ->keys()
+            ->map(fn ($id) => (int) $id)
+            ->values();
+
+        $selectedProducts = $selectedIds->isNotEmpty()
+            ? Product::with('unit')->where('is_active', true)->whereIn('id', $selectedIds)->orderBy('nama')->get()
+            : collect();
+
+        $labels = [];
+        foreach ($selectedProducts as $sp) {
+            $count = min((int) ($selectedQuantities[$sp->id] ?? 0), 60);
+            if ($count <= 0) {
+                continue;
+            }
+            $code = (string) ($sp->barcode ?: ($sp->qr_payload ?: $sp->sku));
+            $barcodeUri = $showBarcode ? $barcode1d->toSvgDataUri($code, 40, true) : null;
+            for ($i = 0; $i < $count; $i++) {
+                $labels[] = [
+                    'product' => $sp,
+                    'barcode_code' => $code,
+                    'barcode_uri' => $barcodeUri,
+                ];
+            }
+        }
+
+        if ($request->boolean('pdf') && ! empty($labels)) {
+            $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+
+            return view('master.label-rak-pdf', array_merge($configService->kopSuratWebData(), [
+                'settings' => $configService->all(),
+                'labels' => $labels,
+                'attrs' => $attrs,
+                'showBarcode' => $showBarcode,
+                'geraiName' => $configService->get('gerai_name'),
+                'printedAt' => format_tanggal_id(now($tz), true),
+            ]));
+        }
+
+        $prodQuery = Product::with('unit')->where('is_active', true);
+        if ($q !== '') {
+            $prodQuery->where(function ($sub) use ($q) {
+                $sub->where('nama', 'like', "%{$q}%")
+                    ->orWhere('sku', 'like', "%{$q}%")
+                    ->orWhere('barcode', 'like', "%{$q}%");
+            });
+        }
+        if ($kategori !== '') {
+            $prodQuery->where('kategori', $kategori);
+        }
+        if ($sumber !== '') {
+            $prodQuery->where('sumber_barang', $sumber);
+        }
+        if (in_array($sort, ['nama', 'sku', 'kategori', 'sumber_barang', 'harga_jual'], true)) {
+            $prodQuery->orderBy($sort, $dir);
+        } else {
+            $prodQuery->orderBy('nama');
+        }
+
+        $products = $prodQuery->paginate($perPage)->withQueryString();
+
+        $pageProductsData = $products->getCollection()
+            ->concat($selectedProducts)
+            ->unique('id')
+            ->mapWithKeys(fn (Product $p) => [(string) $p->id => $buildPayload($p)])
+            ->all();
+
+        $categories = Product::CATEGORIES;
+
+        return view('master.label-rak', compact(
+            'products',
+            'pageProductsData',
+            'selectedQuantities',
+            'attrs',
+            'showBarcode',
+            'labels',
+            'categories'
+        ));
+    }
+
+    // ==================== SATUAN ====================
+    public function storeUnit(Request $request)
+    {
+        $data = $request->validate([
+            'kode' => 'required|string|max:30|unique:units,kode',
+            'nama' => 'required|string|max:80',
+            'keterangan' => 'nullable|string|max:200',
+        ]);
+        Unit::create(array_merge($data, ['kode' => strtoupper($data['kode']), 'is_active' => true]));
+        return redirect()->route('master.index', ['tab' => 'satuan'])->with('success', 'Satuan berhasil ditambahkan.');
+    }
+
+    public function updateUnit(Request $request, Unit $unit)
+    {
+        $data = $request->validate([
+            'kode' => 'required|string|max:30|unique:units,kode,'.$unit->id,
+            'nama' => 'required|string|max:80',
+            'keterangan' => 'nullable|string|max:200',
+            'is_active' => 'nullable|boolean',
+        ]);
+        $unit->update([
+            'kode' => strtoupper($data['kode']),
+            'nama' => $data['nama'],
+            'keterangan' => $data['keterangan'] ?? null,
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+        return redirect()->route('master.index', ['tab' => 'satuan'])->with('success', 'Satuan berhasil diperbarui.');
+    }
+
+    public function destroyUnit(Unit $unit)
+    {
+        try {
+            $unit->delete();
+            return back()->with('success', 'Satuan dihapus.');
+        } catch (\Throwable) {
+            return back()->with('error', 'Satuan sedang dipakai oleh produk.');
+        }
+    }
+
+    // ==================== PENYALUR ====================
+    public function storeSupplier(Request $request)
+    {
+        $data = $request->validate([
+            'kode' => 'required|string|max:40|unique:suppliers,kode',
+            'nama' => 'required|string|max:150',
+            'kategori' => 'required|in:AGRINAS,PERTAMINA_LPG,UMKM,LAINNYA',
+            'pic_nama' => 'nullable|string|max:120',
+            'no_whatsapp' => 'nullable|string|max:30',
+            'alamat' => 'nullable|string|max:500',
+            'catatan' => 'nullable|string|max:500',
+        ]);
+        Supplier::create(array_merge($data, ['kode' => strtoupper($data['kode']), 'is_active' => true]));
+        return redirect()->route('master.index', ['tab' => 'penyalur'])->with('success', 'Penyalur berhasil ditambahkan.');
+    }
+
+    public function updateSupplier(Request $request, Supplier $supplier)
+    {
+        $data = $request->validate([
+            'kode' => 'required|string|max:40|unique:suppliers,kode,'.$supplier->id,
+            'nama' => 'required|string|max:150',
+            'kategori' => 'required|in:AGRINAS,PERTAMINA_LPG,UMKM,LAINNYA',
+            'pic_nama' => 'nullable|string|max:120',
+            'no_whatsapp' => 'nullable|string|max:30',
+            'alamat' => 'nullable|string|max:500',
+            'catatan' => 'nullable|string|max:500',
+            'is_active' => 'nullable|boolean',
+        ]);
+        $supplier->update(array_merge($data, ['kode' => strtoupper($data['kode']), 'is_active' => $request->boolean('is_active', true)]));
+        return redirect()->route('master.index', ['tab' => 'penyalur'])->with('success', 'Penyalur berhasil diperbarui.');
+    }
+
+    public function destroySupplier(Supplier $supplier)
+    {
+        try {
+            $supplier->delete();
+            return back()->with('success', 'Penyalur berhasil dihapus.');
+        } catch (\Throwable) {
+            return back()->with('error', 'Penyalur memiliki riwayat transaksi.');
+        }
+    }
+
+    // ==================== KONSUMEN, ANGGOTA & PETANI ====================
+    public function storeCustomer(Request $request, SecurityCryptoService $crypto, HybridMediaService $media)
+    {
+        $data = $this->validateCustomer($request);
+        $customer = $this->persistCustomer(new Customer(), $data, $request, $crypto, $media);
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'customer' => $customer]);
+        }
+
+        return redirect()->route('master.index', ['tab' => 'konsumen'])->with('success', "Data {$customer->nama_lengkap} berhasil disimpan.");
+    }
+
+    public function updateCustomer(Request $request, Customer $customer, SecurityCryptoService $crypto, HybridMediaService $media)
+    {
+        $data = $this->validateCustomer($request);
+        $this->persistCustomer($customer, $data, $request, $crypto, $media);
+
+        return redirect()->route('master.index', ['tab' => 'konsumen'])->with('success', "Data {$customer->nama_lengkap} berhasil diperbarui.");
+    }
+
+    public function destroyCustomer(Customer $customer)
+    {
+        $customer->delete();
+        return back()->with('success', 'Data konsumen berhasil dihapus.');
+    }
+
+    public function revealCustomerSensitive(Request $request, Customer $customer, SecurityCryptoService $crypto)
+    {
+        if (! $request->user()->isManager()) {
+            abort(403, 'Hanya Manajer yang berwenang membuka data NIK/KK terenkripsi.');
+        }
+
+        $nik = $crypto->decrypt($customer->nik_encrypted);
+        $kk = $crypto->decrypt($customer->kk_encrypted);
+        $crypto->logReveal($request->user(), 'Customer', $customer->id, 'NIK & No. KK', $request);
+
+        return response()->json([
+            'ok' => true,
+            'nik' => $nik ?: '-',
+            'kk' => $kk ?: '-',
+        ]);
+    }
+
+    private function validateCustomer(Request $request): array
+    {
+        return $request->validate([
+            'nama_lengkap' => 'required|string|max:150',
+            'asal_wilayah' => 'required|in:Warga Desa,Luar Desa',
+            'no_whatsapp' => 'nullable|string|max:30',
+            'nik' => 'nullable|digits:16',
+            'kk' => 'nullable|digits:16',
+            'alamat_singkat' => 'nullable|string|max:300',
+            'is_anggota_koperasi' => 'nullable|boolean',
+            'tanggal_bergabung' => 'nullable|date',
+            'nomor_anggota' => 'nullable|string|max:60',
+            'is_petani_erdkk' => 'nullable|boolean',
+            'nama_poktan' => 'nullable|string|max:120',
+            'no_reg_erdkk' => 'nullable|string|max:80',
+            'luas_lahan_ha' => 'nullable|numeric|min:0',
+            'kuota_pupuk_kg' => 'nullable|numeric|min:0',
+            'dokumen_petani' => 'nullable|array|max:2',
+        ]);
+    }
+
+    private function persistCustomer(Customer $customer, array $data, Request $request, SecurityCryptoService $crypto, HybridMediaService $media): Customer
+    {
+        $isAnggota = $request->boolean('is_anggota_koperasi');
+        $isPetani = $request->boolean('is_petani_erdkk');
+
+        if (! empty($data['nik'])) {
+            $customer->nik_encrypted = $crypto->encrypt($data['nik']);
+            $customer->nik_hash = $crypto->hash($data['nik']);
+            $customer->nik_masked = $crypto->mask($data['nik']);
+        }
+        if (! empty($data['kk'])) {
+            $customer->kk_encrypted = $crypto->encrypt($data['kk']);
+            $customer->kk_masked = $crypto->mask($data['kk']);
+        }
+
+        $docs = $isPetani
+            ? $media->processUploaderItems($customer->dokumen_petani ?? [], $request->input('dokumen_petani', []), 'petani', "Dokumen Petani {$data['nama_lengkap']}", 2)
+            : ($customer->dokumen_petani ?? []);
+
+        $customer->fill([
+            'nama_lengkap' => $data['nama_lengkap'],
+            'asal_wilayah' => $data['asal_wilayah'],
+            'no_whatsapp' => $data['no_whatsapp'] ?? null,
+            'alamat_singkat' => $data['alamat_singkat'] ?? null,
+            'is_anggota_koperasi' => $isAnggota,
+            'tanggal_bergabung' => $isAnggota ? ($data['tanggal_bergabung'] ?? null) : null,
+            'nomor_anggota' => $isAnggota ? ($data['nomor_anggota'] ?? null) : null,
+            'is_petani_erdkk' => $isPetani,
+            'nama_poktan' => $isPetani ? ($data['nama_poktan'] ?? null) : null,
+            'no_reg_erdkk' => $isPetani ? ($data['no_reg_erdkk'] ?? null) : null,
+            'luas_lahan_ha' => $isPetani ? ($data['luas_lahan_ha'] ?? null) : null,
+            'kuota_pupuk_kg' => $isPetani ? ($data['kuota_pupuk_kg'] ?? null) : null,
+            'dokumen_petani' => $docs,
+        ])->save();
+
+        return $customer;
+    }
+
+    // ==================== PEMBAYARAN & KATEGORI PENGELUARAN ====================
+    public function storePaymentMethod(Request $request)
+    {
+        $data = $request->validate([
+            'nama' => 'required|string|max:80',
+            'nomor_rekening' => 'nullable|string|max:80',
+            'atas_nama' => 'nullable|string|max:120',
+        ]);
+        PaymentMethod::create(array_merge($data, ['tipe' => 'non_tunai', 'is_locked' => false, 'is_active' => true]));
+        return redirect()->route('master.index', ['tab' => 'pembayaran'])->with('success', 'Kanal pembayaran non-tunai ditambahkan.');
+    }
+
+    public function updatePaymentMethod(Request $request, PaymentMethod $paymentMethod)
+    {
+        if ($paymentMethod->is_locked) {
+            return back()->with('warning', 'Kanal Tunai standar terkunci dan tidak dapat diubah.');
+        }
+        $data = $request->validate([
+            'nama' => 'required|string|max:80',
+            'nomor_rekening' => 'nullable|string|max:80',
+            'atas_nama' => 'nullable|string|max:120',
+            'is_active' => 'nullable|boolean',
+        ]);
+        $paymentMethod->update(array_merge($data, ['is_active' => $request->boolean('is_active', true)]));
+        return redirect()->route('master.index', ['tab' => 'pembayaran'])->with('success', 'Kanal pembayaran diperbarui.');
+    }
+
+    public function destroyPaymentMethod(PaymentMethod $paymentMethod)
+    {
+        if ($paymentMethod->is_locked) {
+            return back()->with('error', 'Kanal Tunai standar tidak dapat dihapus.');
+        }
+        $paymentMethod->delete();
+        return back()->with('success', 'Kanal pembayaran dihapus.');
+    }
+
+    public function storeExpenseCategory(Request $request)
+    {
+        $data = $request->validate([
+            'nama' => 'required|string|max:100',
+            'keterangan' => 'nullable|string|max:200',
+        ]);
+        ExpenseCategory::create(array_merge($data, ['is_active' => true]));
+        return redirect()->route('master.index', ['tab' => 'pembayaran'])->with('success', 'Kategori pengeluaran ditambahkan.');
+    }
+
+    public function destroyExpenseCategory(ExpenseCategory $expenseCategory)
+    {
+        try {
+            $expenseCategory->delete();
+            return back()->with('success', 'Kategori pengeluaran dihapus.');
+        } catch (\Throwable) {
+            return back()->with('error', 'Kategori sedang digunakan pada catatan pengeluaran.');
+        }
+    }
+}
