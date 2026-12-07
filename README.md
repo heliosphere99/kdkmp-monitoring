@@ -61,6 +61,7 @@ Untuk memperbarui sistem yang sudah berjalan di cPanel tanpa terminal SSH:
 3. Pilih file `update_vX.X.X.zip`, masukkan **Password Konfirmasi Manajer**, dan klik **Mulai Pembaruan Aplikasi**.
 4. Sistem secara otomatis akan mencadangkan database `.sql` ke Telegram, mengekstrak pembaruan (file `.env`, `.htaccess`, `storage/`, `public/uploads/`, dan `installed.lock` tetap dilindungi dari penimpaan), menjalankan `migrate --force`, dan membersihkan cache aplikasi.
 
+Panduan Lengkap: https://docs.google.com/document/d/1LcOkbTzOzpGNlFQNMdE2jItnri8cMP0egS_sBJkRPK4/edit?usp=sharing
 ---
 
 ## Keamanan & Hak Cipta
