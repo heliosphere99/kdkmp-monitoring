@@ -7,6 +7,8 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 ## Fitur Utama
 
 1. **Master Data & Manajemen Produk:** Katalog barang (Agrinas Subsidi/Non-Subsidi & UMKM), riwayat perubahan harga, satuan, penyalur, data konsumen terenkripsi (AES-256 + Audit Log), serta cetak label rak & barcode/QR.
+<img width="2256" height="1288" alt="screenshot-2026-12-07-12-52-42" src="https://github.com/user-attachments/assets/4c658138-48cc-475a-8d1f-7b82ec1f2370" />
+
 2. **Rak Display & Stock Opname:** Pemetaan produk di banyak lokasi rak, perhitungan akumulasi stok display, pencatatan selisih stok opname, serta saklar opsional modul rak oleh Manajer.
 3. **Penerimaan Barang (STB), QC & Kedaluwarsa:** Pencatatan Surat Terima Barang, pemeriksaan kualitas (QC), pemantauan batch tanggal kedaluwarsa, pengelolaan retur, dan sirkulasi tabung Gas LPG.
 4. **Penjualan Kasir, Tutup Shift & Setoran Agrinas:** Transaksi harian tunai/non-tunai, rekap harian terhadap periode pembanding, verifikasi bukti transfer PT Agrinas Pangan Nusantara, cetak struk & laporan Excel/PDF.
