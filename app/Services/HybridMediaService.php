@@ -95,6 +95,17 @@ class HybridMediaService
             ]);
         }
 
+        return $this->storeBinaryImage($binary, $ext, $modul, $caption, $originalName, $sendTelegram);
+    }
+
+    public function storeBinaryImage(
+        string $binary,
+        string $ext,
+        string $modul,
+        string $caption = '',
+        ?string $originalName = null,
+        bool $sendTelegram = true
+    ): array {
         $relativeDir = 'uploads/'.trim($modul, '/').'/'.now()->format('Y').'/'.now()->format('m');
         $absDir = public_path($relativeDir);
         if (! is_dir($absDir)) {
@@ -447,17 +458,42 @@ class HybridMediaService
     public function uploadBase64PhotoDirectToTelegram(
         string $dataUrl,
         string $caption = '',
-        ?string $originalName = null
+        ?string $originalName = null,
+        ?array $watermarkLines = null,
+        int $maxBytes = 1048576
     ): array {
-        $token = trim((string) $this->configService->get('telegram_bot_token', ''));
-        $chatId = trim((string) $this->configService->get('telegram_chat_id', ''));
+        [$binary, $ext, $mimeType] = $this->decodeImageDataUrl($dataUrl);
 
-        if ($token === '' || $chatId === '') {
-            throw new RuntimeException('Bot Token dan Chat ID Telegram wajib diatur di Master Pengaturan → Telegram.');
+        if ($watermarkLines !== null && ! empty($watermarkLines)) {
+            $binary = $this->applyAttendanceWatermark($binary, $watermarkLines, $maxBytes);
+            $ext = 'jpg';
+            $mimeType = 'image/jpeg';
+        } elseif (strlen($binary) > $maxBytes) {
+            $binary = $this->compressImageToMaxBytes($binary, $maxBytes);
+            $ext = 'jpg';
+            $mimeType = 'image/jpeg';
         }
 
+        $filename = $originalName ?: (Str::uuid()->toString().'.'.$ext);
+        $uploaded = $this->uploadBinaryPhotoToTelegram($binary, $filename, $caption);
+
+        return [
+            'local_path' => null,
+            'telegram_file_id' => $uploaded['file_id'],
+            'message_id' => $uploaded['message_id'],
+            'original_name' => $filename,
+            'mime_type' => $mimeType,
+            'file_size' => $uploaded['file_size'],
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}
+     */
+    public function decodeImageDataUrl(string $dataUrl): array
+    {
         if (! preg_match('/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i', $dataUrl, $matches)) {
-            throw new RuntimeException('Format gambar selfie base64 tidak valid.');
+            throw new RuntimeException('Format gambar base64 tidak valid.');
         }
 
         $extRaw = strtolower($matches[1]);
@@ -465,40 +501,213 @@ class HybridMediaService
         $mimeType = $ext === 'jpg' ? 'image/jpeg' : "image/{$ext}";
         $binary = base64_decode($matches[2], true);
         if ($binary === false || $binary === '') {
-            throw new RuntimeException('Gagal mendekode foto selfie.');
+            throw new RuntimeException('Gagal mendekode konten gambar.');
         }
 
-        $filename = $originalName ?: (Str::uuid()->toString().'.'.$ext);
+        return [$binary, $ext, $mimeType];
+    }
+
+    /**
+     * Kompres dan ubah ukuran gambar menggunakan PHP GD agar ukuran <= $maxBytes (default 1 MB).
+     */
+    public function compressImageToMaxBytes(string $rawBinary, int $maxBytes = 1048576, int $maxWidth = 1600): string
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return $rawBinary;
+        }
+
+        $src = @imagecreatefromstring($rawBinary);
+        if ($src === false) {
+            return $rawBinary;
+        }
+
+        $origW = imagesx($src);
+        $origH = imagesy($src);
+        $working = $src;
+
+        if ($origW > $maxWidth && $origW > 0 && $origH > 0) {
+            $newW = $maxWidth;
+            $newH = max(1, (int) round(($origH / $origW) * $newW));
+            $resized = imagecreatetruecolor($newW, $newH);
+            imagecopyresampled($resized, $src, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
+            imagedestroy($src);
+            $working = $resized;
+        }
+
+        $encoded = $rawBinary;
+        foreach ([88, 80, 72, 64, 55, 45] as $quality) {
+            ob_start();
+            imagejpeg($working, null, $quality);
+            $candidate = (string) ob_get_clean();
+            if ($candidate !== '') {
+                $encoded = $candidate;
+                if (strlen($encoded) <= $maxBytes) {
+                    imagedestroy($working);
+
+                    return $encoded;
+                }
+            }
+        }
+
+        // Jika masih > 1 MB, perkecil dimensi bertahap
+        for ($step = 0; $step < 3 && strlen($encoded) > $maxBytes; $step++) {
+            $curW = imagesx($working);
+            $curH = imagesy($working);
+            $nextW = max(320, (int) round($curW * 0.75));
+            $nextH = max(240, (int) round($curH * 0.75));
+            $smaller = imagecreatetruecolor($nextW, $nextH);
+            imagecopyresampled($smaller, $working, 0, 0, 0, 0, $nextW, $nextH, $curW, $curH);
+            imagedestroy($working);
+            $working = $smaller;
+
+            ob_start();
+            imagejpeg($working, null, 60);
+            $candidate = (string) ob_get_clean();
+            if ($candidate !== '') {
+                $encoded = $candidate;
+            }
+        }
+
+        imagedestroy($working);
+
+        return $encoded;
+    }
+
+    /**
+     * Bakar banner watermark permanen di bagian bawah foto presensi (PHP GD) lalu kompres <= $maxBytes.
+     */
+    public function applyAttendanceWatermark(string $rawBinary, array $stampLines, int $maxBytes = 1048576): string
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return $rawBinary;
+        }
+
+        $src = @imagecreatefromstring($rawBinary);
+        if ($src === false) {
+            return $rawBinary;
+        }
+
+        $origW = max(1, imagesx($src));
+        $origH = max(1, imagesy($src));
+
+        // Pastikan lebar minimal 640px & maksimal 1280px agar teks watermark terbaca jelas
+        $targetW = $origW < 640 ? 640 : ($origW > 1280 ? 1280 : $origW);
+        $targetH = $origW < 640 && $origH < 320
+            ? 480
+            : max(360, (int) round(($origH / $origW) * $targetW));
+
+        $canvas = imagecreatetruecolor($targetW, $targetH);
+        imagecopyresampled($canvas, $src, 0, 0, 0, 0, $targetW, $targetH, $origW, $origH);
+        imagedestroy($src);
+
+        $lines = array_values(array_filter(array_map(fn ($l) => trim((string) $l), $stampLines)));
+        if (! empty($lines)) {
+            $lineHeight = 18;
+            $paddingY = 12;
+            $paddingX = 16;
+            $bannerHeight = min($targetH - 10, (count($lines) * $lineHeight) + ($paddingY * 2));
+            $yStart = max(0, $targetH - $bannerHeight);
+
+            imagealphablending($canvas, true);
+            $bgOverlay = imagecolorallocatealpha($canvas, 10, 25, 35, 32);
+            imagefilledrectangle($canvas, 0, $yStart, $targetW, $targetH, $bgOverlay);
+
+            $accentGreen = imagecolorallocate($canvas, 22, 163, 74);
+            imagefilledrectangle($canvas, 0, $yStart, $targetW, $yStart + 2, $accentGreen);
+
+            $white = imagecolorallocate($canvas, 255, 255, 255);
+            $emeraldLight = imagecolorallocate($canvas, 167, 243, 208);
+
+            foreach ($lines as $idx => $text) {
+                $y = $yStart + $paddingY + ($idx * $lineHeight);
+                if ($y + 12 > $targetH) {
+                    break;
+                }
+                $font = $idx === 0 ? 4 : 3;
+                $color = ($idx === 0 || str_contains($text, '#VERIF-')) ? $emeraldLight : $white;
+                // Truncate safely if ultra-long
+                $maxChars = max(20, (int) floor(($targetW - ($paddingX * 2)) / imagefontwidth($font)));
+                $cleanText = substr(preg_replace('/[^\x20-\x7E]/', ' ', $text) ?: $text, 0, $maxChars);
+                imagestring($canvas, $font, $paddingX, $y, $cleanText, $color);
+            }
+        }
+
+        ob_start();
+        imagejpeg($canvas, null, 88);
+        $watermarkedBinary = (string) ob_get_clean();
+        imagedestroy($canvas);
+
+        if ($watermarkedBinary === '') {
+            return $rawBinary;
+        }
+
+        return strlen($watermarkedBinary) > $maxBytes
+            ? $this->compressImageToMaxBytes($watermarkedBinary, $maxBytes)
+            : $watermarkedBinary;
+    }
+
+    /**
+     * Unggah foto biner langsung dari memori ke Telegram Bot API (sendPhoto).
+     *
+     * @return array{file_id: string, message_id: ?int, file_size: int, chat_id: string}
+     */
+    public function uploadBinaryPhotoToTelegram(string $binary, string $filename = 'photo.jpg', string $caption = ''): array
+    {
+        $token = trim((string) $this->configService->get('telegram_bot_token', ''));
+        $chatId = trim((string) $this->configService->get('telegram_chat_id', ''));
+
+        if ($token === '' || $chatId === '') {
+            throw new RuntimeException('Bot Token dan Chat ID Telegram wajib diatur di Master Pengaturan → Telegram.');
+        }
+
         $fallbackSize = strlen($binary);
 
-        $response = Http::timeout(20)
+        $response = Http::timeout(30)
             ->attach('photo', $binary, $filename)
             ->post("https://api.telegram.org/bot{$token}/sendPhoto", [
                 'chat_id' => $chatId,
-                'caption' => Str::limit($caption ?: 'Foto Presensi KDKMP Desa Lawatan', 950),
+                'caption' => Str::limit($caption ?: 'Media KDKMP Desa Lawatan', 950),
             ]);
 
         if (! $response->successful() || ! ($response->json('ok') ?? false)) {
             $desc = $response->json('description') ?: ('HTTP '.$response->status());
-            throw new RuntimeException('Gagal mengunggah foto presensi ke Telegram: '.$desc);
+            throw new RuntimeException('Gagal mengunggah foto ke Telegram: '.$desc);
         }
 
         $photos = $response->json('result.photo') ?? [];
         $largest = ! empty($photos) ? end($photos) : null;
         $fileId = (string) ($largest['file_id'] ?? $response->json('result.document.file_id') ?? '');
         if ($fileId === '') {
-            throw new RuntimeException('Telegram tidak mengembalikan file_id foto presensi.');
+            throw new RuntimeException('Telegram tidak mengembalikan file_id foto.');
         }
 
         $tgSize = (int) ($largest['file_size'] ?? $response->json('result.document.file_size') ?? 0);
+        $messageId = $response->json('result.message_id') ? (int) $response->json('result.message_id') : null;
 
         return [
-            'local_path' => null,
-            'telegram_file_id' => $fileId,
-            'original_name' => $filename,
-            'mime_type' => $mimeType,
+            'file_id' => $fileId,
+            'message_id' => $messageId,
             'file_size' => $tgSize > 0 ? $tgSize : $fallbackSize,
+            'chat_id' => $chatId,
         ];
+    }
+
+    public function deleteTelegramMessage(?string $chatId, ?int $messageId): void
+    {
+        $token = trim((string) $this->configService->get('telegram_bot_token', ''));
+        $targetChat = trim((string) ($chatId ?: $this->configService->get('telegram_chat_id', '')));
+
+        if ($token === '' || $targetChat === '' || ! $messageId) {
+            return;
+        }
+
+        try {
+            Http::timeout(8)->post("https://api.telegram.org/bot{$token}/deleteMessage", [
+                'chat_id' => $targetChat,
+                'message_id' => $messageId,
+            ]);
+        } catch (Throwable) {
+        }
     }
 
     /**

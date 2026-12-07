@@ -24,6 +24,8 @@ class Attendance extends Model
         'status_ketepatan',
         'status_jadwal',
         'foto_selfie',
+        'verification_hash',
+        'ip_address',
         'catatan',
     ];
 

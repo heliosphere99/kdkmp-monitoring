@@ -15,7 +15,7 @@ class DynamicConfigService
     {
         return [
             'app_name' => 'KDKMP Monitoring',
-            'app_version' => '1.1.1',
+            'app_version' => '1.2.0',
             'gerai_name' => 'KDKMP Desa Lawatan',
             'badan_hukum' => 'AHU-0000000.AH.01.26.TAHUN 2025',
             'alamat_gerai' => 'Jl. Raya Lawatan, RT 01 / RW 01',

@@ -302,10 +302,29 @@ class AttendanceController extends Controller
         $selfieInput = $request->input('selfie', []);
         $firstSelfie = is_array($selfieInput[0] ?? null) ? $selfieInput[0] : [];
         $dataUrl = (string) ($firstSelfie['data_url'] ?? '');
+
+        $hashRaw = hash_hmac('sha256', $user->id.'|'.$now->toIso8601String(), (string) config('app.key'));
+        $verificationHash = '#VERIF-'.strtoupper(substr($hashRaw, 0, 10));
+        $geraiName = (string) $configService->get('gerai_name', 'KDKMP Desa Lawatan');
+        $clientIp = (string) ($request->ip() ?: '-');
+        $modeLabel = strtoupper($data['tipe']).($data['lokasi_absen'] === 'luar' ? ' / DINAS LUAR' : '');
+        $serverTimeFormatted = $now->locale('id')->translatedFormat('l, d M Y').' • '.$now->format('H:i:s').' WIB';
+        $gpsText = number_format($lat, 6).', '.number_format($lng, 6)." ({$statusArea})";
+
+        $watermarkLines = [
+            "PRESENSI RESMI • {$geraiName}",
+            "{$user->name} ({$user->role_jabatan}) — {$modeLabel}",
+            "Waktu Server WIB: {$serverTimeFormatted}",
+            "GPS: {$gpsText} • IP: {$clientIp}",
+            "Kode Validasi: {$verificationHash}",
+        ];
+
         $caption = implode("\n", [
             '[PRESENSI '.strtoupper($data['tipe']).'] '.$user->name.' ('.$user->role_jabatan.')',
-            'Waktu: '.$now->format('d/m/Y H:i').' WIB',
+            'Waktu Server: '.$serverTimeFormatted,
             'Area: '.($data['lokasi_absen'] === 'luar' ? 'Di Luar Kantor' : 'Di Kantor')." — {$statusArea}",
+            'GPS: '.number_format($lat, 6).', '.number_format($lng, 6)." | IP: {$clientIp}",
+            'Validasi: '.$verificationHash,
         ]);
 
         $fotoSelfie = null;
@@ -314,16 +333,34 @@ class AttendanceController extends Controller
                 $fotoSelfie = $media->uploadBase64PhotoDirectToTelegram(
                     $dataUrl,
                     $caption,
-                    $firstSelfie['name'] ?? null
+                    $firstSelfie['name'] ?? null,
+                    $watermarkLines
                 );
             } catch (Throwable) {
                 $fotoSelfie = null;
             }
         }
 
-        if (! $fotoSelfie) {
-            $selfieArr = $media->processUploaderItems([], $selfieInput, 'absensi', "Absen {$data['tipe']} {$user->name}", 1, false);
-            $fotoSelfie = $selfieArr[0] ?? null;
+        if (! $fotoSelfie && $dataUrl !== '') {
+            try {
+                [$rawBin] = $media->decodeImageDataUrl($dataUrl);
+                $stampedBin = $media->applyAttendanceWatermark($rawBin, $watermarkLines);
+                $fotoSelfie = $media->storeBinaryImage(
+                    $stampedBin,
+                    'jpg',
+                    'absensi',
+                    $caption,
+                    $firstSelfie['name'] ?? 'selfie-live.jpg',
+                    false
+                );
+            } catch (Throwable) {
+                $selfieArr = $media->processUploaderItems([], $selfieInput, 'absensi', "Absen {$data['tipe']} {$user->name}", 1, false);
+                $fotoSelfie = $selfieArr[0] ?? null;
+            }
+        }
+
+        if (is_array($fotoSelfie)) {
+            $fotoSelfie['verification_hash'] = $verificationHash;
         }
 
         Attendance::create([
@@ -343,6 +380,8 @@ class AttendanceController extends Controller
             'status_ketepatan' => $statusKetepatan,
             'status_jadwal' => $statusJadwal,
             'foto_selfie' => $fotoSelfie,
+            'verification_hash' => $verificationHash,
+            'ip_address' => $clientIp,
             'catatan' => $data['catatan'] ?? null,
         ]);
 

@@ -48,6 +48,7 @@ class JsonBackupRestoreService
         'external_reports',
         'wa_templates',
         'gallery_photos',
+        'guest_books',
         'app_updates',
         'database_backups',
         'audit_logs',

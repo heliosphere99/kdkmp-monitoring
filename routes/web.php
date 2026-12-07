@@ -6,6 +6,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\ExternalReportController;
+use App\Http\Controllers\GuestBookController;
 use App\Http\Controllers\InstallController;
 use App\Http\Controllers\KopSuratController;
 use App\Http\Controllers\LetterController;
@@ -32,8 +33,10 @@ Route::prefix('install')->middleware('installed.redirect')->group(function () {
     Route::post('/manager', [InstallController::class, 'createManager'])->name('install.manager');
 });
 
-// Halaman Home (Status-Aware Guest/Auth; tetap dicegat EnsureInstalled bila belum terinstal)
-Route::get('/', fn () => view('welcome'))->name('home');
+// Halaman Home & Buku Tamu Publik (Status-Aware Guest/Auth; tetap dicegat EnsureInstalled bila belum terinstal)
+Route::get('/', [GuestBookController::class, 'home'])->name('home');
+Route::post('/buku-tamu', [GuestBookController::class, 'store'])->middleware('throttle:10,1')->name('buku-tamu.store');
+Route::get('/buku-tamu/foto/{fileId}', [GuestBookController::class, 'photo'])->name('buku-tamu.foto');
 
 // Maintenance Bypass
 Route::get('/maintenance-bypass/{token}', [AuthController::class, 'maintenanceBypass'])->name('maintenance.bypass');
@@ -52,6 +55,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/session/heartbeat', [AuthController::class, 'heartbeat'])->name('session.heartbeat');
     Route::post('/session/{userSession}/force-logout', [AuthController::class, 'forceLogoutSession'])->name('session.force-logout');
+
+    // Buku Tamu: Aksi Pengelolaan Khusus Pengguna Login (Edit, Hapus & Cetak A4)
+    Route::put('/buku-tamu/{guestBook}', [GuestBookController::class, 'update'])->name('buku-tamu.update');
+    Route::delete('/buku-tamu/{guestBook}', [GuestBookController::class, 'destroy'])->name('buku-tamu.destroy');
+    Route::get('/buku-tamu/cetak', [GuestBookController::class, 'printA4'])->name('buku-tamu.print');
 
     // API Wilayah Indonesia (proxy & cache api.kodewilayah.web.id)
     Route::prefix('wilayah')->group(function () {

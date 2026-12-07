@@ -12,9 +12,10 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 4. **Penjualan Kasir, Tutup Shift & Setoran Agrinas:** Transaksi harian tunai/non-tunai, rekap harian terhadap periode pembanding, verifikasi bukti transfer PT Agrinas Pangan Nusantara, cetak struk & laporan Excel/PDF.
 5. **Arsip Surat Masuk & Keluar (`/surat`):** Penyimpanan dokumen scan PDF langsung ke **Telegram Cloud Storage** tanpa membebani disk hosting, lengkap dengan *proxy viewer* PDF.
 6. **Analisis Konten TikTok (`/analisis-tiktok`):** Penarikan metrik konten otomatis via TikWM API, pemutar video HTML5, perhitungan otomatis **Engagement Rate (ER)** beserta 4 kategori performa, filter, dan ekspor laporan.
-7. **Kepegawaian / SDM & Absensi GPS (`/absensi`):** Absensi dengan validasi radius/polygon lokasi gerai, foto selfie langsung ke Telegram Cloud, serta manajemen jadwal buka & hari off karyawan.
-8. **Diagnostik Storage & Telegram Cloud (`/pengaturan/storage-telegram`):** Khusus Manajer — memantau kuota disk hosting & ukuran database MySQL, bersihkan cache & log lama, cek koneksi Bot (`getMe`, `getChat`, latency), serta **rotasi otomatis maksimal 10 backup database `.sql` terakhir** di Telegram.
-9. **Pembaruan Aplikasi via Paket ZIP (`/pengaturan/update-app`):** Khusus Manajer — memperbarui aplikasi dari file `.zip` dengan backup DB otomatis ke Telegram, *maintenance mode* sementara, proteksi file sensitif (`.env`, `.htaccess`, `storage/`, `public/uploads/`), migrasi otomatis, dan riwayat changelog.
+7. **Kepegawaian / SDM & Absensi GPS (`/absensi`):** Absensi dengan validasi radius/polygon lokasi gerai, live overlay waktu WIB & GPS di kamera, **stempel watermark permanen (PHP GD) + kode hash validasi (`#VERIF-...`)** sebelum dikirim ke Telegram Cloud, serta manajemen jadwal buka & hari off karyawan.
+8. **Buku Tamu Publik di Halaman Home (`/`):** Pencatatan kunjungan mitra/tamu langsung lewat modal **"+ Isi Buku Tamu"** di halaman Home tanpa login (dilindungi *rate limit* & *honeypot*), kompresi foto otomatis (`<= 1 MB`) ke Telegram Cloud, ikon mata galeri, serta edit/hapus/cetak A4 khusus petugas yang login.
+9. **Diagnostik Storage & Telegram Cloud (`/pengaturan/storage-telegram`):** Khusus Manajer — memantau kuota disk hosting & ukuran database MySQL, bersihkan cache & log lama, cek koneksi Bot (`getMe`, `getChat`, latency), serta **rotasi otomatis maksimal 10 backup database `.sql` terakhir** di Telegram.
+10. **Pembaruan Aplikasi via Paket ZIP (`/pengaturan/update-app`):** Khusus Manajer — memperbarui aplikasi dari file `.zip` dengan backup DB otomatis ke Telegram, *maintenance mode* sementara, proteksi file sensitif (`.env`, `.htaccess`, `storage/`, `public/uploads/`), migrasi otomatis, dan riwayat changelog (modal ikon mata).
 
 ---
 
@@ -31,7 +32,7 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 ## Panduan Instalasi di cPanel Shared Hosting (Tanpa SSH)
 
 1. **Unduh Paket Rilis Lengkap:**
-   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-vX.X.X-full.zip`** (sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root).
+   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-v1.2.0-full.zip`** (atau versi terbaru) yang sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root.
 2. **Ekstrak ke `public_html/`:**
    - Masuk ke **cPanel → File Manager**, buka direktori `public_html/` (atau subdirektori domain Anda).
    - Klik **Upload**, unggah file ZIP rilis penuh, lalu klik **Extract**.

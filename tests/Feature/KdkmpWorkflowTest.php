@@ -2576,18 +2576,24 @@ class KdkmpWorkflowTest extends TestCase
         $this->assertNull($att->foto_selfie['local_path'] ?? null);
         $this->assertEquals('tg-selfie-hd-001', $att->foto_selfie['telegram_file_id'] ?? null);
         $this->assertEquals(14520, $att->foto_selfie['file_size'] ?? 0);
+        $this->assertNotEmpty($att->verification_hash);
+        $this->assertStringStartsWith('#VERIF-', $att->verification_hash);
+        $this->assertEquals(17, strlen($att->verification_hash));
 
-        \Illuminate\Support\Facades\Http::assertSent(function ($request) use ($kasirA) {
+        \Illuminate\Support\Facades\Http::assertSent(function ($request) use ($kasirA, $att) {
             return str_contains($request->url(), '/sendPhoto')
                 && str_contains((string) $request->body(), '[PRESENSI MASUK]')
+                && str_contains((string) $request->body(), $att->verification_hash)
                 && str_contains((string) $request->body(), $kasirA->name);
         });
 
-        // URL proxy tampil di /absensi & berfungsi untuk pemilik akun
+        // URL proxy & informasi validasi watermark tampil di /absensi
         $mediaUrl = route('absensi.media', 'tg-selfie-hd-001');
         $this->get(route('absensi.index'))
             ->assertOk()
-            ->assertSee($mediaUrl);
+            ->assertSee($mediaUrl)
+            ->assertSee($att->verification_hash)
+            ->assertSee('Bukti Autentikasi Foto Presensi');
 
         $imgResp = $this->get($mediaUrl);
         $imgResp->assertOk();
@@ -2638,7 +2644,7 @@ class KdkmpWorkflowTest extends TestCase
         $this->get(route('pengaturan.update-app.index'))
             ->assertOk()
             ->assertSee('Pembaruan Aplikasi via Paket ZIP')
-            ->assertSee('v1.1.1')
+            ->assertSee('v1.2.0')
             ->assertSee('Protected Paths');
 
         // Aktifkan Telegram settings untuk uji backup PDO .sql pre-update
@@ -2975,5 +2981,126 @@ class KdkmpWorkflowTest extends TestCase
             @unlink($freshLog);
             app(\App\Services\AppUpdaterService::class)->deleteDirectoryRecursively($staleTempDir);
         }
+    }
+
+    public function test_public_guest_book_on_home_with_telegram_compression_and_auth_management(): void
+    {
+        app(\App\Services\DynamicConfigService::class)->setMany([
+            'telegram_bot_token' => 'BOT_GB_TOKEN',
+            'telegram_chat_id' => '-100555444333',
+        ], 'telegram');
+
+        \Illuminate\Support\Facades\Http::fake([
+            'https://api.telegram.org/bot*/sendPhoto' => \Illuminate\Support\Facades\Http::response([
+                'ok' => true,
+                'result' => [
+                    'message_id' => 8811,
+                    'photo' => [
+                        ['file_id' => 'tg-gb-thumb', 'file_size' => 1100],
+                        ['file_id' => 'tg-gb-full-001', 'file_size' => 45200],
+                    ],
+                ],
+            ], 200),
+            'https://api.telegram.org/bot*/getFile*' => \Illuminate\Support\Facades\Http::response([
+                'ok' => true,
+                'result' => ['file_path' => 'photos/guestbook_001.jpg'],
+            ], 200),
+            'https://api.telegram.org/file/bot*/photos/guestbook_001.jpg' => \Illuminate\Support\Facades\Http::response('MOCK_GUESTBOOK_JPEG', 200),
+            'https://api.telegram.org/bot*/deleteMessage' => \Illuminate\Support\Facades\Http::response([
+                'ok' => true,
+                'result' => true,
+            ], 200),
+        ]);
+
+        // 1. Pengunjung publik tanpa login mengakses Home (/)
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Buku Tamu &amp; Kunjungan Operasional', false)
+            ->assertSee('+ Isi Buku Tamu')
+            ->assertDontSee('Cetak / Export Rekap A4')
+            ->assertDontSee('Edit Kunjungan');
+
+        // 2. Honeypot anti-spam bot ditolak (422)
+        $this->post(route('buku-tamu.store'), [
+            'website_hp' => 'http://spam-bot.invalid',
+            'guest_name' => 'Bot Spam',
+            'purpose' => 'Spam link',
+        ])->assertStatus(422);
+
+        // 3. Pengunjung publik mengisi buku tamu + lampiran foto canvas (tanpa login)
+        $tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+        $this->post(route('buku-tamu.store'), [
+            'visit_date' => '2026-12-07',
+            'visit_time' => '09:30',
+            'guest_name' => 'Kapten Inf. Santoso',
+            'institution' => 'Kodim 0712/Tegal',
+            'position' => 'Danramil',
+            'phone' => '08123456789',
+            'purpose' => 'Monitoring pasokan beras SPHP & gudang KDKMP',
+            'host_received_by' => 'Pak Budi',
+            'canvas_photos' => [$tinyPng],
+        ])->assertRedirect(route('home'))
+            ->assertSessionHas('success');
+
+        $guest = \App\Models\GuestBook::where('guest_name', 'Kapten Inf. Santoso')->firstOrFail();
+        $this->assertNull($guest->created_by);
+        $this->assertEquals(45200, $guest->total_photo_size);
+        $this->assertEquals('tg-gb-full-001', $guest->photos[0]['file_id'] ?? null);
+        $this->assertEquals(8811, $guest->photos[0]['message_id'] ?? null);
+
+        \Illuminate\Support\Facades\Http::assertSent(function ($req) {
+            return str_contains($req->url(), '/sendPhoto')
+                && str_contains((string) $req->body(), 'BUKU TAMU')
+                && str_contains((string) $req->body(), 'Kapten Inf. Santoso');
+        });
+
+        // 4. Proxy foto buku tamu dapat diakses publik (tanpa login) & tampil di tabel Home dengan filter pencarian
+        $this->get(route('home', ['q' => 'Kodim']))
+            ->assertOk()
+            ->assertSee('Kapten Inf. Santoso')
+            ->assertSee('Kodim 0712/Tegal');
+
+        $photoResp = $this->get(route('buku-tamu.foto', 'tg-gb-full-001'));
+        $photoResp->assertOk();
+        $this->assertEquals('MOCK_GUESTBOOK_JPEG', $photoResp->getContent());
+
+        // 5. Aksi Edit, Hapus & Cetak A4 ditolak untuk tamu anonim (redirect ke login)
+        $this->put(route('buku-tamu.update', $guest), ['guest_name' => 'Hacker'])->assertRedirect(route('login'));
+        $this->delete(route('buku-tamu.destroy', $guest))->assertRedirect(route('login'));
+        $this->get(route('buku-tamu.print'))->assertRedirect(route('login'));
+
+        // 6. Pengguna login (Manajer) bisa melihat tombol Edit/Hapus/Cetak A4, edit, cetak, dan hapus (termasuk deleteMessage Telegram)
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_guestbook']);
+        $this->actingAs($manager);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Cetak / Export Rekap A4')
+            ->assertSee('Edit Kunjungan');
+
+        $this->put(route('buku-tamu.update', $guest), [
+            'visit_date' => '2026-12-07',
+            'visit_time' => '09:30',
+            'guest_name' => 'Kapten Inf. Santoso S.',
+            'institution' => 'Kodim 0712/Tegal',
+            'purpose' => 'Monitoring pasokan beras SPHP & gudang KDKMP (Terverifikasi)',
+            'host_received_by' => 'Pak Budi Manajer',
+        ])->assertRedirect(route('home'))
+            ->assertSessionHas('success');
+
+        $this->get(route('buku-tamu.print'))
+            ->assertOk()
+            ->assertSee('REKAP BUKU TAMU &amp; KUNJUNGAN OPERASIONAL', false)
+            ->assertSee('Kapten Inf. Santoso S.');
+
+        $this->delete(route('buku-tamu.destroy', $guest))
+            ->assertRedirect(route('home'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('guest_books', ['id' => $guest->id]);
+        \Illuminate\Support\Facades\Http::assertSent(function ($req) {
+            return str_contains($req->url(), '/deleteMessage')
+                && ($req->data()['message_id'] ?? null) == 8811;
+        });
     }
 }

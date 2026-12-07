@@ -610,7 +610,8 @@ class StorageDiagnosticService
                     $item = $decoded;
                 }
             }
-            if (is_array($item) && ! empty($item['telegram_file_id'])) {
+            $tgFileId = is_array($item) ? ($item['telegram_file_id'] ?? ($item['file_id'] ?? null)) : null;
+            if (is_array($item) && ! empty($tgFileId)) {
                 $operationalCount++;
                 $size = (int) ($item['file_size'] ?? ($item['size'] ?? 0));
                 if ($size <= 0 && ! empty($item['local_path']) && is_string($item['local_path'])) {
@@ -634,6 +635,7 @@ class StorageDiagnosticService
             'employees' => ['model' => \App\Models\Employee::class, 'list' => [], 'single' => ['foto_ktp', 'pas_foto']],
             'customers' => ['model' => \App\Models\Customer::class, 'list' => ['dokumen_petani'], 'single' => []],
             'gallery_photos' => ['model' => \App\Models\GalleryPhoto::class, 'list' => [], 'single' => ['photo']],
+            'guest_books' => ['model' => \App\Models\GuestBook::class, 'list' => ['photos'], 'single' => []],
         ];
 
         foreach ($mediaSources as $table => $cfg) {

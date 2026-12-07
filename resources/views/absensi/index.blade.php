@@ -20,8 +20,34 @@
         userMarker: null,
         absenModalOpen: {{ $errors->any() ? 'true' : 'false' }},
         mapModalOpen: false,
+        verifyModalOpen: false,
+        verifyInfo: {},
         modalTitle: '',
         modalMap: null,
+        liveClockStr: '--:--:-- WIB',
+        liveDateStr: '',
+        updateLiveClock() {
+            const now = new Date();
+            const parts = new Intl.DateTimeFormat('id-ID', {
+                timeZone: 'Asia/Jakarta',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false
+            }).formatToParts(now);
+            const get = (t) => (parts.find(p => p.type === t) || {}).value || '00';
+            this.liveClockStr = `${get('hour')}:${get('minute')}:${get('second')} WIB`;
+            this.liveDateStr = new Intl.DateTimeFormat('id-ID', {
+                timeZone: 'Asia/Jakarta',
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric'
+            }).format(now);
+        },
+        openVerifyModal(info) {
+            this.verifyInfo = info || {};
+            this.verifyModalOpen = true;
+        },
         selfieDataUrl: '',
         cameraActive: false,
         cameraError: '',
@@ -215,6 +241,8 @@
             this.absenModalOpen = false;
         },
         init() {
+            this.updateLiveClock();
+            setInterval(() => this.updateLiveClock(), 1000);
             if (this.absenModalOpen) {
                 this.$nextTick(() => this.initLiveMap());
             }
@@ -356,11 +384,27 @@
                         @php
                             $selfieUrl = $a->selfie_url;
                             $isTelegramSelfie = ! empty($a->foto_selfie['telegram_file_id']) && empty($a->foto_selfie['local_path']);
+                            $verifHash = $a->verification_hash ?: ($a->foto_selfie['verification_hash'] ?? null);
+                            $verifyPayload = [
+                                'name' => $a->user?->name ?? '-',
+                                'role' => $a->user?->role_jabatan ?? '-',
+                                'tipe' => strtoupper($a->tipe),
+                                'waktu' => $a->waktu_absen ? $a->waktu_absen->copy()->timezone(kdkmp_setting('timezone', 'Asia/Jakarta'))->format('d M Y • H:i:s').' WIB' : '-',
+                                'gps' => number_format((float) $a->latitude, 6).', '.number_format((float) $a->longitude, 6),
+                                'area' => $a->status_area,
+                                'ip' => $a->ip_address ?: '-',
+                                'hash' => $verifHash ?: '-',
+                                'photo_url' => $selfieUrl,
+                                'is_telegram' => $isTelegramSelfie,
+                            ];
                         @endphp
                         <tr class="hover:bg-slate-50/70">
                             <td class="px-3.5 py-2.5">
                                 <div class="font-bold text-slate-800">{{ $a->user?->name }}</div>
                                 <div class="text-[10px] text-slate-500">{{ $a->user?->role_jabatan }}</div>
+                                @if($verifHash)
+                                    <div class="mt-0.5 font-mono text-[10px] font-bold text-[#134E5E]">{{ $verifHash }}</div>
+                                @endif
                             </td>
                             <td class="px-3.5 py-2.5 whitespace-nowrap">{{ format_tanggal_id($a->waktu_absen, true) }}</td>
                             <td class="px-3.5 py-2.5 uppercase font-extrabold {{ $a->tipe === 'masuk' ? 'text-[#134E5E]' : 'text-[#16A34A]' }}">{{ $a->tipe }}</td>
@@ -389,11 +433,17 @@
                                 <div class="inline-flex items-center gap-1.5">
                                     @if($selfieUrl)
                                         <div class="relative inline-block">
-                                            <img src="{{ $selfieUrl }}" @click="window.openLightbox(@js($selfieUrl), @js(($a->user?->name ?? '') . ' - ' . $a->tipe))" class="w-8 h-8 rounded-lg object-cover border cursor-zoom-in" alt="Selfie Presensi">
+                                            <img src="{{ $selfieUrl }}" @click="openVerifyModal(@js($verifyPayload))" class="w-8 h-8 rounded-lg object-cover border cursor-zoom-in" alt="Selfie Presensi">
                                             @if($isTelegramSelfie)
                                                 <span title="Tersimpan di Telegram Cloud" class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-sky-600 text-white text-[8px] font-bold flex items-center justify-center">✈</span>
                                             @endif
                                         </div>
+                                        @if($verifHash)
+                                            <button type="button" @click="openVerifyModal(@js($verifyPayload))" title="Verifikasi Bukti Foto Presensi"
+                                                class="px-2 py-1 rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E]/20 text-[#134E5E] text-[10px] font-mono font-bold cursor-pointer">
+                                                ✓ Validasi
+                                            </button>
+                                        @endif
                                     @endif
                                     <button type="button" @click="openLocationMap(@js($a->user?->name . ' (' . $a->tipe . ')'), {{ $a->latitude }}, {{ $a->longitude }})" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold cursor-pointer">🗺️ Peta</button>
                                 </div>
@@ -537,6 +587,14 @@
                                 <div class="relative rounded-xl overflow-hidden aspect-[4/3] bg-black">
                                     <video x-ref="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover" :class="cameraFacing === 'user' ? '-scale-x-100' : ''"></video>
                                     <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold animate-pulse">● LIVE</span>
+                                    <!-- Overlay Waktu & GPS Real-Time sebelum capture -->
+                                    <div class="absolute inset-x-0 bottom-0 px-3 py-2 bg-slate-950/75 border-t border-emerald-500/60 text-white text-[10px] font-mono leading-snug pointer-events-none">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="font-bold text-emerald-300 truncate">{{ kdkmp_setting('gerai_name', 'KDKMP Monitoring') }}</span>
+                                            <span class="font-bold tabular-nums" x-text="liveDateStr + ' • ' + liveClockStr"></span>
+                                        </div>
+                                        <div class="text-white/85 truncate mt-0.5" x-text="lat && lng ? `GPS: ${lat}, ${lng} (±${accuracy}m)` : 'GPS: Mendeteksi koordinat...'"></div>
+                                    </div>
                                 </div>
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <button type="button" @click="switchCamera()" class="px-3 py-1.5 rounded-xl bg-white/90 hover:bg-white text-slate-800 text-[11px] font-bold cursor-pointer">
@@ -614,6 +672,45 @@
                 <button type="button" @click="mapModalOpen=false" class="text-slate-400 cursor-pointer">✕</button>
             </div>
             <div id="absen-detail-map" class="w-full h-72 rounded-xl border"></div>
+        </div>
+    </div>
+
+    <!-- Modal Verifikasi Foto Presensi & Hash -->
+    <div x-show="verifyModalOpen" x-cloak @keydown.escape.window="verifyModalOpen=false" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-xs">
+        <div @click.outside="verifyModalOpen=false" class="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div>
+                    <h4 class="font-extrabold text-sm text-[#134E5E]">Bukti Autentikasi Foto Presensi</h4>
+                    <p class="text-[11px] font-mono text-emerald-700 font-bold" x-text="verifyInfo.hash || '-'"></p>
+                </div>
+                <button type="button" @click="verifyModalOpen=false" class="w-8 h-8 rounded-full hover:bg-slate-200 text-slate-500 font-bold cursor-pointer">✕</button>
+            </div>
+            <div class="p-4 space-y-3 text-xs">
+                <template x-if="verifyInfo.photo_url">
+                    <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-950 flex justify-center">
+                        <img :src="verifyInfo.photo_url" alt="Foto Presensi Ber-Watermark" class="max-h-80 w-auto object-contain">
+                    </div>
+                </template>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[10px] font-bold uppercase text-slate-400">Pegawai &amp; Jenis</div>
+                        <div class="font-bold text-slate-800 mt-0.5" x-text="(verifyInfo.name || '-') + ' (' + (verifyInfo.tipe || '-') + ')'"></div>
+                        <div class="text-[11px] text-slate-500" x-text="verifyInfo.role || '-'"></div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[10px] font-bold uppercase text-slate-400">Waktu Server WIB</div>
+                        <div class="font-mono font-bold text-slate-800 mt-0.5" x-text="verifyInfo.waktu || '-'"></div>
+                        <div class="text-[11px] text-slate-500 font-mono" x-text="'IP: ' + (verifyInfo.ip || '-')"></div>
+                    </div>
+                    <div class="col-span-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+                        <div>
+                            <div class="text-[10px] font-bold uppercase text-emerald-700">Koordinat GPS &amp; Validasi</div>
+                            <div class="font-mono font-bold text-emerald-900 mt-0.5" x-text="(verifyInfo.gps || '-') + ' • ' + (verifyInfo.area || '-')"></div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-lg bg-[#16A34A] text-white font-mono font-extrabold text-[11px]" x-text="verifyInfo.hash || '-'"></span>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </div>
