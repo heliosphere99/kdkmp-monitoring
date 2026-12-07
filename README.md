@@ -8,16 +8,19 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 
 1. **Master Data & Manajemen Produk:** Katalog barang (Agrinas Subsidi/Non-Subsidi & UMKM), riwayat perubahan harga, satuan, penyalur, data konsumen terenkripsi (AES-256 + Audit Log), serta cetak label rak & barcode/QR.
 <img width="2256" height="1288" alt="screenshot-2026-12-07-12-52-42" src="https://github.com/user-attachments/assets/4c658138-48cc-475a-8d1f-7b82ec1f2370" />
-
 2. **Rak Display & Stock Opname:** Pemetaan produk di banyak lokasi rak, perhitungan akumulasi stok display, pencatatan selisih stok opname, serta saklar opsional modul rak oleh Manajer.
 3. **Penerimaan Barang (STB), QC & Kedaluwarsa:** Pencatatan Surat Terima Barang, pemeriksaan kualitas (QC), pemantauan batch tanggal kedaluwarsa, pengelolaan retur, dan sirkulasi tabung Gas LPG.
+<img width="2256" height="1288" alt="screenshot-2026-12-07-12-54-20" src="https://github.com/user-attachments/assets/cd7deb6a-2c9e-49a3-b098-aa93de06914f" />
 4. **Penjualan Kasir, Tutup Shift & Setoran Agrinas:** Transaksi harian tunai/non-tunai, rekap harian terhadap periode pembanding, verifikasi bukti transfer PT Agrinas Pangan Nusantara, cetak struk & laporan Excel/PDF.
+<img width="2256" height="1288" alt="screenshot-2026-12-07-12-54-58" src="https://github.com/user-attachments/assets/e3d9473f-37c7-4ae8-9be0-37c851e2db52" />
 5. **Arsip Surat Masuk & Keluar (`/surat`):** Penyimpanan dokumen scan PDF langsung ke **Telegram Cloud Storage** tanpa membebani disk hosting, lengkap dengan *proxy viewer* PDF.
 6. **Analisis Konten TikTok (`/analisis-tiktok`):** Penarikan metrik konten otomatis via TikWM API, pemutar video HTML5, perhitungan otomatis **Engagement Rate (ER)** beserta 4 kategori performa, filter, dan ekspor laporan.
+<img width="2256" height="1288" alt="screenshot-2026-12-07-12-56-35" src="https://github.com/user-attachments/assets/ac92450a-f30d-4728-86b0-7520543fb435" />
 7. **Kepegawaian / SDM & Absensi GPS (`/absensi`):** Absensi dengan validasi radius/polygon lokasi gerai, live overlay waktu WIB & GPS di kamera, **stempel watermark permanen (PHP GD) + kode hash validasi (`#VERIF-...`)** sebelum dikirim ke Telegram Cloud, serta manajemen jadwal buka & hari off karyawan.
 8. **Buku Tamu Publik di Halaman Home (`/`):** Pencatatan kunjungan mitra/tamu langsung lewat modal **"+ Isi Buku Tamu"** di halaman Home tanpa login (dilindungi *rate limit* & *honeypot*), kompresi foto otomatis (`<= 1 MB`) ke Telegram Cloud, ikon mata galeri, serta edit/hapus/cetak A4 khusus petugas yang login.
 9. **Diagnostik Storage & Telegram Cloud (`/pengaturan/storage-telegram`):** Khusus Manajer — memantau kuota disk hosting & ukuran database MySQL, bersihkan cache & log lama, cek koneksi Bot (`getMe`, `getChat`, latency), serta **rotasi otomatis maksimal 10 backup database `.sql` terakhir** di Telegram.
 10. **Pembaruan Aplikasi via Paket ZIP (`/pengaturan/update-app`):** Khusus Manajer — memperbarui aplikasi dari file `.zip` dengan backup DB otomatis ke Telegram, *maintenance mode* sementara, proteksi file sensitif (`.env`, `.htaccess`, `storage/`, `public/uploads/`), migrasi otomatis, dan riwayat changelog (modal ikon mata).
+<img width="2256" height="1288" alt="screenshot-2026-12-07-12-55-53" src="https://github.com/user-attachments/assets/3e7f9cb2-ea23-42c1-a5ea-a95d61bece80" />
 
 ---
 
