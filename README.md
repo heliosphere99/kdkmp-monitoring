@@ -1,8 +1,7 @@
 # KDKMP Monitoring — Sistem Operasional Gerai Koperasi
 
 Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelurahan Merah Putih (KDKMP)** berbasis **Laravel 12, Blade, Tailwind CSS, dan Alpine.js**. Dirancang ringan agar berjalan mulus di **Shared Hosting cPanel** tanpa terminal SSH, lengkap dengan wizard instalasi web (`/install`), penyimpanan dokumen/foto ke **Telegram Cloud Storage**, serta pembaruan aplikasi otomatis melalui paket `.zip`.
-<img width="2256" height="1288" alt="screenshot-2026-12-07-12-56-35" src="https://github.com/user-attachments/assets/2d3c28e8-e3b6-40f2-9073-9c6065d7e63b" />
-
+<img width="2256" height="1288" alt="screenshot-2026-12-07-12-58-24" src="https://github.com/user-attachments/assets/76c28227-9470-4821-9095-79debc97e6e6" />
 
 ---
 
