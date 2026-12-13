@@ -20,6 +20,7 @@ use App\Http\Controllers\QcGudangController;
 use App\Http\Controllers\RackController;
 use App\Http\Controllers\RackDisplayController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\ResetDataController;
 use App\Http\Controllers\SalesController;
 use App\Http\Controllers\SdmController;
 use App\Http\Controllers\SettingsController;
@@ -334,6 +335,15 @@ Route::middleware('auth')->group(function () {
             Route::post('/storage-telegram/test-sql-backup', [StorageTelegramController::class, 'testSqlBackup'])->name('pengaturan.storage-telegram.test-sql-backup');
             Route::get('/storage-telegram/backup/{databaseBackup}/download', [StorageTelegramController::class, 'downloadBackup'])->name('pengaturan.storage-telegram.backup.download');
             Route::delete('/storage-telegram/backup/{databaseBackup}', [StorageTelegramController::class, 'destroyBackup'])->name('pengaturan.storage-telegram.backup.destroy');
+
+            Route::prefix('reset-data')->name('pengaturan.reset-data.')->group(function () {
+                Route::get('/', [ResetDataController::class, 'index'])->name('index');
+                Route::get('/backup-download', [ResetDataController::class, 'downloadSqlBackup'])->name('backup-download');
+                Route::post('/backup-telegram', [ResetDataController::class, 'sendSqlBackupTelegram'])->name('backup-telegram');
+                Route::post('/fresh-cooperative', [ResetDataController::class, 'resetFreshCooperative'])->name('fresh');
+                Route::post('/transactions-only', [ResetDataController::class, 'resetTransactionsOnly'])->name('transactions');
+                Route::post('/settings', [ResetDataController::class, 'resetSettings'])->name('settings');
+            });
         });
     });
 });

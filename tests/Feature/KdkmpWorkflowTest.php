@@ -4609,4 +4609,235 @@ TXT;
         $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('content-type'));
         $this->assertStringStartsWith('%PDF', (string) $pdfResp->getContent());
     }
+
+    public function test_reset_data_manager_only_safety_lock_three_modes_and_backup_download(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Reset Test',
+            'username' => 'manajerreset1',
+            'email' => 'manajerreset1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $kasir = User::create([
+            'name' => 'Kasir Reset Test',
+            'username' => 'kasirreset1',
+            'email' => 'kasirreset1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Kasir123!'),
+            'role_jabatan' => 'Kasir',
+            'is_active' => true,
+        ]);
+
+        \App\Models\Employee::create([
+            'user_id' => $kasir->id,
+            'no_pegawai' => 'KDKMP-RST-01',
+            'nama_lengkap' => 'Kasir Reset Test',
+            'nik_encrypted' => 'enc',
+            'nik_hash' => hash('sha256', '3328000000000099'),
+            'nik_masked' => '3328************',
+            'jabatan' => 'Kasir',
+            'is_active' => true,
+        ]);
+
+        // 1. Kasir tidak boleh mengakses /pengaturan/reset-data maupun endpoint eksekusi
+        $this->actingAs($kasir)->get(route('pengaturan.reset-data.index'))->assertStatus(403);
+        $this->actingAs($kasir)->post(route('pengaturan.reset-data.fresh'))->assertStatus(403);
+        $this->actingAs($kasir)->post(route('pengaturan.reset-data.transactions'))->assertStatus(403);
+        $this->actingAs($kasir)->post(route('pengaturan.reset-data.settings'))->assertStatus(403);
+
+        // Siapkan data master & 10 transaksi operasional agar isProductionActive = true
+        $unit = Unit::where('kode', 'PCS')->firstOrFail();
+        $payMethod = PaymentMethod::firstOrFail();
+        $supplier = Supplier::firstOrFail();
+        $customer = Customer::create([
+            'nama_lengkap' => 'Warga Reset Test',
+            'asal_wilayah' => 'Warga Desa',
+        ]);
+        $product = Product::create([
+            'sku' => 'BRG-RST-01',
+            'nama' => 'Beras Uji Reset',
+            'sumber_barang' => 'agrinas_non_subsidi',
+            'kategori' => 'Sembako',
+            'unit_id' => $unit->id,
+            'harga_beli' => 50000,
+            'harga_jual' => 60000,
+            'stok_gudang' => 40,
+            'stok_jual' => 15,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+        $productsCountBeforeReset = Product::count();
+        $rack = \App\Models\Rack::create([
+            'code' => 'RAK-RST',
+            'name' => 'Rak Reset',
+            'has_side_a' => true,
+            'is_active' => true,
+        ]);
+        \App\Models\RackItem::create([
+            'rack_id' => $rack->id,
+            'product_id' => $product->id,
+            'side' => 'A',
+            'level_number' => 1,
+        ]);
+        GasCylinderBalance::updateOrCreate(
+            ['ukuran_gas' => '3 kg'],
+            [
+                'product_id' => $product->id,
+                'isi_layak_jual' => 12,
+                'kosong_layak_tukar' => 3,
+                'tabung_rusak' => 1,
+            ]
+        );
+        \App\Models\GuestBook::create([
+            'visit_date' => now()->toDateString(),
+            'visit_time' => '09:00:00',
+            'guest_name' => 'Tamu Uji Reset',
+            'purpose' => 'Audit',
+        ]);
+        \App\Models\OperationalAgenda::create([
+            'title' => 'Agenda Uji Reset',
+            'category' => 'dropping',
+            'start_date' => now()->toDateString(),
+        ]);
+
+        // Buat 8 Sales + 2 STB = 10 operational records (ambang batas peringatan keras)
+        for ($i = 1; $i <= 8; $i++) {
+            Sale::create([
+                'no_nota' => "INV-RST-0{$i}",
+                'tanggal_transaksi' => now(),
+                'customer_id' => $customer->id,
+                'user_id' => $kasir->id,
+                'payment_method_id' => $payMethod->id,
+                'tipe_pembayaran' => 'tunai',
+                'total_agrinas' => 60000,
+                'total_umkm' => 0,
+                'total_grand' => 60000,
+                'uang_diterima' => 60000,
+                'kembalian' => 0,
+            ]);
+        }
+        for ($j = 1; $j <= 2; $j++) {
+            Stb::create([
+                'no_stb' => "STB-RST-0{$j}",
+                'tanggal_terima' => now(),
+                'supplier_id' => $supplier->id,
+                'received_by' => $manager->id,
+                'qc_status' => 'approved',
+            ]);
+        }
+
+        // 2. Halaman /pengaturan/reset-data menampilkan banner PERINGATAN KERAS karena >= 10 records
+        $this->actingAs($manager)
+            ->get(route('pengaturan.reset-data.index'))
+            ->assertOk()
+            ->assertSee('PERINGATAN KERAS: DATABASE SUDAH BERISI DATA OPERASIONAL AKTIF!')
+            ->assertSee('Download Backup SQL (.sql)')
+            ->assertSee('phpMyAdmin');
+
+        // 3. Wajib gagal apabila safety_acknowledged tidak dicentang, kata kunci salah, atau password salah
+        $this->actingAs($manager)
+            ->post(route('pengaturan.reset-data.transactions'), [
+                'confirm_text' => 'NOLKAN TRANSAKSI',
+                'password' => 'Rahasia123!',
+                'safety_acknowledged' => '0',
+            ])->assertSessionHasErrors('safety_acknowledged');
+
+        $this->actingAs($manager)
+            ->post(route('pengaturan.reset-data.transactions'), [
+                'confirm_text' => 'SALAH',
+                'password' => 'Rahasia123!',
+                'safety_acknowledged' => '1',
+            ])->assertSessionHasErrors('confirm_text');
+
+        $this->actingAs($manager)
+            ->post(route('pengaturan.reset-data.transactions'), [
+                'confirm_text' => 'NOLKAN TRANSAKSI',
+                'password' => 'PasswordSalah',
+                'safety_acknowledged' => '1',
+            ])->assertSessionHasErrors('password');
+
+        // 4. Download Backup SQL sebelum reset berjalan mulus
+        $dlResp = $this->actingAs($manager)->get(route('pengaturan.reset-data.backup-download'));
+        $dlResp->assertOk();
+
+        // 5. Kartu 2: Reset Transaksi Uji Coba & Nol-kan Semua Stok
+        $this->actingAs($manager)
+            ->post(route('pengaturan.reset-data.transactions'), [
+                'confirm_text' => 'NOLKAN TRANSAKSI',
+                'password' => 'Rahasia123!',
+                'safety_acknowledged' => '1',
+            ])->assertRedirect(route('pengaturan.reset-data.index'))
+            ->assertSessionHas('success');
+
+        $this->assertSame(0, Sale::count());
+        $this->assertSame(0, Stb::count());
+        $this->assertSame(0, \App\Models\GuestBook::count());
+        $this->assertSame(0, \App\Models\OperationalAgenda::count());
+        $this->assertSame($productsCountBeforeReset, Product::count()); // Katalog produk tetap dipertahankan
+        $product->refresh();
+        $this->assertSame(0.0, (float) $product->stok_gudang);
+        $this->assertSame(0.0, (float) $product->stok_jual);
+        $this->assertSame(1, \App\Models\Rack::count());
+        $this->assertSame(0, (int) GasCylinderBalance::first()->isi_layak_jual);
+
+        // Sekarang < 10 data, banner Peringatan Keras tidak lagi muncul
+        $this->actingAs($manager)
+            ->get(route('pengaturan.reset-data.index'))
+            ->assertOk()
+            ->assertDontSee('PERINGATAN KERAS: DATABASE SUDAH BERISI DATA OPERASIONAL AKTIF!');
+
+        // 6. Kartu 1: Bersihkan Total untuk Koperasi Baru (mempertahankan users, employees, units, logs)
+        \App\Models\DatabaseBackup::create([
+            'file_name' => 'backup_test_preserve.sql',
+            'file_size' => 1024,
+            'telegram_chat_id' => '-100123456',
+            'trigger_type' => 'manual',
+            'created_by' => $manager->id,
+        ]);
+
+        $this->actingAs($manager)
+            ->post(route('pengaturan.reset-data.fresh'), [
+                'confirm_text' => 'KOPERASI BARU',
+                'password' => 'Rahasia123!',
+            ])->assertRedirect(route('pengaturan.reset-data.index'))
+            ->assertSessionHas('success');
+
+        $this->assertSame(0, Product::count());
+        $this->assertSame(0, Supplier::count());
+        $this->assertSame(0, Customer::count());
+        $this->assertSame(0, \App\Models\Rack::count());
+        $this->assertSame(0, \App\Models\RackItem::count());
+        // SDM (users + employees), Units, PaymentMethods, DatabaseBackups & ActivityLog dipertahankan
+        $this->assertTrue(User::where('id', $manager->id)->exists());
+        $this->assertTrue(User::where('id', $kasir->id)->exists());
+        $this->assertTrue(\App\Models\Employee::where('no_pegawai', 'KDKMP-RST-01')->exists());
+        $this->assertGreaterThan(0, Unit::count());
+        $this->assertSame(1, \App\Models\DatabaseBackup::count());
+        $this->assertDatabaseHas('user_activity_logs', ['action' => 'RESET_DATA']);
+
+        // 7. Kartu 3: Reset Pengaturan Identitas Koperasi & Telegram
+        $config = app(\App\Services\DynamicConfigService::class);
+        $config->setMany([
+            'gerai_name' => 'KDKMP Sebelum Reset',
+            'telegram_bot_token' => '12345:TEST_TOKEN',
+            'telegram_chat_id' => '-100999',
+        ]);
+
+        $this->actingAs($manager)
+            ->post(route('pengaturan.reset-data.settings'), [
+                'confirm_text' => 'HAPUS SETTING',
+                'password' => 'Rahasia123!',
+            ])->assertRedirect(route('pengaturan.reset-data.index'))
+            ->assertSessionHas('settings_reset_notice', true);
+
+        $freshSettings = $config->all();
+        $this->assertSame('', $freshSettings['gerai_name']);
+        $this->assertSame('', $freshSettings['telegram_bot_token']);
+        $this->assertSame('', $freshSettings['telegram_chat_id']);
+
+        $this->actingAs($manager)
+            ->get(route('pengaturan.reset-data.index'))
+            ->assertOk();
+    }
 }
