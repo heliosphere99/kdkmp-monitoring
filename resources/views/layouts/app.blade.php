@@ -19,8 +19,10 @@
             ['key' => 'rak', 'label' => 'Manajemen Rak', 'route' => 'rak.index', 'pattern' => 'rak', 'icon' => 'M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z'],
             ['key' => 'rak', 'label' => 'Display & SO Rak', 'route' => 'rak.display.index', 'pattern' => 'rak/display*', 'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01'],
         ] : []),
+        ['key' => 'riwayat_barang', 'label' => 'Riwayat Keluar Masuk', 'route' => 'riwayat-barang.index', 'pattern' => 'riwayat-barang*', 'icon' => 'M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4'],
         ['key' => 'penjualan', 'label' => 'Penjualan & Agrinas', 'route' => 'penjualan.index', 'pattern' => 'penjualan*', 'icon' => 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z'],
         ['key' => 'operasional', 'label' => 'Operasional & Mitra', 'route' => 'operasional.index', 'pattern' => 'operasional*', 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
+        ['key' => 'kalender', 'label' => 'Kalender Agenda', 'route' => 'kalender.index', 'pattern' => 'kalender*', 'icon' => 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
         ['key' => 'dokumen', 'label' => 'Arsip Dokumen', 'route' => 'dokumen.index', 'pattern' => 'dokumen*', 'icon' => 'M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z'],
         ['key' => 'surat', 'label' => 'Surat Masuk & Keluar', 'route' => 'surat.index', 'pattern' => 'surat*', 'icon' => 'M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'],
         ['key' => 'kop_surat', 'label' => 'Kop Surat Otomatis', 'route' => 'kop-surat.index', 'pattern' => 'kop-surat*', 'icon' => 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
@@ -48,15 +50,40 @@
     @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>:root { --kdkmp-font: {!! $fontConfig['stack'] !!}; }</style>
+    <script>
+        try {
+            if (localStorage.getItem('kdkmp_sidebar_hidden') === '1') {
+                document.documentElement.classList.add('kdkmp-sidebar-hidden');
+            }
+        } catch (e) {}
+    </script>
     @stack('styles')
 </head>
 <body class="bg-[#F4F7F6] text-slate-800 font-sans antialiased min-h-screen"
+    :class="{ 'overflow-hidden lg:overflow-auto': sidebarOpen }"
+    @keydown.escape.window="sidebarOpen = false; onlineOpen = false; userMenuOpen = false;"
     x-data="{
         sidebarOpen: false,
+        sidebarHidden: (() => {
+            try { return localStorage.getItem('kdkmp_sidebar_hidden') === '1'; }
+            catch (e) { return false; }
+        })(),
         onlineOpen: false,
         userMenuOpen: false,
         onlineCount: 1,
         sessions: [],
+        toggleSidebar() {
+            if (window.innerWidth >= 1024) {
+                this.sidebarHidden = !this.sidebarHidden;
+                document.documentElement.classList.toggle('kdkmp-sidebar-hidden', this.sidebarHidden);
+                try {
+                    localStorage.setItem('kdkmp_sidebar_hidden', this.sidebarHidden ? '1' : '0');
+                } catch (e) {}
+                this.$nextTick(() => window.dispatchEvent(new Event('resize')));
+            } else {
+                this.sidebarOpen = !this.sidebarOpen;
+            }
+        },
         async pingSession() {
             try {
                 const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -102,38 +129,42 @@
 
     <!-- Top Header -->
     <header class="sticky top-0 z-30 bg-[#F4F7F6]/90 backdrop-blur-md border-b border-slate-200/70">
-        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3">
+        <div :class="sidebarHidden ? 'lg:max-w-[1800px]' : ''" class="kdkmp-header-wrap max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 transition-all duration-200">
+            <div class="flex items-center gap-2 sm:gap-3 min-w-0">
                 <button
                     type="button"
-                    @click="sidebarOpen = !sidebarOpen"
-                    class="lg:hidden p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    @click="toggleSidebar()"
+                    :title="sidebarHidden ? 'Tampilkan Sidebar' : 'Sembunyikan / Buka Sidebar'"
+                    aria-label="Toggle Sidebar"
+                    class="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-[#134E5E] hover:text-[#134E5E] transition cursor-pointer shrink-0"
                 >
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                    <svg class="w-5 h-5 lg:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                    <svg x-show="!sidebarHidden" class="w-5 h-5 hidden lg:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10M4 18h16"/></svg>
+                    <svg x-show="sidebarHidden" x-cloak class="w-5 h-5 hidden lg:block text-[#134E5E]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
 
-                <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5">
+                <a href="{{ route('dashboard') }}" class="flex items-center gap-2 sm:gap-2.5 min-w-0">
                     @if($logoUrl)
-                        <img src="{{ $logoUrl }}" alt="Logo" class="h-9 w-9 rounded-xl object-contain bg-white p-1 border border-slate-200 shadow-2xs">
+                        <img src="{{ $logoUrl }}" alt="Logo" class="h-8 w-8 sm:h-9 sm:w-9 rounded-xl object-contain bg-white p-1 border border-slate-200 shadow-2xs shrink-0">
                     @else
-                        <div class="h-9 w-9 rounded-xl bg-gradient-to-br from-[#134E5E] to-[#16A34A] text-white font-extrabold text-sm flex items-center justify-center shadow-xs">
+                        <div class="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-gradient-to-br from-[#134E5E] to-[#16A34A] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center shadow-xs shrink-0">
                             KD
                         </div>
                     @endif
-                    <div class="leading-tight">
-                        <div class="font-extrabold text-[#134E5E] text-base tracking-tight">{{ $appName }}</div>
-                        <div class="text-[11px] text-slate-500 font-medium hidden sm:block">{{ $geraiName }}</div>
+                    <div class="leading-tight min-w-0">
+                        <div class="font-extrabold text-[#134E5E] text-sm sm:text-base tracking-tight truncate max-w-[140px] sm:max-w-[260px] md:max-w-none">{{ $appName }}</div>
+                        <div class="text-[11px] text-slate-500 font-medium hidden sm:block truncate">{{ $geraiName }}</div>
                     </div>
                 </a>
             </div>
 
-            <div class="flex items-center gap-2.5 sm:gap-3">
+            <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
                 <!-- Online Badge -->
                 <div class="relative">
                     <button
                         type="button"
                         @click="onlineOpen = !onlineOpen"
-                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs hover:border-emerald-300 text-xs font-semibold text-slate-700 transition"
+                        class="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs hover:border-emerald-300 text-xs font-semibold text-slate-700 transition cursor-pointer"
                     >
                         <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                         <span class="hidden sm:inline">Online</span>
@@ -144,7 +175,7 @@
                         x-show="onlineOpen"
                         x-cloak
                         @click.outside="onlineOpen = false"
-                        class="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50"
+                        class="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50"
                     >
                         <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
                             <h4 class="text-sm font-bold text-slate-800">Pengguna Aktif Online</h4>
@@ -186,23 +217,23 @@
                     <button
                         type="button"
                         @click="userMenuOpen = !userMenuOpen"
-                        class="inline-flex items-center gap-2.5 pl-2.5 pr-3 py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs hover:bg-slate-50 transition"
+                        class="inline-flex items-center gap-1.5 sm:gap-2.5 pl-1.5 pr-2 sm:pl-2.5 sm:pr-3 py-1 sm:py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
                     >
-                        <div class="w-7 h-7 rounded-full bg-[#134E5E] text-white text-xs font-bold flex items-center justify-center">
+                        <div class="w-7 h-7 rounded-full bg-[#134E5E] text-white text-xs font-bold flex items-center justify-center shrink-0">
                             {{ strtoupper(substr($user->name ?? 'U', 0, 1)) }}
                         </div>
-                        <div class="text-left hidden sm:block leading-tight">
-                            <div class="text-xs font-bold text-slate-800">{{ $user->name ?? '' }}</div>
+                        <div class="text-left hidden md:block leading-tight">
+                            <div class="text-xs font-bold text-slate-800 max-w-[140px] truncate">{{ $user->name ?? '' }}</div>
                             <div class="text-[10px] text-slate-500">{{ $user->role_jabatan ?? '' }}</div>
                         </div>
-                        <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
 
                     <div
                         x-show="userMenuOpen"
                         x-cloak
                         @click.outside="userMenuOpen = false"
-                        class="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 text-sm"
+                        class="absolute right-0 mt-2 w-56 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 text-sm"
                     >
                         <div class="px-4 py-2 border-b border-slate-100">
                             <div class="font-bold text-slate-800 truncate">{{ $user->name }}</div>
@@ -225,24 +256,32 @@
     </header>
 
     <!-- Main Container -->
-    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 flex gap-6 items-start">
-        <!-- Mobile Sidebar Backdrop -->
+    <div :class="sidebarHidden ? 'lg:gap-0 lg:max-w-[1800px]' : 'lg:gap-6'" class="kdkmp-main-wrap max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-3.5 sm:py-5 flex gap-0 lg:gap-6 items-start transition-all duration-200">
+        <!-- Mobile & Tablet Sidebar Backdrop -->
         <div
             x-show="sidebarOpen"
             x-cloak
             @click="sidebarOpen = false"
-            class="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+            class="fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-xs lg:hidden"
         ></div>
 
-        <!-- Floating Rounded Sidebar (Simkopdes Style) -->
+        <!-- Floating Rounded Sidebar (HP/Tablet Drawer + Desktop Collapsible) -->
         <aside
-            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
-            class="fixed lg:sticky top-4 lg:top-20 left-4 lg:left-auto z-50 lg:z-20 w-64 flex-shrink-0 transition-transform duration-200 ease-out"
+            :class="{
+                'translate-x-0': sidebarOpen,
+                '-translate-x-[120%] lg:translate-x-0': !sidebarOpen,
+                'lg:hidden': sidebarHidden
+            }"
+            class="kdkmp-sidebar-shell fixed inset-y-3 left-3 lg:inset-y-auto lg:sticky lg:top-20 lg:left-auto z-50 lg:z-20 w-[min(17.5rem,calc(100vw-1.5rem))] lg:w-64 flex-shrink-0 transition-transform duration-200 ease-out"
         >
-            <div class="bg-gradient-to-b from-[#134E5E] to-[#0F3D4C] text-white rounded-2xl shadow-lg p-3 max-h-[calc(100vh-6rem)] overflow-y-auto">
-                <div class="px-2.5 pb-2.5 mb-2 border-b border-white/15 flex items-center justify-between lg:hidden">
-                    <span class="font-bold text-sm">Menu Navigasi</span>
-                    <button @click="sidebarOpen = false" class="text-white/80 hover:text-white p-1">✕</button>
+            <div class="bg-gradient-to-b from-[#134E5E] to-[#0F3D4C] text-white rounded-2xl shadow-xl lg:shadow-lg p-3 max-h-[calc(100dvh-1.5rem)] lg:max-h-[calc(100vh-6rem)] overflow-y-auto">
+                <div class="px-2.5 pb-2.5 mb-2 border-b border-white/15 flex items-center justify-between gap-2">
+                    <span class="font-bold text-xs sm:text-sm tracking-wide">Menu Navigasi</span>
+                    <button type="button" @click="sidebarOpen = false" class="lg:hidden text-white/80 hover:text-white px-1.5 py-0.5 rounded-lg hover:bg-white/10 cursor-pointer" aria-label="Tutup Menu">✕</button>
+                    <button type="button" @click="toggleSidebar()" class="hidden lg:inline-flex items-center gap-1 text-[11px] font-semibold text-white/75 hover:text-white px-2 py-1 rounded-lg hover:bg-white/10 transition cursor-pointer" title="Sembunyikan Sidebar agar tampilan lebih luas">
+                        <span>Sembunyikan</span>
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                    </button>
                 </div>
 
                 <nav class="space-y-1">
@@ -251,6 +290,7 @@
                             @php $active = request()->is($item['pattern']); @endphp
                             <a
                                 href="{{ route($item['route']) }}"
+                                @click="if (window.innerWidth < 1024) sidebarOpen = false"
                                 class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition {{ $active ? 'bg-white text-[#134E5E] font-bold shadow-sm' : 'text-white/90 hover:bg-white/10 hover:text-white' }}"
                             >
                                 <svg class="w-4 h-4 flex-shrink-0 {{ $active ? 'text-[#16A34A]' : 'text-white/80' }}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -272,17 +312,114 @@
         <!-- Page Content -->
         <main class="flex-1 min-w-0 space-y-5 pb-10">
             @hasSection('subtabs')
-                <div class="bg-white rounded-2xl border border-slate-200/70 px-4 pt-2 shadow-2xs overflow-x-auto">
-                    <div class="flex items-center gap-6 whitespace-nowrap">
-                        @yield('subtabs')
+                @php
+                    $subtabScope = request()->segment(1) ?: 'default';
+                @endphp
+                <div
+                    x-data="{
+                        canLeft: false,
+                        canRight: false,
+                        updateArrows() {
+                            const el = this.$refs.scroller;
+                            if (!el) return;
+                            this.canLeft = el.scrollLeft > 4;
+                            this.canRight = (el.scrollLeft + el.clientWidth) < (el.scrollWidth - 4);
+                        },
+                        nudge(dir) {
+                            const el = this.$refs.scroller;
+                            if (!el) return;
+                            el.scrollBy({ left: dir * 220, behavior: 'smooth' });
+                        }
+                    }"
+                    x-init="
+                        $nextTick(() => updateArrows());
+                        window.addEventListener('resize', () => updateArrows());
+                    "
+                    class="relative bg-white rounded-2xl border border-slate-200/70 shadow-2xs"
+                >
+                    <button
+                        type="button"
+                        x-show="canLeft"
+                        x-cloak
+                        @click="nudge(-1)"
+                        aria-label="Geser tab ke kiri"
+                        class="flex items-center justify-center absolute left-1 sm:left-1.5 top-1/2 -translate-y-1/2 z-10 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/95 border border-slate-200 shadow-sm text-slate-600 hover:text-[#134E5E] hover:border-[#134E5E] cursor-pointer"
+                    >
+                        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                    </button>
+
+                    <div
+                        id="kdkmp-subtabs-scroll"
+                        x-ref="scroller"
+                        data-subtabs-scroll
+                        data-subtabs-scope="{{ $subtabScope }}"
+                        @scroll.passive="updateArrows()"
+                        @wheel="if ($event.deltaY !== 0 && $el.scrollWidth > $el.clientWidth) { $event.preventDefault(); $el.scrollLeft += $event.deltaY; }"
+                        class="px-3 sm:px-4 pt-1.5 sm:pt-2 overflow-x-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                    >
+                        <div class="flex items-center gap-4 sm:gap-6 whitespace-nowrap">
+                            @yield('subtabs')
+                        </div>
                     </div>
+
+                    <button
+                        type="button"
+                        x-show="canRight"
+                        x-cloak
+                        @click="nudge(1)"
+                        aria-label="Geser tab ke kanan"
+                        class="flex items-center justify-center absolute right-1 sm:right-1.5 top-1/2 -translate-y-1/2 z-10 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/95 border border-slate-200 shadow-sm text-slate-600 hover:text-[#134E5E] hover:border-[#134E5E] cursor-pointer"
+                    >
+                        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                    </button>
                 </div>
+                <script>
+                    (function () {
+                        var scroller = document.getElementById('kdkmp-subtabs-scroll');
+                        if (!scroller) return;
+                        var scope = scroller.getAttribute('data-subtabs-scope') || 'default';
+                        var storageKey = 'kdkmp_subtab_scroll_' + scope;
+
+                        scroller.style.scrollBehavior = 'auto';
+
+                        try {
+                            var savedLeft = sessionStorage.getItem(storageKey);
+                            if (savedLeft !== null && !isNaN(Number(savedLeft))) {
+                                scroller.scrollLeft = Number(savedLeft);
+                            }
+                        } catch (e) {}
+
+                        var activeTab = scroller.querySelector('[aria-current="page"], [data-active-tab="true"], .border-\\[\\#16A34A\\]');
+                        if (activeTab) {
+                            var cRect = scroller.getBoundingClientRect();
+                            var tRect = activeTab.getBoundingClientRect();
+                            var pad = 44;
+                            if (tRect.left < cRect.left + pad || tRect.right > cRect.right - pad) {
+                                var delta = (tRect.left - cRect.left) - ((cRect.width - tRect.width) / 2);
+                                scroller.scrollLeft = Math.max(0, scroller.scrollLeft + delta);
+                            }
+                        }
+
+                        requestAnimationFrame(function () {
+                            scroller.style.scrollBehavior = '';
+                        });
+
+                        scroller.addEventListener('click', function (ev) {
+                            var link = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+                            if (!link) return;
+                            try {
+                                sessionStorage.setItem(storageKey, String(scroller.scrollLeft));
+                            } catch (e) {}
+                        });
+                    })();
+                </script>
             @endif
 
             @yield('content')
         </main>
     </div>
 
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     @stack('scripts')
 </body>
 </html>

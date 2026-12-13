@@ -6,16 +6,18 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 
 ## Fitur Utama
 
-1. **Master Data & Manajemen Produk:** Katalog barang (Agrinas Subsidi/Non-Subsidi & UMKM), riwayat perubahan harga, satuan, penyalur, data konsumen terenkripsi (AES-256 + Audit Log), serta cetak label rak & barcode/QR.
+1. **Master Data, Excel Import/Export & Scan KTP/KK (`/master`):** Katalog barang (Agrinas Subsidi/Non-Subsidi & UMKM), riwayat perubahan harga, satuan, penyalur, data konsumen terenkripsi (AES-256 + Audit Log), **Export/Template/Import `.xlsx` dengan preview validasi + `log.txt`**, **Scan KTP/KK + pencocokan database 1-per-1**, serta cetak label rak & barcode/QR ringkas.
 2. **Rak Display & Stock Opname:** Pemetaan produk di banyak lokasi rak, perhitungan akumulasi stok display, pencatatan selisih stok opname, serta saklar opsional modul rak oleh Manajer.
-3. **Penerimaan Barang (STB), QC & Kedaluwarsa:** Pencatatan Surat Terima Barang, pemeriksaan kualitas (QC), pemantauan batch tanggal kedaluwarsa, pengelolaan retur, dan sirkulasi tabung Gas LPG.
-4. **Penjualan Kasir, Tutup Shift & Setoran Agrinas:** Transaksi harian tunai/non-tunai, rekap harian terhadap periode pembanding, verifikasi bukti transfer PT Agrinas Pangan Nusantara, cetak struk & laporan Excel/PDF.
-5. **Arsip Surat Masuk & Keluar (`/surat`):** Penyimpanan dokumen scan PDF langsung ke **Telegram Cloud Storage** tanpa membebani disk hosting, lengkap dengan *proxy viewer* PDF.
-6. **Analisis Konten TikTok (`/analisis-tiktok`):** Penarikan metrik konten otomatis via TikWM API, pemutar video HTML5, perhitungan otomatis **Engagement Rate (ER)** beserta 4 kategori performa, filter, dan ekspor laporan.
-7. **Kepegawaian / SDM & Absensi GPS (`/absensi`):** Absensi dengan validasi radius/polygon lokasi gerai, live overlay waktu WIB & GPS di kamera, **stempel watermark permanen (PHP GD) + kode hash validasi (`#VERIF-...`)** sebelum dikirim ke Telegram Cloud, serta manajemen jadwal buka & hari off karyawan.
-8. **Buku Tamu Publik di Halaman Home (`/`):** Pencatatan kunjungan mitra/tamu langsung lewat modal **"+ Isi Buku Tamu"** di halaman Home tanpa login (dilindungi *rate limit* & *honeypot*), kompresi foto otomatis (`<= 1 MB`) ke Telegram Cloud, ikon mata galeri, serta edit/hapus/cetak A4 khusus petugas yang login.
-9. **Diagnostik Storage & Telegram Cloud (`/pengaturan/storage-telegram`):** Khusus Manajer — memantau kuota disk hosting & ukuran database MySQL, bersihkan cache & log lama, cek koneksi Bot (`getMe`, `getChat`, latency), serta **rotasi otomatis maksimal 10 backup database `.sql` terakhir** di Telegram.
-10. **Pembaruan Aplikasi via Paket ZIP (`/pengaturan/update-app`):** Khusus Manajer — memperbarui aplikasi dari file `.zip` dengan backup DB otomatis ke Telegram, *maintenance mode* sementara, proteksi file sensitif (`.env`, `.htaccess`, `storage/`, `public/uploads/`), migrasi otomatis, dan riwayat changelog (modal ikon mata).
+3. **Penerimaan Barang (STB), Konversi Bertingkat, QC & Kedaluwarsa (`/stb`, `/qc-gudang`):** Pencatatan STB dengan kalkulator **konversi kemasan bertingkat (2 & 3 tingkat)**, cetak **SURAT TERIMA BARANG** kemasan tingkat atas sementara DB mencatat satuan POS, **Export/Template/Import STB `.xlsx`**, pemeriksaan kualitas (QC Droping), pemantauan batch kedaluwarsa, pengelolaan retur, dan sirkulasi tabung Gas LPG.
+4. **Riwayat Keluar Masuk Barang (`/riwayat-barang`):** Telusuri seluruh pergerakan masuk (STB/QC, Retur Pengganti, Batch Manual, Stok Awal Master) dan keluar (Penjualan POS lengkap dengan identitas pembeli, Retur ke Penyalur, Pengambilan Gas Agen, Transfer Gudang → POS) dengan **Filter Barang (Select2)**, **DateRangePicker**, filter subsidi/segmen/kategori, **modal riwayat berpaginasi**, dan **Export `.xlsx`**.
+5. **Penjualan Kasir, Konfirmasi Shift, Bukti Aplikasi Luar & Setoran Agrinas (`/penjualan`):** Transaksi harian tunai/non-tunai, **konfirmasi wajib SweetAlert2 Open/Close Shift**, unggah **arsip bukti aplikasi luar (`iPubers`, `Subsidi Tepat Pertamina`, dll.) ke Telegram Cloud**, kirim **Laporan Penjualan & Shift lengkap (jumlah transaksi, nominal, rincian bayar & list barang) via WhatsApp**, verifikasi transfer PT Agrinas, cetak struk & laporan Excel/PDF.
+6. **Kalender Operasional & Agenda Terpadu (`/kalender`):** Antarmuka **Split View** (Grid 7 kolom + Panel Detail Harian) yang menggabungkan **6 sumber aktivitas** secara otomatis (Agenda Manual & Hari Libur `Tutup Operasional`, Penerimaan STB, Penjualan POS, Kedaluwarsa Batch, Buku Tamu, dan Presensi Pegawai), lengkap dengan widget **"Agenda & Jadwal 7 Hari ke Depan"** di halaman Home (`/`).
+7. **Arsip Surat Masuk & Keluar (`/surat`):** Penyimpanan dokumen scan PDF langsung ke **Telegram Cloud Storage** tanpa membebani disk hosting, lengkap dengan *proxy viewer* PDF.
+8. **Analisis Konten TikTok (`/analisis-tiktok`):** Penarikan metrik konten otomatis via TikWM API, pemutar video HTML5, perhitungan otomatis **Engagement Rate (ER)** beserta 4 kategori performa, filter, dan ekspor laporan.
+9. **Kepegawaian / SDM & Absensi GPS (`/absensi`):** Absensi dengan validasi radius/polygon lokasi gerai, live overlay waktu WIB & GPS di kamera, **stempel watermark permanen (PHP GD) + kode hash validasi (`#VERIF-...`)** sebelum dikirim ke Telegram Cloud, serta manajemen jadwal buka & hari off karyawan.
+10. **Buku Tamu Publik di Halaman Home (`/`):** Pencatatan kunjungan mitra/tamu langsung lewat modal **"+ Isi Buku Tamu"** di halaman Home tanpa login (dilindungi *rate limit* & *honeypot*), kompresi foto otomatis (`<= 1 MB`) ke Telegram Cloud, ikon mata galeri, serta edit/hapus/cetak A4 khusus petugas yang login.
+11. **Diagnostik Storage & Telegram Cloud (`/pengaturan/storage-telegram`):** Khusus Manajer — memantau kuota disk hosting & ukuran database MySQL, bersihkan cache & log lama, cek koneksi Bot (`getMe`, `getChat`, latency), serta **rotasi otomatis maksimal 10 backup database `.sql` terakhir** di Telegram.
+12. **Master Pengaturan & Pembaruan Aplikasi via Paket ZIP (`/pengaturan/update-app`):** Pengaturan multi-template **WhatsApp (`tab=wa`)** lengkap dengan panduan variabel & live bubble preview, layout responsif **HP/Tablet/Desktop** dengan **sidebar dapat disembunyikan** dan strip tab terkunci pada tab aktif, serta pembaruan aplikasi via file `.zip`.
 
 ---
 
@@ -32,7 +34,7 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 ## Panduan Instalasi di cPanel Shared Hosting (Tanpa SSH)
 
 1. **Unduh Paket Rilis Lengkap:**
-   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-v1.2.0-full.zip`** (atau versi terbaru) yang sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root.
+   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-v1.3.0-full.zip`** (atau versi terbaru) yang sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root.
 2. **Ekstrak ke `public_html/`:**
    - Masuk ke **cPanel → File Manager**, buka direktori `public_html/` (atau subdirektori domain Anda).
    - Klik **Upload**, unggah file ZIP rilis penuh, lalu klik **Extract**.

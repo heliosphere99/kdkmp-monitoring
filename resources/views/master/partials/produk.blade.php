@@ -138,6 +138,19 @@
             <p class="text-xs text-slate-500">Kelola produk Agrinas & UMKM, 1 satuan utama, konversi view, foto barang (maks. 5), barcode/QR, & label rak A4.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            @if(kdkmp_can('master', 'can_export'))
+                <a href="{{ route('master.export', array_merge(['type' => 'barang'], array_filter(request()->only(['q', 'sumber_barang', 'segmen_barang', 'kategori', 'khusus']), fn($v) => $v !== null && $v !== ''))) }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold transition">
+                    📊 Export .xlsx
+                </a>
+            @endif
+            <a href="{{ route('master.template', ['type' => 'barang']) }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold transition">
+                📥 Template
+            </a>
+            @if(kdkmp_can('master', 'can_create'))
+                <button type="button" @click="$dispatch('open-excel-import-barang')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-600 text-teal-800 hover:bg-teal-50 text-xs font-bold transition cursor-pointer">
+                    📤 Import Excel
+                </button>
+            @endif
             <a href="{{ route('master.produk.label-rak') }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#134E5E] text-[#134E5E] hover:bg-[#134E5E]/5 text-xs font-bold transition">
                 🏷️ Cetak Label Rak A4
             </a>
@@ -674,3 +687,6 @@
         </div>
     </div>
 </div>
+@if(kdkmp_can('master', 'can_create'))
+    @include('master.partials.excel_import_modal', ['type' => 'barang'])
+@endif

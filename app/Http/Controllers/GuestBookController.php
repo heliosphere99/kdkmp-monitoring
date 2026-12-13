@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\GuestBook;
 use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
+use App\Services\OperationalCalendarService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -14,11 +15,12 @@ use Throwable;
 
 class GuestBookController extends Controller
 {
-    public function home(Request $request, DynamicConfigService $configService)
+    public function home(Request $request, DynamicConfigService $configService, OperationalCalendarService $calendarService)
     {
         $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
         $todayStr = now($tz)->toDateString();
         $nowCarbon = now($tz);
+        $upcomingAgendas = $calendarService->getUpcomingHomeAgendas(5);
 
         $filters = [
             'q' => trim((string) $request->query('q', '')),
@@ -33,7 +35,7 @@ class GuestBookController extends Controller
                 'total_photos' => 0,
             ];
 
-            return view('welcome', compact('guestBooks', 'stats', 'filters', 'tz'));
+            return view('welcome', compact('guestBooks', 'stats', 'filters', 'tz', 'upcomingAgendas'));
         }
 
         $query = GuestBook::query()->with('creator');
@@ -72,7 +74,7 @@ class GuestBookController extends Controller
             'total_photos' => $totalPhotos,
         ];
 
-        return view('welcome', compact('guestBooks', 'stats', 'filters', 'tz'));
+        return view('welcome', compact('guestBooks', 'stats', 'filters', 'tz', 'upcomingAgendas'));
     }
 
     public function store(Request $request, DynamicConfigService $configService, HybridMediaService $media)

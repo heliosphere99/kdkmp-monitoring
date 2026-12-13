@@ -30,6 +30,8 @@
         'satuan' => $p->unit?->nama ?? '',
         'is_gas' => (bool) $p->is_gas_lpg,
         'harga_beli' => $p->harga_beli !== null ? (float) $p->harga_beli : '',
+        'stok_gudang' => (float) ($p->stok_gudang ?? 0),
+        'stok_jual' => (float) ($p->stok_jual ?? 0),
         'thumb' => $p->thumbnail_url,
     ])->values();
     $productsMap = $products->mapWithKeys(fn($p) => [
@@ -40,9 +42,12 @@
             'barcode' => $p->barcode ?? '',
             'sumber' => $p->sumber_barang,
             'is_subsidi' => (bool) $p->is_subsidi,
+            'tanpa_kadaluarsa' => (bool) $p->tanpa_kadaluarsa,
             'satuan' => $p->unit?->nama ?? '',
             'is_gas' => (bool) $p->is_gas_lpg,
             'harga_beli' => $p->harga_beli !== null ? (float) $p->harga_beli : '',
+            'stok_gudang' => (float) ($p->stok_gudang ?? 0),
+            'stok_jual' => (float) ($p->stok_jual ?? 0),
             'thumb' => $p->thumbnail_url,
         ]
     ]);
@@ -52,6 +57,7 @@
 <div
     x-data="{
         modalOpen: false,
+        confirmOpen: false,
         detailOpen: false,
         detailData: {},
         detailPage: 1,
@@ -84,6 +90,7 @@
         suppliersMap: @js($suppliersMap),
         productsList: @js($productsList),
         productsMap: @js($productsMap),
+        lastConversions: @js($lastConversions ?? []),
         waTemplates: @js($templatesJson),
         selectedTemplateId: '{{ $waTemplates->first()?->id ?? '' }}',
         waData: {},
@@ -98,7 +105,173 @@
             supplier_id: '{{ $suppliers->first()?->id ?? '' }}',
             catatan: '',
             photos: [],
-            items: [{ uid: 1, product_id: '{{ $products->first()?->id ?? '' }}', qty_diterima: 1, harga_beli_satuan: @js($products->first()?->harga_beli !== null ? (float) $products->first()?->harga_beli : ''), expired_date: '', kode_batch: '', kondisi_gas: 'Tabung Isi', prodOpen: false, prodSearch: '' }]
+            items: []
+        },
+        init() {
+            try {
+                const stored = JSON.parse(localStorage.getItem('kdkmp_stb_last_conversions') || '{}');
+                this.lastConversions = { ...stored, ...(this.lastConversions || {}) };
+            } catch (e) {}
+            const firstId = '{{ $products->first()?->id ?? '' }}';
+            this.form.items = [this.makeItemRow(firstId)];
+        },
+        makeItemRow(productId = '') {
+            const pid = String(productId || '');
+            const p = this.productsMap[pid];
+            return {
+                uid: ++this.nextRowUid,
+                product_id: pid,
+                qty_diterima: 1,
+                harga_beli_satuan: p?.harga_beli ?? '',
+                expired_date: '',
+                kode_batch: '',
+                kondisi_gas: 'Tabung Isi',
+                kondisi_item: 'Baik',
+                catatan_konversi: '',
+                prodOpen: false,
+                prodSearch: '',
+                convOpen: false,
+                convLevel: 2,
+                convUnitBesar: 'Dus',
+                convQtyBesar: 1,
+                convUnitMenengah: 'Renceng',
+                convIsiMenengah: 12,
+                convIsiKecil: 10
+            };
+        },
+        formatNum(val) {
+            const num = Number(val || 0);
+            if (!Number.isFinite(num)) return '0';
+            return Number.isInteger(num)
+                ? num.toLocaleString('id-ID')
+                : num.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+        },
+        posUnit(productId) {
+            return this.productsMap[String(productId)]?.satuan || 'Satuan POS';
+        },
+        currentWarehouseStock(productId) {
+            return Number(this.productsMap[String(productId)]?.stok_gudang ?? 0);
+        },
+        projectedWarehouseStock(row) {
+            const cur = this.currentWarehouseStock(row.product_id);
+            const qty = Math.max(0, Number(row.qty_diterima || 0));
+            return Math.round((cur + qty) * 100) / 100;
+        },
+        currentPosStock(productId) {
+            return Number(this.productsMap[String(productId)]?.stok_jual ?? 0);
+        },
+        projectedPosStock(row) {
+            const cur = this.currentPosStock(row.product_id);
+            const qty = Math.max(0, Number(row.qty_diterima || 0));
+            return Math.round((cur + qty) * 100) / 100;
+        },
+        onManualQtyInput(row) {
+            if (String(row.catatan_konversi || '').startsWith('Konversi:')) {
+                row.catatan_konversi = '';
+            }
+            row.convOpen = false;
+        },
+        getLastConversion(productId) {
+            const pid = String(productId || '');
+            return pid ? (this.lastConversions[pid] || null) : null;
+        },
+        formatSuggestionLabel(productId) {
+            const c = this.getLastConversion(productId);
+            if (!c) return '';
+            const pos = this.posUnit(productId);
+            if (Number(c.level) === 3) {
+                return `Gunakan rasio terakhir: 1 ${c.unit_besar} × ${this.formatNum(c.isi_menengah)} ${c.unit_menengah} × ${this.formatNum(c.isi_kecil)} ${pos}`;
+            }
+            return `Gunakan rasio terakhir: 1 ${c.unit_besar} × ${this.formatNum(c.isi_kecil)} ${pos}`;
+        },
+        applyLastConversion(row, focusInputId = null) {
+            const c = this.getLastConversion(row.product_id);
+            if (!c) return;
+            row.convLevel = Number(c.level) === 3 ? 3 : 2;
+            row.convUnitBesar = c.unit_besar || 'Dus';
+            row.convIsiMenengah = Number(c.isi_menengah || 12);
+            row.convUnitMenengah = c.unit_menengah || 'Renceng';
+            row.convIsiKecil = Number(c.isi_kecil || 10);
+            if (!row.convQtyBesar || Number(row.convQtyBesar) <= 0) {
+                row.convQtyBesar = 1;
+            }
+            row.convOpen = true;
+            this.recalcConversion(row);
+            if (focusInputId) {
+                this.$nextTick(() => document.getElementById(focusInputId)?.focus());
+            }
+        },
+        recalcConversion(row) {
+            const qtyBesar = Math.max(0, Number(row.convQtyBesar || 0));
+            const isiKecil = Math.max(0, Number(row.convIsiKecil || 0));
+            const pos = this.posUnit(row.product_id);
+            let total = 0;
+            let trace = '';
+
+            if (Number(row.convLevel) === 3) {
+                const isiMenengah = Math.max(0, Number(row.convIsiMenengah || 0));
+                total = Math.round((qtyBesar * isiMenengah * isiKecil) * 100) / 100;
+                trace = `Konversi: ${this.formatNum(qtyBesar)} ${row.convUnitBesar || 'Dus'} × ${this.formatNum(isiMenengah)} ${row.convUnitMenengah || 'Renceng'} × ${this.formatNum(isiKecil)} ${pos} = ${this.formatNum(total)} ${pos}`;
+            } else {
+                total = Math.round((qtyBesar * isiKecil) * 100) / 100;
+                trace = `Konversi: ${this.formatNum(qtyBesar)} ${row.convUnitBesar || 'Dus'} × ${this.formatNum(isiKecil)} ${pos} = ${this.formatNum(total)} ${pos}`;
+            }
+
+            if (total > 0) {
+                row.qty_diterima = total;
+                row.catatan_konversi = trace;
+            }
+        },
+        saveLocalConversions() {
+            try {
+                const merged = { ...(this.lastConversions || {}) };
+                (this.form.items || []).forEach(row => {
+                    if (!row.product_id || (!row.convOpen && !row.catatan_konversi)) return;
+                    merged[String(row.product_id)] = Number(row.convLevel) === 3
+                        ? {
+                            level: 3,
+                            unit_besar: row.convUnitBesar || 'Dus',
+                            isi_menengah: Number(row.convIsiMenengah || 1),
+                            unit_menengah: row.convUnitMenengah || 'Renceng',
+                            isi_kecil: Number(row.convIsiKecil || 1),
+                        }
+                        : {
+                            level: 2,
+                            unit_besar: row.convUnitBesar || 'Dus',
+                            isi_kecil: Number(row.convIsiKecil || 1),
+                        };
+                });
+                this.lastConversions = merged;
+                localStorage.setItem('kdkmp_stb_last_conversions', JSON.stringify(merged));
+            } catch (e) {}
+        },
+        handleStbFormSubmit(event) {
+            if (this.editMode) {
+                return;
+            }
+            event.preventDefault();
+            if (!this.form.supplier_id) {
+                this.supOpen = true;
+                window.showToast?.('warning', 'Pilih Penyalur / Agen terlebih dahulu.');
+                return;
+            }
+            if (!this.form.items.length || this.form.items.some(i => !i.product_id)) {
+                window.showToast?.('warning', 'Pilih Produk / Komoditas pada semua baris barang.');
+                return;
+            }
+            if (this.form.items.some(i => !i.qty_diterima || Number(i.qty_diterima) <= 0)) {
+                window.showToast?.('warning', 'Pastikan jumlah masuk seluruh barang lebih dari 0.');
+                return;
+            }
+            if (this.$refs.stbForm && !this.$refs.stbForm.reportValidity()) {
+                return;
+            }
+            this.confirmOpen = true;
+        },
+        confirmAndSubmitStb() {
+            this.saveLocalConversions();
+            this.confirmOpen = false;
+            this.$refs.stbForm?.submit();
         },
         filteredSuppliers() {
             const q = (this.supSearch || '').toLowerCase().trim();
@@ -143,9 +316,13 @@
             row.harga_beli_satuan = p.harga_beli ?? '';
             row.prodOpen = false;
             row.prodSearch = '';
+            if (row.convOpen) {
+                this.recalcConversion(row);
+            }
         },
         openAdd() {
             this.editMode = false;
+            this.confirmOpen = false;
             this.supOpen = false;
             this.supSearch = '';
             this.actionUrl = '{{ route('stb.store') }}';
@@ -154,7 +331,7 @@
                 no_stb: '{{ $nextNoStb }}', no_do: '', no_po: '',
                 tanggal_terima: '{{ now()->format('Y-m-d\TH:i') }}',
                 supplier_id: '{{ $suppliers->first()?->id ?? '' }}', catatan: '', photos: [],
-                items: [{ uid: ++this.nextRowUid, product_id: firstId, qty_diterima: 1, harga_beli_satuan: this.productsMap[firstId]?.harga_beli ?? '', expired_date: '', kode_batch: '', kondisi_gas: 'Tabung Isi', prodOpen: false, prodSearch: '' }]
+                items: [this.makeItemRow(firstId)]
             };
             this.modalOpen = true;
         },
@@ -177,7 +354,7 @@
         },
         addRow() {
             const firstId = '{{ $products->first()?->id ?? '' }}';
-            this.form.items.push({ uid: ++this.nextRowUid, product_id: firstId, qty_diterima: 1, harga_beli_satuan: this.productsMap[firstId]?.harga_beli ?? '', expired_date: '', kode_batch: '', kondisi_gas: 'Tabung Isi', prodOpen: false, prodSearch: '' });
+            this.form.items.push(this.makeItemRow(firstId));
         },
         onProductChange(row) {
             const p = this.productsMap[row.product_id];
@@ -195,12 +372,18 @@
             let txt = tpl.isi;
             const rep = {
                 '{NAMA_KDKMP}': @js(kdkmp_setting('gerai_name', 'KDKMP Desa Lawatan')),
+                '{ALAMAT_KDKMP}': @js(kdkmp_alamat_lengkap() ?: kdkmp_setting('alamat_gerai', '-')),
+                '{TELEPON_WA}': @js(kdkmp_setting('telepon_wa', '-')),
+                '{NO_STB}': this.waData.no_stb || '-',
                 '{NO_DO}': this.waData.no_do || '-',
                 '{NO_PO}': this.waData.no_po || '-',
                 '{TANGGAL}': this.waData.tanggal || '-',
                 '{JAM_WIB}': this.waData.jam || '-',
                 '{PENYALUR}': this.waData.penyalur || '-',
                 '{PENERIMA}': this.waData.penerima || '-',
+                '{JUMLAH_ITEM}': this.waData.jumlah_item || '-',
+                '{TOTAL_QTY}': this.waData.total_qty || '-',
+                '{TOTAL_NILAI_STB}': this.waData.total_nilai_stb || 'Rp 0',
                 '{DAFTAR_BARANG}': this.waData.daftar_barang || '-',
                 '{JUMLAH_FOTO}': String(this.waData.jumlah_foto || 0),
                 '{CATATAN}': this.waData.catatan || '-'
@@ -227,11 +410,27 @@
             <h1 class="text-lg font-extrabold text-slate-800">Penerimaan Barang / Surat Terima Barang (STB)</h1>
             <p class="text-xs text-slate-500">Catat kedatangan barang (DO/PO), kondisi tabung Gas LPG, foto bukti (maks. 5), PDF A4, & Resume Chat WA.</p>
         </div>
-        @if(kdkmp_can('stb', 'can_create'))
-            <button type="button" @click="openAdd()" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs transition cursor-pointer">
-                + Catat Penerimaan / STB
-            </button>
-        @endif
+        <div class="flex flex-wrap items-center gap-2">
+            @if(kdkmp_can('stb', 'can_export'))
+                <a href="{{ route('stb.export', array_filter(request()->only(['q', 'supplier_id', 'qc_status', 'tanggal_dari', 'tanggal_sampai']), fn($v) => $v !== null && $v !== '')) }}"
+                    class="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold shadow-2xs transition">
+                    📊 Export .xlsx
+                </a>
+            @endif
+            <a href="{{ route('stb.template') }}"
+                class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition">
+                📥 Template
+            </a>
+            @if(kdkmp_can('stb', 'can_create'))
+                <button type="button" @click="$dispatch('open-stb-excel-import')"
+                    class="px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold shadow-2xs transition cursor-pointer">
+                    📤 Import Excel
+                </button>
+                <button type="button" @click="openAdd()" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs transition cursor-pointer">
+                    + Catat Penerimaan / STB
+                </button>
+            @endif
+        </div>
     </div>
 
     <!-- Search & Filter -->
@@ -326,7 +525,10 @@
                             $gas = $it->kondisi_gas ? " [{$it->kondisi_gas}]" : '';
                             return "• {$it->product?->nama}: " . rtrim(rtrim(number_format($it->qty_diterima, 2, ',', '.'), '0'), ',') . " {$it->product?->unit?->nama}{$gas}";
                         })->implode("\n");
+                        $totalQtyStb = (float) $s->items->sum('qty_diterima');
+                        $totalNilaiStb = (float) $s->items->sum(fn($it) => (float) $it->qty_diterima * (float) ($it->harga_beli_satuan ?? 0));
                         $waPayload = [
+                            'no_stb' => $s->no_stb ?: '-',
                             'no_do' => $s->no_do ?: '-',
                             'no_po' => $s->no_po ?: '-',
                             'tanggal' => format_tanggal_id($s->tanggal_terima),
@@ -334,6 +536,9 @@
                             'penyalur' => $s->supplier?->nama ?? '-',
                             'supplier_wa' => $s->supplier?->no_whatsapp ?? '',
                             'penerima' => $s->receiver?->name ?? '-',
+                            'jumlah_item' => $s->items->count() . ' Jenis',
+                            'total_qty' => rtrim(rtrim(number_format($totalQtyStb, 2, ',', '.'), '0'), ','),
+                            'total_nilai_stb' => rupiah($totalNilaiStb),
                             'daftar_barang' => $daftarLines,
                             'jumlah_foto' => count($s->photos ?? []),
                             'catatan' => $s->catatan ?: '-',
@@ -441,9 +646,30 @@
                 <button type="button" @click="modalOpen=false" class="text-slate-400 hover:text-slate-700">✕</button>
             </div>
 
-            <form :action="actionUrl" method="POST" @submit="if (!form.supplier_id) { $event.preventDefault(); supOpen = true; return; } if (!editMode && form.items.some(i => !i.product_id)) { $event.preventDefault(); alert('Pilih Produk / Komoditas pada semua baris barang.'); }" class="mt-4 space-y-4">
+            <form x-ref="stbForm" :action="actionUrl" method="POST" @submit="handleStbFormSubmit($event)" class="mt-4 space-y-4">
                 @csrf
                 <template x-if="editMode"><input type="hidden" name="_method" value="PUT"></template>
+
+                <!-- Papan Informasi Acuan Satuan POS & Konversi -->
+                <div x-show="!editMode" class="rounded-2xl border border-amber-300 bg-amber-50/90 p-4 text-xs text-amber-950 shadow-2xs">
+                    <div class="flex items-start gap-2.5">
+                        <span class="text-lg leading-none shrink-0 mt-0.5">⚠️</span>
+                        <div class="space-y-1.5">
+                            <div class="font-extrabold text-amber-900">Panduan Wajib Penerimaan Barang & Acuan Satuan POS</div>
+                            <ul class="space-y-1 list-disc pl-4 text-[11px] leading-relaxed text-amber-900/90">
+                                <li>
+                                    <strong>Acuan Satuan Terkecil POS:</strong> Seluruh kuantitas akhir barang masuk <strong>wajib mengacu pada satuan jual terkecil di menu POS / Kasir</strong> (contoh: <span class="font-mono bg-amber-100 px-1 rounded">Pcs</span>, <span class="font-mono bg-amber-100 px-1 rounded">Sachet</span>, <span class="font-mono bg-amber-100 px-1 rounded">Kg</span>, <span class="font-mono bg-amber-100 px-1 rounded">Sak 5 Kg</span>, <span class="font-mono bg-amber-100 px-1 rounded">Tabung</span>).
+                                </li>
+                                <li>
+                                    <strong>Gunakan Konversi Kemasan:</strong> Jika surat jalan/faktur menggunakan satuan besar atau bertingkat (misal: <span class="font-mono bg-amber-100 px-1 rounded">1 Dus = 12 Renceng = 10 Pcs/Renceng</span>), aktifkan tombol <strong>Konversi Satuan</strong> di baris barang agar sistem menghitung otomatis ke satuan POS.
+                                </li>
+                                <li>
+                                    <strong>Cek Fisik &amp; Alur QC Droping:</strong> Pastikan jumlah fisik sesuai bersama pengirim/sopir sebelum menekan simpan. Data STB masuk ke antrean <strong>QC Droping &amp; Gudang</strong>, lalu menambah <strong>Stok Gudang</strong> setelah lolos QC dan dapat dipindahkan ke <strong>Etalase POS</strong>.
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
 
                 <div class="grid sm:grid-cols-3 gap-3">
                     <div>
@@ -517,101 +743,242 @@
                     </div>
 
                     <template x-for="(row, rIdx) in form.items" :key="row.uid">
-                        <div class="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 grid sm:grid-cols-12 gap-2.5 items-end">
-                            <div class="sm:col-span-4">
-                                <label class="block text-[11px] font-bold mb-1">Produk / Komoditas</label>
-                                <input type="hidden" :name="`items[${rIdx}][product_id]`" :value="row.product_id">
-                                <div class="relative" @click.outside="row.prodOpen = false">
-                                    <button type="button" @click="row.prodOpen = !row.prodOpen"
-                                        class="w-full flex items-center justify-between gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-left hover:border-[#134E5E] focus:outline-none focus:ring-2 focus:ring-[#134E5E]/20">
-                                        <span class="truncate" :class="row.product_id ? 'text-slate-800 font-medium' : 'text-slate-400'"
-                                            x-text="productsMap[String(row.product_id)] ? (productsMap[String(row.product_id)].nama + ' (' + productsMap[String(row.product_id)].satuan + ')') : '-- Cari & Pilih Produk --'"></span>
-                                        <div class="flex items-center gap-1 shrink-0">
-                                            <span x-show="row.product_id" @click.stop="row.product_id = ''; row.harga_beli_satuan = ''; row.prodSearch = ''; row.prodOpen = true"
-                                                class="px-0.5 text-slate-400 hover:text-rose-600 font-bold" title="Ganti Produk">×</span>
-                                            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                                        </div>
-                                    </button>
+                        <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                            <div class="grid sm:grid-cols-12 gap-2.5 items-start">
+                                <div class="sm:col-span-4">
+                                    <label class="block text-[11px] font-bold mb-1">Produk / Komoditas</label>
+                                    <input type="hidden" :name="`items[${rIdx}][product_id]`" :value="row.product_id">
+                                    <div class="relative" @click.outside="row.prodOpen = false">
+                                        <button type="button" @click="row.prodOpen = !row.prodOpen"
+                                            class="w-full flex items-center justify-between gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-left hover:border-[#134E5E] focus:outline-none focus:ring-2 focus:ring-[#134E5E]/20">
+                                            <span class="truncate" :class="row.product_id ? 'text-slate-800 font-medium' : 'text-slate-400'"
+                                                x-text="productsMap[String(row.product_id)] ? (productsMap[String(row.product_id)].nama + ' (' + productsMap[String(row.product_id)].satuan + ')') : '-- Cari & Pilih Produk --'"></span>
+                                            <div class="flex items-center gap-1 shrink-0">
+                                                <span x-show="row.product_id" @click.stop="row.product_id = ''; row.harga_beli_satuan = ''; row.prodSearch = ''; row.prodOpen = true"
+                                                    class="px-0.5 text-slate-400 hover:text-rose-600 font-bold" title="Ganti Produk">×</span>
+                                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                                            </div>
+                                        </button>
 
-                                    <div x-show="row.prodOpen" x-cloak
-                                        class="absolute left-0 right-0 sm:min-w-[320px] z-30 mt-1 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
-                                        <div class="p-2 border-b border-slate-100 bg-slate-50">
-                                            <input type="text" x-model="row.prodSearch" @click.stop
-                                                placeholder="Ketik nama produk, SKU, barcode..."
-                                                class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-[#134E5E] focus:outline-none">
-                                        </div>
-                                        <div class="max-h-56 overflow-y-auto divide-y divide-slate-100">
-                                            <template x-for="p in filteredProducts(row.prodSearch)" :key="p.id">
-                                                <button type="button" @click="selectProduct(row, p)"
-                                                    class="w-full px-3 py-2 text-left text-xs hover:bg-teal-50/70 flex items-center justify-between gap-2 transition-colors"
-                                                    :class="String(row.product_id) === String(p.id) ? 'bg-teal-50 font-bold text-[#134E5E]' : 'text-slate-700'">
-                                                    <div class="flex items-center gap-2 min-w-0">
-                                                        <template x-if="p.thumb">
-                                                            <img :src="p.thumb" :alt="p.nama" class="w-7 h-7 rounded-md object-cover border border-slate-200 shrink-0">
-                                                        </template>
-                                                        <template x-if="!p.thumb">
-                                                            <div class="w-7 h-7 rounded-md bg-slate-100 text-slate-400 flex items-center justify-center text-[9px] shrink-0">BRG</div>
-                                                        </template>
-                                                        <div class="min-w-0">
-                                                            <div class="truncate" x-text="p.nama"></div>
-                                                            <div class="text-[10px] text-slate-400 truncate">
-                                                                <span class="font-mono" x-text="p.sku"></span>
-                                                                • <span x-text="p.satuan"></span>
-                                                                • <span x-text="p.sumber"></span>
-                                                                <template x-if="p.is_subsidi">
-                                                                    <span class="ml-1 px-1 py-0.5 rounded bg-green-100 text-green-800 font-bold">Subsidi</span>
-                                                                </template>
+                                        <div x-show="row.prodOpen" x-cloak
+                                            class="absolute left-0 right-0 sm:min-w-[320px] z-30 mt-1 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                                            <div class="p-2 border-b border-slate-100 bg-slate-50">
+                                                <input type="text" x-model="row.prodSearch" @click.stop
+                                                    placeholder="Ketik nama produk, SKU, barcode..."
+                                                    class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-[#134E5E] focus:outline-none">
+                                            </div>
+                                            <div class="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                                <template x-for="p in filteredProducts(row.prodSearch)" :key="p.id">
+                                                    <button type="button" @click="selectProduct(row, p)"
+                                                        class="w-full px-3 py-2 text-left text-xs hover:bg-teal-50/70 flex items-center justify-between gap-2 transition-colors"
+                                                        :class="String(row.product_id) === String(p.id) ? 'bg-teal-50 font-bold text-[#134E5E]' : 'text-slate-700'">
+                                                        <div class="flex items-center gap-2 min-w-0">
+                                                            <template x-if="p.thumb">
+                                                                <img :src="p.thumb" :alt="p.nama" class="w-7 h-7 rounded-md object-cover border border-slate-200 shrink-0">
+                                                            </template>
+                                                            <template x-if="!p.thumb">
+                                                                <div class="w-7 h-7 rounded-md bg-slate-100 text-slate-400 flex items-center justify-center text-[9px] shrink-0">BRG</div>
+                                                            </template>
+                                                            <div class="min-w-0">
+                                                                <div class="truncate" x-text="p.nama"></div>
+                                                                <div class="text-[10px] text-slate-400 truncate">
+                                                                    <span class="font-mono" x-text="p.sku"></span>
+                                                                    • <span x-text="p.satuan"></span>
+                                                                    • <span x-text="p.sumber"></span>
+                                                                    <template x-if="p.is_subsidi">
+                                                                        <span class="ml-1 px-1 py-0.5 rounded bg-green-100 text-green-800 font-bold">Subsidi</span>
+                                                                    </template>
+                                                                </div>
                                                             </div>
                                                         </div>
-                                                    </div>
-                                                    <span x-show="String(row.product_id) === String(p.id)" class="text-[#16A34A] font-bold shrink-0">✓</span>
-                                                </button>
-                                            </template>
-                                            <div x-show="filteredProducts(row.prodSearch).length === 0" class="px-3 py-4 text-center text-xs text-slate-400">
-                                                Produk / Komoditas tidak ditemukan.
+                                                        <span x-show="String(row.product_id) === String(p.id)" class="text-[#16A34A] font-bold shrink-0">✓</span>
+                                                    </button>
+                                                </template>
+                                                <div x-show="filteredProducts(row.prodSearch).length === 0" class="px-3 py-4 text-center text-xs text-slate-400">
+                                                    Produk / Komoditas tidak ditemukan.
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
+
+                                <div class="sm:col-span-3">
+                                    <div class="flex items-center justify-between gap-1 mb-1">
+                                        <label class="block text-[11px] font-bold">Jumlah Masuk</label>
+                                        <span x-show="row.product_id" class="px-1.5 py-0.5 rounded-md bg-teal-100 text-[#134E5E] text-[10px] font-extrabold" x-text="`Satuan POS: ${posUnit(row.product_id)}`"></span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5">
+                                        <input type="number" step="0.01" min="0.01" :name="`items[${rIdx}][qty_diterima]`" x-model="row.qty_diterima" @input="onManualQtyInput(row)" required class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-[#134E5E]">
+                                        <button type="button" @click="row.convOpen = !row.convOpen"
+                                            class="shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition cursor-pointer"
+                                            :class="row.convOpen ? 'border-[#134E5E] bg-[#134E5E] text-white' : 'border-teal-600 bg-teal-50 text-teal-800 hover:bg-teal-100'"
+                                            title="Buka Kalkulator Konversi Kemasan Bertingkat">
+                                            🧮 Konversi Satuan
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="sm:col-span-2">
+                                    <label class="block text-[11px] font-bold mb-1">Harga Beli <span class="font-normal text-slate-400">(Opsional)</span></label>
+                                    <input type="number" step="0.01" min="0" :name="`items[${rIdx}][harga_beli_satuan]`" x-model="row.harga_beli_satuan" placeholder="Opsional" class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
+                                </div>
+
+                                <div class="sm:col-span-2">
+                                    <template x-if="productsMap[row.product_id]?.is_gas">
+                                        <div>
+                                            <label class="block text-[11px] font-bold text-sky-700 mb-1">Kondisi Gas LPG *</label>
+                                            <select :name="`items[${rIdx}][kondisi_gas]`" x-model="row.kondisi_gas" class="w-full rounded-xl border border-sky-300 bg-sky-50 px-2 py-2 text-xs font-semibold text-sky-900">
+                                                <option value="Tabung Isi">Tabung Isi</option>
+                                                <option value="Tabung Kosong">Tabung Kosong</option>
+                                                <option value="Tabung Isi Rusak">Tabung Isi Rusak</option>
+                                                <option value="Tabung Kosong Rusak">Tabung Kosong Rusak</option>
+                                            </select>
+                                        </div>
+                                    </template>
+                                    <template x-if="!productsMap[row.product_id]?.is_gas">
+                                        <div class="grid grid-cols-2 gap-1.5">
+                                            <div x-show="!productsMap[row.product_id]?.tanpa_kadaluarsa">
+                                                <label class="block text-[11px] font-bold mb-1">Expired</label>
+                                                <input type="date" :name="`items[${rIdx}][expired_date]`" x-model="row.expired_date" class="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-[11px]">
+                                            </div>
+                                            <div x-show="productsMap[row.product_id]?.tanpa_kadaluarsa" class="flex items-end pb-1">
+                                                <span class="px-1.5 py-2 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-semibold w-full text-center">∞ Non-Exp</span>
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] font-bold mb-1">Batch</label>
+                                                <input type="text" :name="`items[${rIdx}][kode_batch]`" x-model="row.kode_batch" placeholder="Auto" class="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-mono uppercase">
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+
+                                <div class="sm:col-span-1 text-right pt-5">
+                                    <button type="button" x-show="form.items.length > 1" @click="form.items.splice(rIdx, 1)" class="p-2 rounded-lg text-rose-600 hover:bg-rose-50 font-bold cursor-pointer">✕</button>
+                                </div>
                             </div>
-                            <div class="sm:col-span-2">
-                                <label class="block text-[11px] font-bold mb-1">Qty</label>
-                                <input type="number" step="0.01" min="0.01" :name="`items[${rIdx}][qty_diterima]`" x-model="row.qty_diterima" required class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
+
+                            <!-- Pratinjau Saldo Stok Gudang (via QC) & POS + Auto-Saran Rasio Terakhir -->
+                            <div x-show="row.product_id" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600">
+                                    <span>📦</span>
+                                    <span>
+                                        Stok Gudang: <strong class="text-slate-800" x-text="formatNum(currentWarehouseStock(row.product_id))"></strong>
+                                        → via QC menjadi
+                                        <strong class="text-emerald-700" x-text="`${formatNum(projectedWarehouseStock(row))} ${posUnit(row.product_id)}`"></strong>
+                                        <span class="text-slate-400 mx-1">&bull;</span>
+                                        <span class="text-slate-500">Etalase POS: <strong class="text-slate-700" x-text="`${formatNum(currentPosStock(row.product_id))} ${posUnit(row.product_id)}`"></strong></span>
+                                    </span>
+                                </div>
+
+                                <button type="button"
+                                    x-show="getLastConversion(row.product_id)"
+                                    @click="applyLastConversion(row, `conv-qty-${row.uid}`)"
+                                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold transition cursor-pointer">
+                                    <span>⚡</span>
+                                    <span x-text="formatSuggestionLabel(row.product_id)"></span>
+                                </button>
                             </div>
-                            <div class="sm:col-span-2">
-                                <label class="block text-[11px] font-bold mb-1">Harga Beli <span class="font-normal text-slate-400">(Opsional)</span></label>
-                                <input type="number" step="0.01" min="0" :name="`items[${rIdx}][harga_beli_satuan]`" x-model="row.harga_beli_satuan" placeholder="Opsional" class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
-                            </div>
-                            <div class="sm:col-span-3">
-                                <template x-if="productsMap[row.product_id]?.is_gas">
-                                    <div>
-                                        <label class="block text-[11px] font-bold text-sky-700 mb-1">Kondisi Tabung Gas LPG *</label>
-                                        <select :name="`items[${rIdx}][kondisi_gas]`" x-model="row.kondisi_gas" class="w-full rounded-xl border border-sky-300 bg-sky-50 px-2.5 py-2 text-xs font-semibold text-sky-900">
-                                            <option value="Tabung Isi">Tabung Isi</option>
-                                            <option value="Tabung Kosong">Tabung Kosong</option>
-                                            <option value="Tabung Isi Rusak">Tabung Isi Rusak</option>
-                                            <option value="Tabung Kosong Rusak">Tabung Kosong Rusak</option>
+
+                            <!-- Kalkulator Konversi Kemasan Bertingkat (2 & 3 Tingkat) -->
+                            <div x-show="row.convOpen" x-cloak class="rounded-xl border border-teal-200 bg-teal-50/70 p-3 space-y-2.5">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2 text-xs font-bold text-[#134E5E]">
+                                        <span>🧮 Kalkulator Konversi Kemasan ke <span x-text="posUnit(row.product_id)"></span></span>
+                                    </div>
+                                    <div class="inline-flex rounded-lg bg-white border border-teal-200 p-0.5 text-[11px] font-bold">
+                                        <button type="button" @click="row.convLevel = 2; recalcConversion(row)"
+                                            :class="Number(row.convLevel) === 2 ? 'bg-[#134E5E] text-white' : 'text-slate-600 hover:bg-slate-50'"
+                                            class="px-2.5 py-1 rounded-md transition cursor-pointer">
+                                            2 Tingkat (Dus → POS)
+                                        </button>
+                                        <button type="button" @click="row.convLevel = 3; recalcConversion(row)"
+                                            :class="Number(row.convLevel) === 3 ? 'bg-[#134E5E] text-white' : 'text-slate-600 hover:bg-slate-50'"
+                                            class="px-2.5 py-1 rounded-md transition cursor-pointer">
+                                            3 Tingkat (Dus → Menengah → POS)
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="grid sm:grid-cols-12 gap-2 items-end text-[11px]">
+                                    <div class="sm:col-span-2">
+                                        <label class="block font-bold text-slate-700 mb-1">Satuan Besar</label>
+                                        <select x-model="row.convUnitBesar" @change="recalcConversion(row)" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs">
+                                            <option value="Karton">Karton</option>
+                                            <option value="Dus">Dus</option>
+                                            <option value="Bal">Bal</option>
+                                            <option value="Karung">Karung</option>
+                                            <option value="Koli">Koli</option>
+                                            <option value="Box">Box</option>
                                         </select>
                                     </div>
-                                </template>
-                                <template x-if="!productsMap[row.product_id]?.is_gas">
-                                    <div class="grid grid-cols-2 gap-1.5">
-                                        <div x-show="!productsMap[row.product_id]?.tanpa_kadaluarsa">
-                                            <label class="block text-[11px] font-bold mb-1">Expired (Ops.)</label>
-                                            <input type="date" :name="`items[${rIdx}][expired_date]`" x-model="row.expired_date" class="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs">
+                                    <div class="sm:col-span-2">
+                                        <label class="block font-bold text-slate-700 mb-1" x-text="`Jml ${row.convUnitBesar}`"></label>
+                                        <input type="number" step="0.01" min="0" :id="`conv-qty-${row.uid}`" x-model="row.convQtyBesar" @input="recalcConversion(row)" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold">
+                                    </div>
+
+                                    <template x-if="Number(row.convLevel) === 3">
+                                        <div class="sm:col-span-2">
+                                            <label class="block font-bold text-slate-700 mb-1">Satuan Menengah</label>
+                                            <select x-model="row.convUnitMenengah" @change="recalcConversion(row)" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs">
+                                                <option value="Renceng">Renceng</option>
+                                                <option value="Pak">Pak</option>
+                                                <option value="Box">Box</option>
+                                                <option value="Ikat">Ikat</option>
+                                                <option value="Slop">Slop</option>
+                                            </select>
                                         </div>
-                                        <div x-show="productsMap[row.product_id]?.tanpa_kadaluarsa" class="flex items-end pb-1">
-                                            <span class="px-2 py-2 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-semibold w-full text-center">∞ Tanpa Expired</span>
+                                    </template>
+                                    <template x-if="Number(row.convLevel) === 3">
+                                        <div class="sm:col-span-2">
+                                            <label class="block font-bold text-slate-700 mb-1" x-text="`Isi ${row.convUnitMenengah}/${row.convUnitBesar}`"></label>
+                                            <input type="number" step="0.01" min="0" x-model="row.convIsiMenengah" @input="recalcConversion(row)" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold">
                                         </div>
-                                        <div>
-                                            <label class="block text-[11px] font-bold mb-1">Kode Batch</label>
-                                            <input type="text" :name="`items[${rIdx}][kode_batch]`" x-model="row.kode_batch" placeholder="Auto BCH" class="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-mono uppercase">
+                                    </template>
+
+                                    <div :class="Number(row.convLevel) === 3 ? 'sm:col-span-2' : 'sm:col-span-4'">
+                                        <label class="block font-bold text-slate-700 mb-1"
+                                            x-text="Number(row.convLevel) === 3 ? `Isi ${posUnit(row.product_id)}/${row.convUnitMenengah}` : `Isi ${posUnit(row.product_id)}/${row.convUnitBesar}`"></label>
+                                        <input type="number" step="0.01" min="0" x-model="row.convIsiKecil" @input="recalcConversion(row)" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold">
+                                    </div>
+
+                                    <div :class="Number(row.convLevel) === 3 ? 'sm:col-span-2' : 'sm:col-span-4'">
+                                        <div class="p-2 rounded-lg bg-white border border-teal-200 text-right">
+                                            <div class="text-[10px] text-slate-500">Total Masuk POS</div>
+                                            <div class="text-xs font-extrabold text-[#134E5E]" x-text="`${formatNum(row.qty_diterima)} ${posUnit(row.product_id)}`"></div>
                                         </div>
+                                    </div>
+                                </div>
+
+                                <!-- Kirim preset konversi hanya saat konversi digunakan agar Cetak STB menampilkan qty bertingkat & DB menyimpan qty kecil POS -->
+                                <template x-if="row.convOpen || row.catatan_konversi">
+                                    <div>
+                                        <input type="hidden" :name="`items[${rIdx}][conv_preset][level]`" :value="row.convLevel">
+                                        <input type="hidden" :name="`items[${rIdx}][conv_preset][unit_besar]`" :value="row.convUnitBesar">
+                                        <input type="hidden" :name="`items[${rIdx}][conv_preset][qty_besar]`" :value="row.convQtyBesar">
+                                        <input type="hidden" :name="`items[${rIdx}][conv_preset][isi_menengah]`" :value="row.convIsiMenengah">
+                                        <input type="hidden" :name="`items[${rIdx}][conv_preset][unit_menengah]`" :value="row.convUnitMenengah">
+                                        <input type="hidden" :name="`items[${rIdx}][conv_preset][isi_kecil]`" :value="row.convIsiKecil">
                                     </div>
                                 </template>
                             </div>
-                            <div class="sm:col-span-1 text-right">
-                                <button type="button" x-show="form.items.length > 1" @click="form.items.splice(rIdx, 1)" class="p-2 rounded-lg text-rose-600 hover:bg-rose-50 font-bold">✕</button>
+
+                            <!-- Kondisi & Jejak Catatan/Keterangan Konversi Item -->
+                            <div class="grid sm:grid-cols-12 gap-2 items-end">
+                                <div class="sm:col-span-3" x-show="!productsMap[row.product_id]?.is_gas">
+                                    <label class="block text-[10px] font-semibold text-slate-500 mb-1">Kondisi Barang</label>
+                                    <select :name="`items[${rIdx}][kondisi_item]`" x-model="row.kondisi_item" class="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-700 font-semibold">
+                                        <option value="Baik">Baik</option>
+                                        <option value="Segel Utuh">Segel Utuh</option>
+                                        <option value="Kemasan Penyok">Kemasan Penyok</option>
+                                        <option value="Rusak Sebagian">Rusak Sebagian</option>
+                                    </select>
+                                </div>
+                                <div :class="productsMap[row.product_id]?.is_gas ? 'sm:col-span-12' : 'sm:col-span-9'">
+                                    <label class="block text-[10px] font-semibold text-slate-500 mb-1">Keterangan / Jejak Konversi Item (otomatis terisi dari kalkulator, opsional)</label>
+                                    <input type="text" :name="`items[${rIdx}][catatan_konversi]`" x-model="row.catatan_konversi"
+                                        placeholder="Contoh: Konversi: 2 Karton × 12 Renceng × 10 Pcs = 240 Pcs"
+                                        class="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-700">
+                                </div>
                             </div>
                         </div>
                     </template>
@@ -847,5 +1214,63 @@
             </div>
         </div>
     </div>
+
+    <!-- Dialog Konfirmasi Akhir Sebelum Simpan STB -->
+    <div x-show="confirmOpen" x-cloak class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+        <div @click.outside="confirmOpen=false" class="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 border border-slate-200 space-y-4">
+            <div class="flex items-start gap-3 pb-3 border-b border-slate-100">
+                <div class="w-11 h-11 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-xl shrink-0">⚠️</div>
+                <div>
+                    <h3 class="font-extrabold text-base text-slate-900">Konfirmasi Akhir Penerimaan Barang (STB)</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        No. STB: <strong class="font-mono text-[#134E5E]" x-text="form.no_stb"></strong> &bull;
+                        Penyalur: <strong x-text="suppliersMap[String(form.supplier_id)]?.nama || '-'"></strong>
+                    </p>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto rounded-2xl border border-slate-200 max-h-72">
+                <table class="w-full text-xs">
+                    <thead class="bg-slate-50 text-slate-700">
+                        <tr>
+                            <th class="px-3 py-2 text-center w-8">No</th>
+                            <th class="px-3 py-2 text-left">Produk</th>
+                            <th class="px-3 py-2 text-left">Rincian Konversi</th>
+                            <th class="px-3 py-2 text-right">Qty Masuk (POS)</th>
+                            <th class="px-3 py-2 text-right">Pratinjau Stok Gudang (via QC)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <template x-for="(item, idx) in form.items" :key="item.uid">
+                            <tr>
+                                <td class="px-3 py-2 text-center text-slate-400" x-text="idx + 1"></td>
+                                <td class="px-3 py-2 font-bold text-slate-800" x-text="productsMap[String(item.product_id)]?.nama || '-'"></td>
+                                <td class="px-3 py-2 text-[11px] text-slate-600" x-text="item.catatan_konversi || '-'"></td>
+                                <td class="px-3 py-2 text-right font-extrabold text-[#134E5E]" x-text="`${formatNum(item.qty_diterima)} ${posUnit(item.product_id)}`"></td>
+                                <td class="px-3 py-2 text-right text-[11px] text-emerald-700 font-semibold"
+                                    x-text="`${formatNum(currentWarehouseStock(item.product_id))} → ${formatNum(projectedWarehouseStock(item))} ${posUnit(item.product_id)} (POS: ${formatNum(currentPosStock(item.product_id))})`"></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                Pastikan jumlah fisik sudah sesuai bersama pengirim/sopir. Data STB yang tersimpan masuk ke antrean <strong>QC Droping &amp; Gudang</strong> untuk diverifikasi ke Stok Gudang sebelum dipindahkan ke Etalase POS.
+            </div>
+
+            <div class="flex flex-wrap justify-end gap-2 pt-2">
+                <button type="button" @click="confirmOpen=false" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer">
+                    Periksa Ulang
+                </button>
+                <button type="button" @click="confirmAndSubmitStb()" class="px-5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs cursor-pointer">
+                    Ya, Sudah Sesuai & Simpan
+                </button>
+            </div>
+        </div>
+    </div>
+    @if(kdkmp_can('stb', 'can_create'))
+        @include('stb.partials.excel_import_modal')
+    @endif
 </div>
 @endsection

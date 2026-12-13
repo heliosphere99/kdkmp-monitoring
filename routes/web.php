@@ -3,6 +3,7 @@
 use App\Http\Controllers\AppUpdateController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CalendarController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\ExternalReportController;
@@ -11,6 +12,8 @@ use App\Http\Controllers\InstallController;
 use App\Http\Controllers\KopSuratController;
 use App\Http\Controllers\LetterController;
 use App\Http\Controllers\MasterDataController;
+use App\Http\Controllers\MasterImportExportController;
+use App\Http\Controllers\MasterKtpKkScanController;
 use App\Http\Controllers\OperasionalController;
 use App\Http\Controllers\QcGudangController;
 use App\Http\Controllers\RackController;
@@ -21,6 +24,8 @@ use App\Http\Controllers\SdmController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\StorageTelegramController;
 use App\Http\Controllers\StbController;
+use App\Http\Controllers\StbImportExportController;
+use App\Http\Controllers\StockHistoryController;
 use App\Http\Controllers\TelegramProxyController;
 use App\Http\Controllers\TiktokAnalyticsController;
 use App\Http\Controllers\WilayahController;
@@ -91,7 +96,7 @@ Route::middleware('auth')->group(function () {
     // Master Data
     Route::prefix('master')->middleware('module:master,can_view')->group(function () {
         Route::get('/', [MasterDataController::class, 'index'])->name('master.index');
-        Route::get('/produk/label-rak', [MasterDataController::class, 'shelfLabels'])->name('master.produk.label-rak');
+        Route::match(['get', 'post'], '/produk/label-rak', [MasterDataController::class, 'shelfLabels'])->name('master.produk.label-rak');
         Route::post('/produk', [MasterDataController::class, 'storeProduct'])->middleware('module:master,can_create')->name('master.produk.store');
         Route::put('/produk/{product}', [MasterDataController::class, 'updateProduct'])->middleware('module:master,can_edit')->name('master.produk.update');
         Route::delete('/produk/{product}', [MasterDataController::class, 'destroyProduct'])->middleware('module:master,can_delete')->name('master.produk.destroy');
@@ -105,6 +110,9 @@ Route::middleware('auth')->group(function () {
         Route::delete('/penyalur/{supplier}', [MasterDataController::class, 'destroySupplier'])->middleware('module:master,can_delete')->name('master.penyalur.destroy');
 
         Route::post('/konsumen', [MasterDataController::class, 'storeCustomer'])->name('master.konsumen.store');
+        Route::post('/konsumen/scan-parse', [MasterKtpKkScanController::class, 'parseAndMatch'])->middleware('module:master,can_create')->name('master.konsumen.scan.parse');
+        Route::post('/konsumen/scan-match', [MasterKtpKkScanController::class, 'matchSingle'])->middleware('module:master,can_create')->name('master.konsumen.scan.match');
+        Route::post('/konsumen/scan-save', [MasterKtpKkScanController::class, 'saveSingle'])->middleware('module:master,can_create')->name('master.konsumen.scan.save');
         Route::put('/konsumen/{customer}', [MasterDataController::class, 'updateCustomer'])->middleware('module:master,can_edit')->name('master.konsumen.update');
         Route::delete('/konsumen/{customer}', [MasterDataController::class, 'destroyCustomer'])->middleware('module:master,can_delete')->name('master.konsumen.destroy');
         Route::post('/konsumen/{customer}/reveal', [MasterDataController::class, 'revealCustomerSensitive'])->name('master.konsumen.reveal');
@@ -112,6 +120,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/pembayaran', [MasterDataController::class, 'storePaymentMethod'])->middleware('module:master,can_create')->name('master.pembayaran.store');
         Route::put('/pembayaran/{paymentMethod}', [MasterDataController::class, 'updatePaymentMethod'])->middleware('module:master,can_edit')->name('master.pembayaran.update');
         Route::delete('/pembayaran/{paymentMethod}', [MasterDataController::class, 'destroyPaymentMethod'])->middleware('module:master,can_delete')->name('master.pembayaran.destroy');
+
+        // Export, Template & 2-Stage Import Excel (.xlsx) untuk Master Barang & Warga
+        Route::get('/export/{type}', [MasterImportExportController::class, 'export'])->middleware('module:master,can_export')->name('master.export');
+        Route::get('/template/{type}', [MasterImportExportController::class, 'template'])->name('master.template');
+        Route::post('/import/{type}/preview', [MasterImportExportController::class, 'preview'])->middleware('module:master,can_create')->name('master.import.preview');
+        Route::post('/import/{type}/commit', [MasterImportExportController::class, 'commit'])->middleware('module:master,can_create')->name('master.import.commit');
+        Route::get('/import/log/{filename}', [MasterImportExportController::class, 'downloadLog'])->name('master.import.log');
 
         Route::post('/kategori-pengeluaran', [MasterDataController::class, 'storeExpenseCategory'])->middleware('module:master,can_create')->name('master.kategori-pengeluaran.store');
         Route::delete('/kategori-pengeluaran/{expenseCategory}', [MasterDataController::class, 'destroyExpenseCategory'])->middleware('module:master,can_delete')->name('master.kategori-pengeluaran.destroy');
@@ -135,6 +150,11 @@ Route::middleware('auth')->group(function () {
     // Penerimaan Barang / STB
     Route::prefix('stb')->middleware('module:stb,can_view')->group(function () {
         Route::get('/', [StbController::class, 'index'])->name('stb.index');
+        Route::get('/export', [StbImportExportController::class, 'export'])->middleware('module:stb,can_export')->name('stb.export');
+        Route::get('/template', [StbImportExportController::class, 'template'])->name('stb.template');
+        Route::post('/import/preview', [StbImportExportController::class, 'preview'])->middleware('module:stb,can_create')->name('stb.import.preview');
+        Route::post('/import/commit', [StbImportExportController::class, 'commit'])->middleware('module:stb,can_create')->name('stb.import.commit');
+        Route::get('/import/log/{filename}', [StbImportExportController::class, 'downloadLog'])->name('stb.import.log');
         Route::post('/', [StbController::class, 'store'])->middleware('module:stb,can_create')->name('stb.store');
         Route::put('/{stb}', [StbController::class, 'update'])->middleware('module:stb,can_edit')->name('stb.update');
         Route::delete('/{stb}', [StbController::class, 'destroy'])->middleware('module:stb,can_delete')->name('stb.destroy');
@@ -157,6 +177,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/gas-opname', [QcGudangController::class, 'submitGasOpname'])->middleware('module:qc_gudang,can_create')->name('qc.gas.opname');
     });
 
+    // Riwayat Keluar Masuk Barang
+    Route::prefix('riwayat-barang')->middleware('module:riwayat_barang,can_view')->group(function () {
+        Route::get('/', [StockHistoryController::class, 'index'])->name('riwayat-barang.index');
+        Route::get('/export', [StockHistoryController::class, 'export'])->middleware('module:riwayat_barang,can_export')->name('riwayat-barang.export');
+        Route::get('/{product}/history', [StockHistoryController::class, 'history'])->name('riwayat-barang.history');
+    });
+
     // Penjualan, Tutup Shift & Setoran Agrinas
     Route::prefix('penjualan')->middleware('module:penjualan,can_view')->group(function () {
         Route::get('/', [SalesController::class, 'index'])->name('penjualan.index');
@@ -173,6 +200,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/statistik/excel', [SalesController::class, 'exportSalesStatisticsExcel'])->name('penjualan.statistik.excel');
         Route::get('/{sale}/struk', [SalesController::class, 'saleReceipt'])->name('penjualan.struk');
         Route::get('/{sale}/nota-pdf', [SalesController::class, 'salePdf'])->name('penjualan.nota-pdf');
+        Route::post('/{sale}/bukti', [SalesController::class, 'uploadProof'])->middleware('module:penjualan,can_create')->name('penjualan.proof.upload');
+        Route::get('/{sale}/bukti/{proofId}', [SalesController::class, 'streamProof'])->name('penjualan.proof.stream');
+        Route::delete('/{sale}/bukti/{proofId}', [SalesController::class, 'deleteProof'])->middleware('module:penjualan,can_delete')->name('penjualan.proof.delete');
 
         Route::post('/agrinas-transfer', [SalesController::class, 'storeAgrinasTransfer'])->middleware('module:penjualan,can_create')->name('penjualan.agrinas.store');
         Route::put('/agrinas-transfer/{transfer}', [SalesController::class, 'updateAgrinasTransfer'])->middleware('module:penjualan,can_edit')->name('penjualan.agrinas.update');
@@ -191,6 +221,15 @@ Route::middleware('auth')->group(function () {
         Route::post('/kunjungan', [OperasionalController::class, 'storeVisit'])->middleware('module:operasional,can_create')->name('operasional.kunjungan.store');
         Route::put('/kunjungan/{visit}', [OperasionalController::class, 'updateVisit'])->middleware('module:operasional,can_edit')->name('operasional.kunjungan.update');
         Route::delete('/kunjungan/{visit}', [OperasionalController::class, 'destroyVisit'])->middleware('module:operasional,can_delete')->name('operasional.kunjungan.destroy');
+    });
+
+    // Kalender Operasional & Agenda Terpadu
+    Route::prefix('kalender')->middleware('module:kalender,can_view')->group(function () {
+        Route::get('/', [CalendarController::class, 'index'])->name('kalender.index');
+        Route::get('/events', [CalendarController::class, 'events'])->name('kalender.events');
+        Route::post('/', [CalendarController::class, 'store'])->middleware('module:kalender,can_create')->name('kalender.store');
+        Route::put('/{agenda}', [CalendarController::class, 'update'])->middleware('module:kalender,can_edit')->name('kalender.update');
+        Route::delete('/{agenda}', [CalendarController::class, 'destroy'])->middleware('module:kalender,can_delete')->name('kalender.destroy');
     });
 
     // Arsip Dokumen Penting Koperasi

@@ -91,16 +91,27 @@
 
         <div class="flex flex-wrap items-end gap-2.5">
             @if(!$activeOpenShift && kdkmp_can('penjualan', 'can_create'))
-                <form action="{{ route('penjualan.shift.open') }}" method="POST" class="flex flex-wrap items-end gap-2">
+                <form action="{{ route('penjualan.shift.open') }}" method="POST" @submit.prevent="window.confirmOpenShiftForm($el)" class="flex flex-wrap items-end gap-2">
                     @csrf
                     <div>
                         <label class="block text-[11px] font-bold text-slate-600 mb-1">Tanggal Operasional *</label>
                         <input type="date" name="tanggal" value="{{ now()->toDateString() }}" required class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
                     </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-600 mb-1">Modal Awal / Kas Awal (Rp)</label>
+                        <input type="number" name="modal_awal" min="0" step="1000" value="0" placeholder="0" class="w-36 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+                    </div>
                     <button type="submit" class="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer">
                         ▶ Buka Shift Harian
                     </button>
                 </form>
+            @endif
+
+            @if(!empty($pendingShiftWaPayload))
+                <button type="button" @click="$dispatch('open-wa-sales-report', @js($pendingShiftWaPayload))"
+                    class="px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold shadow-2xs transition cursor-pointer">
+                    💬 Kirim Rekap WA Sesi Ini
+                </button>
             @endif
 
             @if(kdkmp_can('penjualan', 'can_create'))
@@ -261,6 +272,7 @@
                                 'non_tunai_sales' => $nonTunaiRows,
                                 'items_breakdown' => $sh->items_breakdown ?? [],
                                 'customers_breakdown' => $sh->customers_breakdown ?? [],
+                                'wa_payload' => $sh->wa_payload ?? [],
                             ];
                         @endphp
                         <tr>
@@ -300,6 +312,10 @@
                                             class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-bold transition cursor-pointer">
                                         <x-action-icon name="detail" class="w-3.5 h-3.5" />
                                         <span>Detail</span>
+                                    </button>
+                                    <button type="button" @click='$dispatch("open-wa-sales-report", @json($sh->wa_payload ?? []))' title="Kirim Laporan Shift ke WhatsApp"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-600 text-emerald-800 hover:text-white text-[11px] font-bold transition cursor-pointer">
+                                        <span>💬 WA</span>
                                     </button>
                                     <a href="{{ route('penjualan.shift.print', ['shift' => $sh, 'mode' => 'barang']) }}" target="_blank"
                                        title="Cetak Sales Per Day (Daftar Barang Terjual)"
@@ -341,6 +357,9 @@
             </div>
 
             <div class="space-y-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                @if(($activeShiftModalAwal ?? 0) > 0)
+                    <div class="flex justify-between"><span>Modal Awal / Kas Awal:</span><strong class="text-slate-800">{{ rupiah($activeShiftModalAwal) }}</strong></div>
+                @endif
                 <div class="flex justify-between"><span>Nota Belum Tutup Shift:</span><strong>{{ $pendingShiftSummary['count'] }} nota</strong></div>
                 <div class="flex justify-between"><span>Total Omzet Sistem:</span><strong class="text-[#134E5E]">{{ rupiah($pendingShiftSummary['total']) }}</strong></div>
                 <div class="flex justify-between"><span>Penerimaan Tunai:</span><strong class="text-emerald-700">{{ rupiah($pendingShiftSummary['tunai']) }}</strong></div>
@@ -372,7 +391,7 @@
                 </div>
             @endif
 
-            <form action="{{ route('penjualan.shift.close') }}" method="POST" class="space-y-3" data-confirm="Tutup shift harian dan kunci transaksi saat ini?">
+            <form action="{{ route('penjualan.shift.close') }}" method="POST" @submit.prevent="window.confirmCloseShiftForm($el)" class="space-y-3">
                 @csrf
                 <div class="grid sm:grid-cols-2 gap-3">
                     <div>
@@ -381,7 +400,7 @@
                     </div>
                     <div>
                         <label class="block text-xs font-bold mb-1">Uang Tunai Fisik di Laci (Rp) *</label>
-                        <input type="number" step="0.01" min="0" name="tunai_fisik_laci" value="{{ $pendingShiftSummary['tunai'] }}" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                        <input type="number" step="0.01" min="0" name="tunai_fisik_laci" value="{{ (float) $pendingShiftSummary['tunai'] + (float) ($activeShiftModalAwal ?? 0) }}" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
                     </div>
                 </div>
                 <div>
@@ -458,7 +477,10 @@
                         </button>
                     </div>
 
-                    <div class="flex gap-1.5">
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" @click="$dispatch('open-wa-sales-report', detailData.wa_payload || {})" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">
+                            💬 Kirim Laporan WA
+                        </button>
                         <a :href="detailData.print_barang_url || '#'" target="_blank" class="px-3 py-1.5 rounded-xl bg-teal-50 border border-teal-200 hover:bg-teal-100 text-[#134E5E] font-bold">
                             🖨️ Cetak Sales/Barang
                         </a>

@@ -525,9 +525,14 @@ class HybridMediaService
         $origH = imagesy($src);
         $working = $src;
 
-        if ($origW > $maxWidth && $origW > 0 && $origH > 0) {
-            $newW = $maxWidth;
-            $newH = max(1, (int) round(($origH / $origW) * $newW));
+        if (max($origW, $origH) > $maxWidth && $origW > 0 && $origH > 0) {
+            if ($origW >= $origH) {
+                $newW = $maxWidth;
+                $newH = max(1, (int) round(($origH / $origW) * $newW));
+            } else {
+                $newH = $maxWidth;
+                $newW = max(1, (int) round(($origW / $origH) * $newH));
+            }
             $resized = imagecreatetruecolor($newW, $newH);
             imagecopyresampled($resized, $src, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
             imagedestroy($src);
@@ -647,11 +652,11 @@ class HybridMediaService
     }
 
     /**
-     * Unggah foto biner langsung dari memori ke Telegram Bot API (sendPhoto).
+     * Unggah foto atau dokumen PDF biner langsung dari memori ke Telegram Bot API.
      *
      * @return array{file_id: string, message_id: ?int, file_size: int, chat_id: string}
      */
-    public function uploadBinaryPhotoToTelegram(string $binary, string $filename = 'photo.jpg', string $caption = ''): array
+    public function uploadBinaryToTelegram(string $binary, string $filename = 'file.bin', string $caption = '', bool $asDocument = false): array
     {
         $token = trim((string) $this->configService->get('telegram_bot_token', ''));
         $chatId = trim((string) $this->configService->get('telegram_chat_id', ''));
@@ -661,27 +666,35 @@ class HybridMediaService
         }
 
         $fallbackSize = strlen($binary);
+        $endpoint = $asDocument ? 'sendDocument' : 'sendPhoto';
+        $field = $asDocument ? 'document' : 'photo';
 
-        $response = Http::timeout(30)
-            ->attach('photo', $binary, $filename)
-            ->post("https://api.telegram.org/bot{$token}/sendPhoto", [
+        $response = Http::timeout(45)
+            ->attach($field, $binary, $filename)
+            ->post("https://api.telegram.org/bot{$token}/{$endpoint}", [
                 'chat_id' => $chatId,
                 'caption' => Str::limit($caption ?: 'Media KDKMP Desa Lawatan', 950),
             ]);
 
         if (! $response->successful() || ! ($response->json('ok') ?? false)) {
             $desc = $response->json('description') ?: ('HTTP '.$response->status());
-            throw new RuntimeException('Gagal mengunggah foto ke Telegram: '.$desc);
+            throw new RuntimeException('Gagal mengunggah berkas ke Telegram: '.$desc);
         }
 
-        $photos = $response->json('result.photo') ?? [];
-        $largest = ! empty($photos) ? end($photos) : null;
-        $fileId = (string) ($largest['file_id'] ?? $response->json('result.document.file_id') ?? '');
+        if ($asDocument) {
+            $fileId = (string) ($response->json('result.document.file_id') ?? '');
+            $tgSize = (int) ($response->json('result.document.file_size') ?? 0);
+        } else {
+            $photos = $response->json('result.photo') ?? [];
+            $largest = ! empty($photos) ? end($photos) : null;
+            $fileId = (string) ($largest['file_id'] ?? $response->json('result.document.file_id') ?? '');
+            $tgSize = (int) ($largest['file_size'] ?? $response->json('result.document.file_size') ?? 0);
+        }
+
         if ($fileId === '') {
-            throw new RuntimeException('Telegram tidak mengembalikan file_id foto.');
+            throw new RuntimeException('Telegram tidak mengembalikan file_id berkas.');
         }
 
-        $tgSize = (int) ($largest['file_size'] ?? $response->json('result.document.file_size') ?? 0);
         $messageId = $response->json('result.message_id') ? (int) $response->json('result.message_id') : null;
 
         return [
@@ -689,6 +702,141 @@ class HybridMediaService
             'message_id' => $messageId,
             'file_size' => $tgSize > 0 ? $tgSize : $fallbackSize,
             'chat_id' => $chatId,
+        ];
+    }
+
+    /**
+     * Unggah foto biner langsung dari memori ke Telegram Bot API (sendPhoto).
+     *
+     * @return array{file_id: string, message_id: ?int, file_size: int, chat_id: string}
+     */
+    public function uploadBinaryPhotoToTelegram(string $binary, string $filename = 'photo.jpg', string $caption = ''): array
+    {
+        return $this->uploadBinaryToTelegram($binary, $filename, $caption, false);
+    }
+
+    /**
+     * Validasi, kompres foto (<= 2 MB, maks. dimensi terpanjang 1600px via PHP GD), validasi PDF <= 5 MB,
+     * kirim ke Telegram Cloud (tanpa meninggalkan file sampah di disk), dan kembalikan metadata gabungan.
+     *
+     * @param  UploadedFile[]  $uploadedFiles
+     * @return array{files: array<int, array<string, mixed>>, added_count: int, total_size: int}
+     */
+    public function processExternalProofUploads(
+        array $existingFiles,
+        array $uploadedFiles,
+        string $caption,
+        string $uploaderName = '',
+        int $maxFiles = 5
+    ): array {
+        $existingFiles = array_values(array_filter($existingFiles, fn ($f) => is_array($f) && ! empty($f['file_id'])));
+        $incoming = array_values(array_filter($uploadedFiles, fn ($f) => $f instanceof UploadedFile && $f->isValid()));
+
+        if (empty($incoming)) {
+            throw ValidationException::withMessages([
+                'proof_files' => 'Silakan pilih minimal 1 file bukti (JPG, PNG, WEBP, atau PDF).',
+            ]);
+        }
+
+        $remainingSlots = $maxFiles - count($existingFiles);
+        if ($remainingSlots <= 0 || count($incoming) > $remainingSlots) {
+            throw ValidationException::withMessages([
+                'proof_files' => "Maksimal {$maxFiles} file per transaksi. Sisa kuota unggah: ".max(0, $remainingSlots).' file.',
+            ]);
+        }
+
+        $maxPhotoPreBytes = 10 * 1024 * 1024; // 10 MB sebelum kompresi
+        $maxPhotoFinalBytes = 2 * 1024 * 1024; // 2.097.152 bytes
+        $maxPdfBytes = 5 * 1024 * 1024; // 5.242.880 bytes
+        $allowedImages = ['jpg', 'jpeg', 'png', 'webp'];
+
+        $merged = $existingFiles;
+        $addedCount = 0;
+
+        foreach ($incoming as $index => $file) {
+            $ext = strtolower((string) ($file->getClientOriginalExtension() ?: $file->guessExtension() ?: ''));
+            $origName = $file->getClientOriginalName() ?: ('bukti_'.($index + 1).'.'.$ext);
+            $rawSize = (int) ($file->getSize() ?: 0);
+
+            if ($ext === 'pdf') {
+                if ($rawSize > $maxPdfBytes) {
+                    throw ValidationException::withMessages([
+                        'proof_files' => "Ukuran file PDF \"{$origName}\" melebihi batas maksimal 5 MB.",
+                    ]);
+                }
+                $binary = @file_get_contents($file->getRealPath());
+                if ($binary === false || $binary === '') {
+                    throw new RuntimeException("Gagal membaca isi PDF \"{$origName}\".");
+                }
+                $safeName = (preg_replace('/[^A-Za-z0-9._-]/', '_', pathinfo($origName, PATHINFO_FILENAME)) ?: 'bukti').'.pdf';
+                $tg = $this->uploadBinaryToTelegram($binary, $safeName, $caption, true);
+                @unlink($file->getRealPath());
+
+                $merged[] = [
+                    'id' => (string) Str::uuid(),
+                    'type' => 'pdf',
+                    'original_name' => $origName,
+                    'mime_type' => 'application/pdf',
+                    'file_id' => $tg['file_id'],
+                    'message_id' => $tg['message_id'],
+                    'chat_id' => $tg['chat_id'],
+                    'file_size' => (int) $tg['file_size'],
+                    'uploaded_by' => $uploaderName,
+                    'uploaded_at' => now('Asia/Jakarta')->toIso8601String(),
+                ];
+                $addedCount++;
+                continue;
+            }
+
+            if (! in_array($ext, $allowedImages, true)) {
+                throw ValidationException::withMessages([
+                    'proof_files' => "Format file \"{$origName}\" tidak didukung. Gunakan JPG, JPEG, PNG, WEBP, atau PDF.",
+                ]);
+            }
+
+            if ($rawSize > $maxPhotoPreBytes) {
+                throw ValidationException::withMessages([
+                    'proof_files' => "Ukuran foto mentah \"{$origName}\" melebihi batas maksimal 10 MB sebelum kompresi.",
+                ]);
+            }
+
+            $rawBinary = @file_get_contents($file->getRealPath());
+            if ($rawBinary === false || $rawBinary === '') {
+                throw new RuntimeException("Gagal membaca berkas foto \"{$origName}\".");
+            }
+
+            $compressed = $this->compressImageToMaxBytes($rawBinary, $maxPhotoFinalBytes, 1600);
+            if (strlen($compressed) > $maxPhotoFinalBytes) {
+                throw ValidationException::withMessages([
+                    'proof_files' => "Foto \"{$origName}\" tetap melebihi 2 MB setelah kompresi.",
+                ]);
+            }
+
+            $safeName = (preg_replace('/[^A-Za-z0-9._-]/', '_', pathinfo($origName, PATHINFO_FILENAME)) ?: 'bukti').'.jpg';
+            $tg = $this->uploadBinaryToTelegram($compressed, $safeName, $caption, false);
+            @unlink($file->getRealPath());
+
+            $merged[] = [
+                'id' => (string) Str::uuid(),
+                'type' => 'image',
+                'original_name' => $origName,
+                'mime_type' => 'image/jpeg',
+                'file_id' => $tg['file_id'],
+                'message_id' => $tg['message_id'],
+                'chat_id' => $tg['chat_id'],
+                'file_size' => (int) $tg['file_size'],
+                'uploaded_by' => $uploaderName,
+                'uploaded_at' => now('Asia/Jakarta')->toIso8601String(),
+            ];
+            $addedCount++;
+        }
+
+        $totalSize = (int) array_sum(array_map(fn ($f) => (int) ($f['file_size'] ?? 0), $merged));
+
+        return [
+            'files' => $merged,
+            'added_count' => $addedCount,
+            'total_size' => $totalSize,
         ];
     }
 

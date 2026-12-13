@@ -8,6 +8,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Sale extends Model
 {
+    public const EXTERNAL_APP_SOURCES = [
+        'iPubers',
+        'Subsidi Tepat Pertamina',
+        'Merchant Apps LPG',
+        'Transfer / QRIS',
+        'Lainnya',
+    ];
+
     protected $fillable = [
         'no_nota',
         'tanggal_transaksi',
@@ -28,6 +36,10 @@ class Sale extends Model
         'shift_reconciled',
         'shift_reconciliation_id',
         'catatan',
+        'external_app_source',
+        'external_ref_number',
+        'proof_files',
+        'total_proof_size',
     ];
 
     protected function casts(): array
@@ -42,6 +54,8 @@ class Sale extends Model
             'has_pupuk_subsidi' => 'boolean',
             'shift_reconciled' => 'boolean',
             'foto_penyerahan_pupuk' => 'array',
+            'proof_files' => 'array',
+            'total_proof_size' => 'integer',
         ];
     }
 

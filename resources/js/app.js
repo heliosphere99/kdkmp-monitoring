@@ -347,4 +347,115 @@ document.addEventListener('click', (e) => {
     }
 });
 
+// Offline/intranet SweetAlert2 fallback when CDN is unavailable
+if (typeof window.Swal === 'undefined') {
+    window.Swal = {
+        _loadingEl: null,
+        showLoading() {
+            if (this._loadingEl) {
+                this._loadingEl.style.display = 'inline-flex';
+            }
+        },
+        fire(opts = {}) {
+            return new Promise((resolve) => {
+                const overlay = document.createElement('div');
+                overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs';
+
+                const card = document.createElement('div');
+                card.className = 'bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-slate-200 text-left space-y-4';
+
+                const iconBadge = opts.icon === 'warning'
+                    ? '<div class="mx-auto w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-xl font-bold">!</div>'
+                    : '<div class="mx-auto w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl font-bold">?</div>';
+
+                const titleEl = document.createElement('h3');
+                titleEl.className = 'text-base font-extrabold text-slate-900 text-center';
+                titleEl.textContent = opts.title || 'Konfirmasi';
+
+                const bodyEl = document.createElement('div');
+                bodyEl.className = 'text-xs text-slate-700';
+                if (opts.html) {
+                    bodyEl.innerHTML = opts.html;
+                } else {
+                    bodyEl.textContent = opts.text || '';
+                }
+
+                const actions = document.createElement('div');
+                actions.className = 'flex flex-wrap items-center justify-center gap-2.5 pt-2';
+
+                const loadingBadge = document.createElement('span');
+                loadingBadge.className = 'items-center gap-1.5 text-xs font-semibold text-slate-600';
+                loadingBadge.style.display = 'none';
+                loadingBadge.textContent = 'Memproses...';
+                this._loadingEl = loadingBadge;
+
+                const cancelBtn = document.createElement('button');
+                cancelBtn.type = 'button';
+                cancelBtn.className = 'px-4 py-2 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer';
+                cancelBtn.textContent = opts.cancelButtonText || 'Batal';
+                cancelBtn.onclick = () => {
+                    overlay.remove();
+                    resolve({ isConfirmed: false, isDismissed: true });
+                };
+
+                const confirmBtn = document.createElement('button');
+                confirmBtn.type = 'button';
+                confirmBtn.className = 'px-5 py-2 rounded-xl text-white text-xs font-bold shadow-xs cursor-pointer';
+                confirmBtn.style.backgroundColor = opts.confirmButtonColor || '#134E5E';
+                confirmBtn.textContent = opts.confirmButtonText || 'OK';
+                confirmBtn.onclick = async () => {
+                    confirmBtn.disabled = true;
+                    cancelBtn.disabled = true;
+                    if (typeof opts.preConfirm === 'function') {
+                        await opts.preConfirm();
+                    }
+                    overlay.remove();
+                    resolve({ isConfirmed: true, isDismissed: false });
+                };
+
+                if (opts.showCancelButton !== false) {
+                    actions.appendChild(cancelBtn);
+                }
+                actions.appendChild(confirmBtn);
+                actions.appendChild(loadingBadge);
+
+                const iconWrap = document.createElement('div');
+                iconWrap.innerHTML = iconBadge;
+
+                card.appendChild(iconWrap);
+                card.appendChild(titleEl);
+                card.appendChild(bodyEl);
+                card.appendChild(actions);
+                overlay.appendChild(card);
+                document.body.appendChild(overlay);
+            });
+        }
+    };
+}
+
+// Bersihkan parameter kosong pada seluruh form GET agar URL filter tetap ringkas
+document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form || String(form.method || '').toUpperCase() !== 'GET') return;
+
+    const disabledTemp = [];
+    form.querySelectorAll('input[name], select[name], textarea[name]').forEach((el) => {
+        if (el.disabled) return;
+        const type = (el.type || '').toLowerCase();
+        if ((type === 'checkbox' || type === 'radio') && !el.checked) return;
+        if (String(el.value ?? '').trim() === '') {
+            el.disabled = true;
+            disabledTemp.push(el);
+        }
+    });
+
+    if (disabledTemp.length > 0) {
+        setTimeout(() => {
+            disabledTemp.forEach((el) => {
+                el.disabled = false;
+            });
+        }, 120);
+    }
+});
+
 Alpine.start();

@@ -100,12 +100,13 @@
                             <div class="px-3 py-2 bg-slate-50 border-b border-slate-100 text-[10px] text-slate-500">
                                 Mengikuti filter aktif: <strong class="text-slate-700">{{ $stats['total_items'] }} barang</strong>
                             </div>
-                            <a href="{{ route('rak.display.print', request()->except(['page', 'per_page'])) }}" target="_blank"
+                            @php $cleanDisplayQuery = array_filter(request()->except(['page', 'per_page']), fn($v) => $v !== null && $v !== ''); @endphp
+                            <a href="{{ route('rak.display.print', $cleanDisplayQuery) }}" target="_blank"
                                 class="flex items-start gap-2.5 px-3 py-2.5 hover:bg-amber-50">
                                 <span class="text-base">🖨</span>
                                 <span><strong class="block text-slate-800">Cetak PDF / Print A4</strong><span class="text-[10px] text-slate-500">Kertas kerja SO untuk diisi pulpen</span></span>
                             </a>
-                            <a href="{{ route('rak.display.excel', request()->except(['page', 'per_page'])) }}"
+                            <a href="{{ route('rak.display.excel', $cleanDisplayQuery) }}"
                                 class="flex items-start gap-2.5 px-3 py-2.5 hover:bg-emerald-50 border-t border-slate-100">
                                 <span class="text-base">📊</span>
                                 <span><strong class="block text-slate-800">Export Excel (.xlsx)</strong><span class="text-[10px] text-slate-500">Rumus selisih otomatis</span></span>

@@ -72,9 +72,25 @@
             <h1 class="text-lg font-extrabold text-slate-800">Konsumen, Anggota Koperasi & Petani e-RDKK</h1>
             <p class="text-xs text-slate-500">NIK & No. KK disimpan terenkripsi AES-256 (UU PDP) dengan tampilan tersamar.</p>
         </div>
-        @if(kdkmp_can('master', 'can_create'))
-            <button type="button" @click="openAdd()" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">+ Tambah Konsumen / Anggota</button>
-        @endif
+        <div class="flex flex-wrap items-center gap-2">
+            @if(kdkmp_can('master', 'can_export'))
+                <a href="{{ route('master.export', array_merge(['type' => 'warga'], array_filter(request()->only(['q', 'asal_wilayah', 'status_khusus']), fn($v) => $v !== null && $v !== ''))) }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold transition">
+                    📊 Export .xlsx
+                </a>
+            @endif
+            <a href="{{ route('master.template', ['type' => 'warga']) }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold transition">
+                📥 Template
+            </a>
+            @if(kdkmp_can('master', 'can_create'))
+                <button type="button" @click="$dispatch('open-ktp-kk-scan')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-600 text-sky-800 hover:bg-sky-50 text-xs font-bold transition cursor-pointer">
+                    📷 Scan KTP / KK
+                </button>
+                <button type="button" @click="$dispatch('open-excel-import-warga')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-600 text-teal-800 hover:bg-teal-50 text-xs font-bold transition cursor-pointer">
+                    📤 Import Excel
+                </button>
+                <button type="button" @click="openAdd()" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold cursor-pointer">+ Tambah Konsumen / Anggota</button>
+            @endif
+        </div>
     </div>
 
     <form method="GET" action="{{ route('master.index') }}" class="grid sm:grid-cols-4 gap-3 mb-4">
@@ -184,9 +200,15 @@
     <!-- Modal Add/Edit Konsumen -->
     <div x-show="modalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 overflow-y-auto">
         <div @click.outside="modalOpen=false" class="bg-white rounded-3xl max-w-2xl w-full p-6 my-8 max-h-[90vh] overflow-y-auto">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 gap-2">
                 <h3 class="font-extrabold text-base text-[#134E5E]" x-text="editMode ? 'Edit Konsumen / Anggota' : 'Tambah Konsumen / Anggota'"></h3>
-                <button type="button" @click="modalOpen=false" class="text-slate-400 hover:text-slate-700">✕</button>
+                <div class="flex items-center gap-2">
+                    <button x-show="!editMode" type="button" @click="modalOpen=false; $dispatch('open-ktp-kk-scan')"
+                            class="px-3 py-1 rounded-xl border border-sky-600 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-bold cursor-pointer">
+                        📷 Scan KTP / KK
+                    </button>
+                    <button type="button" @click="modalOpen=false" class="text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
+                </div>
             </div>
 
             <form :action="actionUrl" method="POST" class="mt-4 space-y-4">
@@ -407,3 +429,7 @@
         </div>
     </div>
 </div>
+@if(kdkmp_can('master', 'can_create'))
+    @include('master.partials.excel_import_modal', ['type' => 'warga'])
+    @include('master.partials.scan_ktp_kk_modal')
+@endif

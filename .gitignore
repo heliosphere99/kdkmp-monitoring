@@ -33,6 +33,8 @@ Thumbs.db
 /storage/pail
 /storage/logs/*.log
 /storage/app/temp_update/*
+/storage/app/temp_exports/*
+/storage/app/import_logs/*
 /storage/framework/sessions/*
 !/storage/framework/sessions/.gitignore
 /storage/framework/views/*

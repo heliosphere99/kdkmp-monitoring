@@ -45,6 +45,7 @@
         detailData: null,
         detailWaPhone: '',
         quickCustModal: false,
+        proofSectionOpen: false,
         hasOpenShift: {{ $activeOpenShift ? 'true' : 'false' }},
         productsList: @js($productsList),
         productsMap: @js($productsMap),
@@ -90,6 +91,7 @@
             this.namaPengambil = '';
             this.catatan = '';
             this.pupukPhotosInit = [];
+            this.proofSectionOpen = false;
             this.items = [{
                 uid: 'row-' + Date.now(),
                 product_id: '{{ $firstProd['id'] ?? '' }}',
@@ -270,9 +272,13 @@
                 </div>
             </div>
             @if(kdkmp_can('penjualan', 'can_create'))
-                <form action="{{ route('penjualan.shift.open') }}" method="POST" class="flex-shrink-0">
+                <form action="{{ route('penjualan.shift.open') }}" method="POST" @submit.prevent="window.confirmOpenShiftForm($el)" class="flex flex-wrap items-end gap-2 flex-shrink-0">
                     @csrf
                     <input type="hidden" name="tanggal" value="{{ now($tz)->toDateString() }}">
+                    <div>
+                        <label class="block text-[10px] font-bold text-rose-800 mb-0.5">Modal Awal Kas (Rp)</label>
+                        <input type="number" name="modal_awal" min="0" step="1000" value="0" placeholder="0" class="w-36 rounded-xl border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800">
+                    </div>
                     <button type="submit" class="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer">
                         🔓 Open Shift Hari Ini
                     </button>
@@ -296,16 +302,30 @@
                 <h1 class="text-lg font-extrabold text-slate-800">Penjualan Harian &amp; Penyaluran Pupuk e-RDKK</h1>
                 <p class="text-xs text-slate-500">Rekap penjualan gerai, struk penjualan + kirim ke wa.me, dan koreksi data transaksi.</p>
             </div>
-            @if(kdkmp_can('penjualan', 'can_create'))
-                <button
-                    type="button"
-                    @click="openCreateSale()"
-                    :disabled="!hasOpenShift"
-                    class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs cursor-pointer transition"
-                >
-                    + Catat Transaksi Penjualan
-                </button>
-            @endif
+            <div class="flex flex-wrap items-center gap-2">
+                @if(!empty($periodSalesWaPayload))
+                    <button
+                        type="button"
+                        @click="$dispatch('open-wa-sales-report', @js($periodSalesWaPayload))"
+                        class="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold shadow-2xs cursor-pointer transition inline-flex items-center gap-1.5"
+                    >
+                        <span>💬 Kirim Laporan WA</span>
+                        <span class="px-1.5 py-0.5 rounded-full bg-white text-emerald-800 text-[10px] font-extrabold border border-emerald-200">
+                            {{ $periodSalesWaPayload['total_transaksi'] }} Trx &bull; {{ $periodSalesWaPayload['total_nominal'] }}
+                        </span>
+                    </button>
+                @endif
+                @if(kdkmp_can('penjualan', 'can_create'))
+                    <button
+                        type="button"
+                        @click="openCreateSale()"
+                        :disabled="!hasOpenShift"
+                        class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs cursor-pointer transition"
+                    >
+                        + Catat Transaksi Penjualan
+                    </button>
+                @endif
+            </div>
         </div>
 
         <!-- Search & DateRangePicker Filter (Default Hari Ini) -->
@@ -475,6 +495,36 @@
                                     'thumb' => $it->product?->thumbnail_url ?: '',
                                 ])->values()->all(),
                             ];
+                            $proofFilesList = collect((array) ($s->proof_files ?? []))
+                                ->filter(fn($f) => is_array($f) && !empty($f['file_id']))
+                                ->map(function($f) use ($s) {
+                                    $pid = (string) ($f['id'] ?? $f['file_id']);
+                                    $bytes = (int) ($f['file_size'] ?? 0);
+                                    return [
+                                        'id' => $pid,
+                                        'type' => $f['type'] ?? (($f['mime_type'] ?? '') === 'application/pdf' ? 'pdf' : 'image'),
+                                        'original_name' => $f['original_name'] ?? 'bukti',
+                                        'mime_type' => $f['mime_type'] ?? 'image/jpeg',
+                                        'file_size' => $bytes,
+                                        'file_size_fmt' => $bytes >= 1048576 ? number_format($bytes / 1048576, 2) . ' MB' : max(1, (int) round($bytes / 1024)) . ' KB',
+                                        'uploaded_by' => $f['uploaded_by'] ?? '-',
+                                        'uploaded_at' => !empty($f['uploaded_at']) ? format_tanggal_id($f['uploaded_at'], true) : '-',
+                                        'stream_url' => route('penjualan.proof.stream', ['sale' => $s->id, 'proofId' => $pid]),
+                                        'download_url' => route('penjualan.proof.stream', ['sale' => $s->id, 'proofId' => $pid, 'download' => 1]),
+                                    ];
+                                })->values()->all();
+                            $saleProofPayload = [
+                                'id' => $s->id,
+                                'no_nota' => $s->no_nota,
+                                'tanggal' => format_tanggal_id($s->tanggal_transaksi, true),
+                                'konsumen' => $s->customer?->nama_lengkap ?? 'Pembeli Umum',
+                                'external_app_source' => $s->external_app_source ?? '',
+                                'external_ref_number' => $s->external_ref_number ?? '',
+                                'proof_count' => count($proofFilesList),
+                                'proof_files' => $proofFilesList,
+                                'upload_url' => route('penjualan.proof.upload', $s),
+                                'delete_base_url' => url("/penjualan/{$s->id}/bukti"),
+                            ];
                         @endphp
                         <tr>
                             <td class="px-3 py-2.5 text-center">{{ $sales->firstItem() + $i }}</td>
@@ -484,6 +534,9 @@
                                     <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">{{ $s->items->count() }} Item</span>
                                     @if($s->has_pupuk_subsidi)
                                         <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">🌾 Pupuk ({{ $s->musim_tanam }})</span>
+                                    @endif
+                                    @if(count($proofFilesList) > 0)
+                                        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">{{ count($proofFilesList) }}/5 {{ $s->external_app_source ?: 'Bukti' }}</span>
                                     @endif
                                 </div>
                             </td>
@@ -512,6 +565,12 @@
                                     <button type="button" @click='openDetail(@json($salePayload))' title="Detail Transaksi" aria-label="Detail Transaksi"
                                             class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer">
                                         <x-action-icon name="detail" />
+                                    </button>
+                                    <button type="button" @click='$dispatch("open-sale-proof-modal", @json($saleProofPayload))'
+                                            title="{{ count($proofFilesList) > 0 ? 'Lihat / Kelola Bukti Aplikasi Luar (' . count($proofFilesList) . '/5)' : 'Upload Bukti Aplikasi Luar (iPubers / Pertamina / Lainnya)' }}"
+                                            aria-label="Bukti Arsip Telegram"
+                                            class="w-7 h-7 inline-flex items-center justify-center rounded-lg {{ count($proofFilesList) > 0 ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200' }} transition cursor-pointer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13"/></svg>
                                     </button>
                                     <a href="{{ route('penjualan.struk', $s) }}" target="_blank" title="Cetak Struk Penjualan" aria-label="Cetak Struk Penjualan"
                                        class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
@@ -668,7 +727,7 @@
                 <button type="button" @click="saleModal=false" class="text-slate-400 hover:text-slate-700">✕</button>
             </div>
 
-            <form :action="formAction" method="POST" class="mt-4 space-y-4">
+            <form :action="formAction" method="POST" enctype="multipart/form-data" class="mt-4 space-y-4">
                 @csrf
                 <template x-if="editMode"><input type="hidden" name="_method" value="PUT"></template>
 
@@ -881,6 +940,38 @@
                     <input type="text" name="catatan" x-model="catatan" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
                 </div>
 
+                <!-- Kolapsibel Opsional: Lampirkan Bukti Aplikasi Luar (POS) -->
+                <div x-show="!editMode" class="rounded-2xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                    <button type="button" @click="proofSectionOpen = !proofSectionOpen"
+                        class="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-[#134E5E] hover:bg-slate-100/70 transition cursor-pointer">
+                        <span>📎 Lampirkan Bukti Aplikasi Luar (iPubers / Pertamina / Lainnya) <span class="font-normal text-slate-500">(Opsional)</span></span>
+                        <svg class="w-4 h-4 transition-transform" :class="proofSectionOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div x-show="proofSectionOpen" x-cloak class="p-4 pt-2 border-t border-slate-200 space-y-3 bg-white">
+                        <div class="grid sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-700 mb-1">Sumber Aplikasi Luar</label>
+                                <select name="external_app_source" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                                    <option value="">-- Pilih Sumber Aplikasi (Opsional) --</option>
+                                    @foreach(\App\Models\Sale::EXTERNAL_APP_SOURCES as $src)
+                                        <option value="{{ $src }}">{{ $src }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-700 mb-1">No. Referensi / Struk Luar</label>
+                                <input type="text" name="external_ref_number" placeholder="Contoh: IPB-001 / Ref Pertamina" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Pilih File Bukti (Foto JPG/PNG/WEBP atau PDF)</label>
+                            <input type="file" name="proof_files[]" multiple accept=".jpg,.jpeg,.png,.webp,.pdf"
+                                class="w-full rounded-xl border border-dashed border-[#134E5E]/50 bg-slate-50 px-3 py-2 text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#134E5E]/10 file:text-[#134E5E] file:font-bold">
+                            <p class="text-[10px] text-slate-500 mt-1">Maks. 5 file (Foto otomatis dikompres ≤ 2 MB, PDF maks. 5 MB) — langsung diarsipkan ke Telegram Cloud.</p>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="pt-3 flex justify-end gap-2">
                     <button type="button" @click="saleModal=false" class="px-4 py-2 rounded-xl border text-xs cursor-pointer">Batal</button>
                     <button type="submit" class="px-6 py-2.5 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
@@ -925,4 +1016,6 @@
             </div>
         </div>
     </div>
+
+    @include('penjualan.partials.proof-modal')
 </div>

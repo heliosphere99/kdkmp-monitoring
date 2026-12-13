@@ -11,6 +11,7 @@ use App\Models\ProductBatch;
 use App\Models\QcInspection;
 use App\Models\ReturnItem;
 use App\Models\Stb;
+use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\WaTemplate;
 use App\Services\DynamicConfigService;
@@ -292,9 +293,27 @@ class QcGudangController extends Controller
             return back()->with('warning', 'Stok gudang kosong.');
         }
 
-        DB::transaction(function () use ($product, $qty) {
+        DB::transaction(function () use ($request, $product, $qty) {
+            $beforeGudang = (float) $product->stok_gudang;
+            $beforeJual = (float) $product->stok_jual;
+
             $product->decrement('stok_gudang', $qty);
             $product->increment('stok_jual', $qty);
+
+            StockMovement::recordSafe([
+                'product_id' => $product->id,
+                'movement_type' => 'transfer_etalase',
+                'direction' => 'internal',
+                'location' => 'gudang_ke_etalase',
+                'qty' => $qty,
+                'qty_before_gudang' => $beforeGudang,
+                'qty_after_gudang' => max(0, $beforeGudang - $qty),
+                'qty_before_jual' => $beforeJual,
+                'qty_after_jual' => $beforeJual + $qty,
+                'description' => "Transfer {$qty} ".($product->unit?->nama ?? '')." dari Stok Gudang ke Etalase / POS",
+                'occurred_at' => now(),
+                'created_by' => $request->user()?->id,
+            ]);
         });
 
         return back()->with('success', "{$qty} {$product->unit?->nama} {$product->nama} dipindahkan ke Stok Jual.");

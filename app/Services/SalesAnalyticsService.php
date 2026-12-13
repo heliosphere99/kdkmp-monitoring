@@ -259,13 +259,27 @@ class SalesAnalyticsService
         string $endDate,
         string $segmen = '',
         string $wilayah = '',
-        string $q = ''
+        string $q = '',
+        string $proofStatus = ''
     ): array {
         $sales = Sale::with(['customer', 'cashier', 'paymentMethod', 'items.product.unit'])
             ->whereBetween('tanggal_transaksi', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
             ->latest('tanggal_transaksi')
             ->get()
-            ->filter(fn (Sale $s) => $this->matchesCustomerFilters($s, $segmen, $wilayah))
+            ->filter(function (Sale $s) use ($segmen, $wilayah, $proofStatus) {
+                if (! $this->matchesCustomerFilters($s, $segmen, $wilayah)) {
+                    return false;
+                }
+                $proofCount = count((array) ($s->proof_files ?? []));
+                if ($proofStatus === 'has_proof' && $proofCount === 0) {
+                    return false;
+                }
+                if ($proofStatus === 'missing_proof' && $proofCount > 0) {
+                    return false;
+                }
+
+                return true;
+            })
             ->values();
 
         $groups = [];
@@ -287,6 +301,10 @@ class SalesAnalyticsService
                     'jumlah_transaksi' => 0,
                     'total_qty' => 0.0,
                     'total_belanja' => 0.0,
+                    'total_proof_files' => 0,
+                    'proof_trx_count' => 0,
+                    'missing_proof_trx_count' => 0,
+                    'proof_sources' => [],
                     'last_purchase_at' => format_tanggal_id($sale->tanggal_transaksi, true),
                     'prod_totals' => [],
                     'transactions' => [],
@@ -297,6 +315,39 @@ class SalesAnalyticsService
             $groups[$key]['jumlah_transaksi']++;
             $groups[$key]['total_qty'] += $saleQty;
             $groups[$key]['total_belanja'] += (float) $sale->total_grand;
+
+            $proofsRaw = collect((array) ($sale->proof_files ?? []))
+                ->filter(fn ($f) => is_array($f) && ! empty($f['file_id']))
+                ->values();
+            $proofCount = $proofsRaw->count();
+
+            $groups[$key]['total_proof_files'] += $proofCount;
+            if ($proofCount > 0) {
+                $groups[$key]['proof_trx_count']++;
+                if (! empty($sale->external_app_source) && ! in_array($sale->external_app_source, $groups[$key]['proof_sources'], true)) {
+                    $groups[$key]['proof_sources'][] = $sale->external_app_source;
+                }
+            } else {
+                $groups[$key]['missing_proof_trx_count']++;
+            }
+
+            $proofItems = $proofsRaw->map(function (array $p) use ($sale) {
+                $pid = (string) ($p['id'] ?? $p['file_id']);
+                $bytes = (int) ($p['file_size'] ?? 0);
+
+                return [
+                    'id' => $pid,
+                    'type' => $p['type'] ?? (($p['mime_type'] ?? '') === 'application/pdf' ? 'pdf' : 'image'),
+                    'original_name' => $p['original_name'] ?? 'bukti',
+                    'mime_type' => $p['mime_type'] ?? 'image/jpeg',
+                    'file_size' => $bytes,
+                    'file_size_fmt' => $bytes >= 1048576 ? number_format($bytes / 1048576, 2).' MB' : max(1, (int) round($bytes / 1024)).' KB',
+                    'uploaded_by' => $p['uploaded_by'] ?? '-',
+                    'uploaded_at' => ! empty($p['uploaded_at']) ? format_tanggal_id($p['uploaded_at'], true) : '-',
+                    'stream_url' => route('penjualan.proof.stream', ['sale' => $sale->id, 'proofId' => $pid]),
+                    'download_url' => route('penjualan.proof.stream', ['sale' => $sale->id, 'proofId' => $pid, 'download' => 1]),
+                ];
+            })->values()->all();
 
             $itemsArr = [];
             foreach ($sale->items as $it) {
@@ -317,6 +368,8 @@ class SalesAnalyticsService
                 'id' => $sale->id,
                 'no_nota' => $sale->no_nota,
                 'tanggal' => format_tanggal_id($sale->tanggal_transaksi, true),
+                'tanggal_iso' => $sale->tanggal_transaksi?->setTimezone(kdkmp_setting('timezone', 'Asia/Jakarta'))->toDateString(),
+                'konsumen' => $cust?->nama_lengkap ?? 'Pembeli Umum',
                 'kasir' => $sale->cashier?->name ?? '-',
                 'metode' => $sale->paymentMethod?->nama ?? $sale->tipe_pembayaran,
                 'total_rp' => rupiah($sale->total_grand),
@@ -324,6 +377,12 @@ class SalesAnalyticsService
                 'pupuk_info' => $sale->has_pupuk_subsidi ? "{$sale->musim_tanam} ({$sale->status_pengambilan_pupuk})" : '-',
                 'catatan' => $sale->catatan ?: '-',
                 'struk_url' => route('penjualan.struk', $sale),
+                'external_app_source' => $sale->external_app_source ?? '',
+                'external_ref_number' => $sale->external_ref_number ?? '',
+                'proof_count' => $proofCount,
+                'proof_files' => $proofItems,
+                'upload_url' => route('penjualan.proof.upload', $sale),
+                'delete_base_url' => url("/penjualan/{$sale->id}/bukti"),
                 'items' => $itemsArr,
             ];
         }

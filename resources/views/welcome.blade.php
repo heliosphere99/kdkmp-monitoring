@@ -187,6 +187,68 @@
                 </a>
             </div>
 
+            <!-- Widget Agenda & Jadwal 7 Hari ke Depan -->
+            <div class="bg-white/95 backdrop-blur-xs rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-slate-100">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 text-[#0F4C5C] flex items-center justify-center text-base shrink-0">
+                            📅
+                        </div>
+                        <div>
+                            <h2 class="text-sm sm:text-base font-extrabold text-[#0F4C5C]">Agenda &amp; Jadwal 7 Hari ke Depan</h2>
+                            <p class="text-[11px] text-slate-500">Jadwal operasional, hari libur gerai, pengiriman dropping, dan agenda penting KDKMP.</p>
+                        </div>
+                    </div>
+                    <a href="{{ route('kalender.index') }}"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F4C5C]/10 hover:bg-[#0F4C5C] text-[#0F4C5C] hover:text-white text-xs font-bold transition shrink-0 self-start sm:self-auto">
+                        <span>Lihat Kalender Lengkap &rarr;</span>
+                    </a>
+                </div>
+
+                @if(!empty($upcomingAgendas))
+                    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        @foreach($upcomingAgendas as $ag)
+                            @php
+                                $catStyle = match ($ag['category'] ?? 'lainnya') {
+                                    'libur' => ['wrap' => 'border-rose-200 bg-rose-50/70', 'badge' => 'bg-rose-100 text-rose-800'],
+                                    'dropping' => ['wrap' => 'border-amber-200 bg-amber-50/70', 'badge' => 'bg-amber-100 text-amber-800'],
+                                    'rapat_kunjungan' => ['wrap' => 'border-sky-200 bg-sky-50/70', 'badge' => 'bg-sky-100 text-sky-900'],
+                                    'stock_opname', 'pelaporan_keuangan' => ['wrap' => 'border-purple-200 bg-purple-50/70', 'badge' => 'bg-purple-100 text-purple-800'],
+                                    default => ['wrap' => 'border-slate-200 bg-slate-50/70', 'badge' => 'bg-slate-200 text-slate-700'],
+                                };
+                            @endphp
+                            <div class="rounded-2xl border p-3.5 space-y-1.5 {{ $catStyle['wrap'] }}">
+                                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold {{ $catStyle['badge'] }}">
+                                        {{ $ag['category_label'] }}
+                                    </span>
+                                    @if(!empty($ag['is_today']))
+                                        <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">Hari Ini</span>
+                                    @endif
+                                </div>
+                                <div class="text-xs font-extrabold text-slate-800 leading-snug">{{ $ag['title'] }}</div>
+                                <div class="text-[11px] text-slate-600 space-y-0.5">
+                                    <div>🗓️ <strong>{{ $ag['date_label'] }}</strong> &bull; {{ $ag['time_label'] }}</div>
+                                    @if(!empty($ag['location']))
+                                        <div>📍 {{ $ag['location'] }}</div>
+                                    @endif
+                                    @if(!empty($ag['is_closed_operational']))
+                                        <div class="inline-block mt-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">
+                                            Tutup Operasional
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @else
+                    <div class="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 text-center text-xs text-slate-500">
+                        Belum ada agenda atau hari libur terjadwal dalam 7 hari ke depan.
+                        <a href="{{ route('kalender.index') }}" class="font-bold text-[#0F4C5C] hover:underline ml-1">Buka Kalender Operasional &rarr;</a>
+                    </div>
+                @endif
+            </div>
+
             <!-- Section Terpadu: Buku Tamu & Kunjungan Operasional (Akses Publik di Home) -->
             <section class="bg-white/95 backdrop-blur-xs rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
                 <!-- Header Section & Ringkasan KPI -->
@@ -201,7 +263,7 @@
 
                     <div class="flex flex-wrap items-center gap-2">
                         @auth
-                            <a href="{{ route('buku-tamu.print', request()->query()) }}" target="_blank"
+                            <a href="{{ route('buku-tamu.print', array_filter(request()->except(['page', 'per_page']), fn($v) => $v !== null && $v !== '')) }}" target="_blank"
                                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#0F4C5C] text-[#0F4C5C] hover:bg-[#0F4C5C]/5 text-xs font-bold transition">
                                 <span>🖨 Cetak / Export Rekap A4</span>
                             </a>

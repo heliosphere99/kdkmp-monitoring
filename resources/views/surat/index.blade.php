@@ -70,11 +70,12 @@
 
         <div class="flex flex-wrap items-center gap-2">
             @if($canExport)
-                <a href="{{ route('surat.print', request()->except(['page', 'per_page'])) }}" target="_blank"
+                @php $cleanSuratQuery = array_filter(request()->except(['page', 'per_page']), fn($v) => $v !== null && $v !== ''); @endphp
+                <a href="{{ route('surat.print', $cleanSuratQuery) }}" target="_blank"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition">
                     <span>🖨 Cetak Buku Agenda A4</span>
                 </a>
-                <a href="{{ route('surat.excel', request()->except(['page', 'per_page'])) }}"
+                <a href="{{ route('surat.excel', $cleanSuratQuery) }}"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition">
                     <span>📊 Export Excel (.xlsx)</span>
                 </a>

@@ -176,10 +176,11 @@
         </div>
 
         <div class="flex gap-2">
-            <a href="{{ route('laporan.pdf', request()->query()) }}" target="_blank" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50">
+            @php $cleanQuery = array_filter(request()->except(['page', 'per_page']), fn($v) => $v !== null && $v !== ''); @endphp
+            <a href="{{ route('laporan.pdf', $cleanQuery) }}" target="_blank" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50">
                 🖨️ Preview &amp; Cetak A4 (PDF)
             </a>
-            <a href="{{ route('laporan.excel', request()->query()) }}" class="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold">📊 Ekspor Excel (.xlsx)</a>
+            <a href="{{ route('laporan.excel', $cleanQuery) }}" class="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold">📊 Ekspor Excel (.xlsx)</a>
         </div>
     </form>
 

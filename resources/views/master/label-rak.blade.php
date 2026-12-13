@@ -137,7 +137,8 @@
                     👁️ Live Preview (<span x-text="totalLabels"></span> Label)
                 </button>
 
-                <form method="GET" action="{{ route('master.produk.label-rak') }}" target="_blank" class="inline">
+                <form method="POST" action="{{ route('master.produk.label-rak') }}" target="_blank" class="inline">
+                    @csrf
                     <input type="hidden" name="pdf" value="1">
                     <template x-if="attrs.nama"><input type="hidden" name="attrs[]" value="nama"></template>
                     <template x-if="attrs.harga"><input type="hidden" name="attrs[]" value="harga"></template>

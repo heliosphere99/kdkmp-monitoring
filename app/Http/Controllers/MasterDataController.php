@@ -8,6 +8,7 @@ use App\Models\GasCylinderBalance;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ProductPriceHistory;
+use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\Unit;
 use App\Services\Barcode1DService;
@@ -211,6 +212,24 @@ class MasterDataController extends Controller
             'is_active' => true,
         ]);
 
+        $initTotal = (float) ($product->stok_gudang ?? 0) + (float) ($product->stok_jual ?? 0);
+        if ($initTotal > 0) {
+            StockMovement::recordSafe([
+                'product_id' => $product->id,
+                'movement_type' => 'stok_awal_master',
+                'direction' => 'in',
+                'location' => 'gudang',
+                'qty' => $initTotal,
+                'qty_before_gudang' => 0,
+                'qty_after_gudang' => (float) ($product->stok_gudang ?? 0),
+                'qty_before_jual' => 0,
+                'qty_after_jual' => (float) ($product->stok_jual ?? 0),
+                'description' => 'Stok awal tercatat saat pembuatan Master Produk',
+                'occurred_at' => now(),
+                'created_by' => $request->user()?->id,
+            ]);
+        }
+
         if ($isGas && $ukuranGas) {
             GasCylinderBalance::firstOrCreate(
                 ['ukuran_gas' => $ukuranGas],
@@ -251,6 +270,8 @@ class MasterDataController extends Controller
         DB::transaction(function () use ($request, $data, $product, $media) {
             $oldBeli = $product->harga_beli !== null ? (float) $product->harga_beli : null;
             $oldJual = (float) $product->harga_jual;
+            $oldGudang = (float) $product->stok_gudang;
+            $oldJualStok = (float) $product->stok_jual;
             $newBeli = $request->filled('harga_beli') ? (float) $data['harga_beli'] : null;
             $newJual = (float) $data['harga_jual'];
 
@@ -294,6 +315,28 @@ class MasterDataController extends Controller
                 'stok_kritis' => $data['stok_kritis'] ?? $product->stok_kritis,
                 'photos' => $photos,
             ]);
+
+            $newGudang = (float) ($data['stok_gudang'] ?? $oldGudang);
+            $newJualStok = (float) ($data['stok_jual'] ?? $oldJualStok);
+            $deltaTotal = ($newGudang + $newJualStok) - ($oldGudang + $oldJualStok);
+            if (abs($deltaTotal) > 0.0001 || abs($newGudang - $oldGudang) > 0.0001 || abs($newJualStok - $oldJualStok) > 0.0001) {
+                $direction = $deltaTotal > 0.0001 ? 'in' : ($deltaTotal < -0.0001 ? 'out' : 'internal');
+                $qtyMoved = abs($deltaTotal) > 0.0001 ? abs($deltaTotal) : abs($newJualStok - $oldJualStok);
+                StockMovement::recordSafe([
+                    'product_id' => $product->id,
+                    'movement_type' => 'koreksi_master',
+                    'direction' => $direction,
+                    'location' => 'gudang_ke_etalase',
+                    'qty' => $qtyMoved,
+                    'qty_before_gudang' => $oldGudang,
+                    'qty_after_gudang' => $newGudang,
+                    'qty_before_jual' => $oldJualStok,
+                    'qty_after_jual' => $newJualStok,
+                    'description' => 'Penyesuaian stok langsung dari edit Master Produk',
+                    'occurred_at' => now(),
+                    'created_by' => $request->user()?->id,
+                ]);
+            }
 
             if ($isGas && $ukuranGas) {
                 GasCylinderBalance::firstOrCreate(

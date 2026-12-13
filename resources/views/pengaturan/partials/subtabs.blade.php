@@ -12,19 +12,27 @@
     ];
 @endphp
 @foreach($tabs as $k => $l)
+    @php $isActiveTab = ($tab ?? '') === $k; @endphp
     <a href="{{ route('pengaturan.index', ['tab' => $k]) }}"
-       class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap {{ ($tab ?? '') === $k ? 'border-[#16A34A] text-[#134E5E]' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">
+       @if($isActiveTab) aria-current="page" data-active-tab="true" @endif
+       class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 {{ $isActiveTab ? 'border-[#16A34A] text-[#134E5E] font-bold' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">
         {{ $l }}
     </a>
 @endforeach
 
 @if(auth()->user()?->isManager())
+    @php
+        $isStorageTab = request()->routeIs('pengaturan.storage-telegram.*');
+        $isUpdateTab = request()->routeIs('pengaturan.update-app.*');
+    @endphp
     <a href="{{ route('pengaturan.storage-telegram.index') }}"
-       class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap inline-flex items-center gap-1.5 {{ request()->routeIs('pengaturan.storage-telegram.*') ? 'border-[#16A34A] text-[#134E5E]' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">
+       @if($isStorageTab) aria-current="page" data-active-tab="true" @endif
+       class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 {{ $isStorageTab ? 'border-[#16A34A] text-[#134E5E] font-bold' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">
         <span>Cek Storage &amp; Telegram</span>
     </a>
     <a href="{{ route('pengaturan.update-app.index') }}"
-       class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap inline-flex items-center gap-1.5 {{ request()->routeIs('pengaturan.update-app.*') ? 'border-[#16A34A] text-[#134E5E]' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">
+       @if($isUpdateTab) aria-current="page" data-active-tab="true" @endif
+       class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 {{ $isUpdateTab ? 'border-[#16A34A] text-[#134E5E] font-bold' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">
         <span>Update App (.zip)</span>
     </a>
 @endif

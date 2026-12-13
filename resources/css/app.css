@@ -18,6 +18,30 @@
     display: none !important;
 }
 
+html,
+body {
+    overflow-x: clip;
+}
+
+@media (min-width: 1024px) {
+    html.kdkmp-sidebar-hidden .kdkmp-sidebar-shell {
+        display: none !important;
+    }
+
+    html.kdkmp-sidebar-hidden .kdkmp-main-wrap {
+        gap: 0 !important;
+        max-width: 1800px;
+    }
+
+    html.kdkmp-sidebar-hidden .kdkmp-header-wrap {
+        max-width: 1800px;
+    }
+}
+
+.overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+}
+
 /* Simkopdes Custom Table & Scrollbar */
 .simkop-table th {
     background-color: #134E5E;

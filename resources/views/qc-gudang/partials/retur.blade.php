@@ -19,6 +19,8 @@
             let txt = tpl.isi;
             Object.entries({
                 '{NAMA_KDKMP}': @js(kdkmp_setting('gerai_name', 'KDKMP Desa Lawatan')),
+                '{ALAMAT_KDKMP}': @js(kdkmp_alamat_lengkap() ?: kdkmp_setting('alamat_gerai', '-')),
+                '{TELEPON_WA}': @js(kdkmp_setting('telepon_wa', '-')),
                 '{NO_RETUR}': this.waData.no_retur || '-',
                 '{TANGGAL}': this.waData.tanggal || '-',
                 '{PENYALUR}': this.waData.penyalur || '-',

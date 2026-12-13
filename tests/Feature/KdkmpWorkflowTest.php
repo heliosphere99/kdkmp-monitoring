@@ -577,13 +577,14 @@ class KdkmpWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee('Barcode 1D (Garis-Garis)')
             ->assertSee('TEST-BRS-01')
-            ->assertSee('data:image/svg+xml;base64,', false);
+            ->assertSee('data:image/svg+xml;base64,', false)
+            ->assertSee('<form method="POST"', false);
 
-        $this->get(route('master.produk.label-rak', [
+        $this->post(route('master.produk.label-rak'), [
             'qty' => [$prod->id => 2],
             'attrs' => ['nama', 'harga', 'barcode'],
             'pdf' => 1,
-        ]))
+        ])
             ->assertOk()
             ->assertSee('LABEL HARGA RAK')
             ->assertSee('Barcode 1D (Code 128)')
@@ -3102,5 +3103,1367 @@ class KdkmpWorkflowTest extends TestCase
             return str_contains($req->url(), '/deleteMessage')
                 && ($req->data()['message_id'] ?? null) == 8811;
         });
+    }
+
+    public function test_master_barang_and_warga_excel_export_template_preview_import_and_log(): void
+    {
+        $this->withoutVite();
+
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_excel_test']);
+        $unitPcs = \App\Models\Unit::firstOrCreate(['kode' => 'PCS'], ['nama' => 'Pcs', 'is_active' => true]);
+        $crypto = app(\App\Services\SecurityCryptoService::class);
+
+        $existingProduct = \App\Models\Product::create([
+            'sku' => 'SKU-EXIST-01',
+            'barcode' => '8990001112223',
+            'qr_payload' => 'KDKMP|SKU-EXIST-01',
+            'nama' => 'Minyak Goreng Lama 1L',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako & Pangan',
+            'unit_id' => $unitPcs->id,
+            'harga_beli' => 14000,
+            'harga_jual' => 16000,
+            'stok_jual' => 10,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        $existingNik = '3328101122334455';
+        $existingCustomer = \App\Models\Customer::create([
+            'nama_lengkap' => 'Slamet Lama',
+            'asal_wilayah' => 'Warga Desa',
+            'no_whatsapp' => '081200001111',
+            'nik_encrypted' => $crypto->encrypt($existingNik),
+            'nik_hash' => $crypto->hash($existingNik),
+            'nik_masked' => $crypto->mask($existingNik),
+            'alamat_singkat' => 'Dusun Krajan, RT 01 / RW 02',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager);
+
+        // 1. Halaman Master Data menampilkan tombol Export, Template & Import untuk Produk & Warga
+        $this->get(route('master.index', ['tab' => 'produk']))
+            ->assertOk()
+            ->assertSee('Export .xlsx')
+            ->assertSee('Template')
+            ->assertSee('Import Excel');
+
+        $this->get(route('master.index', ['tab' => 'konsumen']))
+            ->assertOk()
+            ->assertSee('Export .xlsx')
+            ->assertSee('Template')
+            ->assertSee('Import Excel');
+
+        // 2. Unduh Template Master Barang & Warga (.xlsx) -> memiliki 2 sheet & format Text (@)
+        $tplBarangResp = $this->get(route('master.template', ['type' => 'barang']));
+        $tplBarangResp->assertOk();
+        $tplBarangFile = $tplBarangResp->baseResponse->getFile()->getPathname();
+        $tplBarangXlsx = \PhpOffice\PhpSpreadsheet\IOFactory::load($tplBarangFile);
+        $this->assertEquals(2, $tplBarangXlsx->getSheetCount());
+        $this->assertStringContainsString('Panduan', $tplBarangXlsx->getSheet(1)->getTitle());
+        $this->assertEquals(
+            \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+            $tplBarangXlsx->getSheet(0)->getStyle('A2')->getNumberFormat()->getFormatCode()
+        );
+
+        $tplWargaResp = $this->get(route('master.template', ['type' => 'warga']));
+        $tplWargaResp->assertOk();
+        $tplWargaFile = $tplWargaResp->baseResponse->getFile()->getPathname();
+        $tplWargaXlsx = \PhpOffice\PhpSpreadsheet\IOFactory::load($tplWargaFile);
+        $this->assertEquals(2, $tplWargaXlsx->getSheetCount());
+        $this->assertEquals('Warga Desa', $tplWargaXlsx->getSheet(0)->getCell('B2')->getValue());
+        $this->assertEquals('Warga Luar', $tplWargaXlsx->getSheet(0)->getCell('B3')->getValue());
+        $this->assertEquals(
+            \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+            $tplWargaXlsx->getSheet(0)->getStyle('C2')->getNumberFormat()->getFormatCode()
+        );
+
+        // 3. Export Excel Barang & Warga menjaga format Text (@) pada Kode, NIK, No KK, No HP & patuh filter
+        $expWargaResp = $this->get(route('master.export', ['type' => 'warga', 'q' => 'Slamet']));
+        $expWargaResp->assertOk();
+        $expWargaXlsx = \PhpOffice\PhpSpreadsheet\IOFactory::load($expWargaResp->baseResponse->getFile()->getPathname());
+        $expSheet = $expWargaXlsx->getActiveSheet();
+        $this->assertEquals($existingNik, $expSheet->getCell('C2')->getValue());
+        $this->assertEquals(
+            \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+            $expSheet->getStyle('C2')->getNumberFormat()->getFormatCode()
+        );
+
+        // 4. Import Barang (2-stage: Preview tanpa ubah DB -> Commit upsert dengan abaikan error + generate log.txt)
+        $barangSpread = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $bs = $barangSpread->getActiveSheet();
+        $bs->fromArray([
+            ['kode_barcode', 'nama_barang *', 'kategori *', 'sumber_barang', 'satuan *', 'harga_beli', 'harga_jual *', 'stok_awal', 'stok_minimum', 'tanggal_kedaluwarsa', 'keterangan'],
+            ['', 'Gula Pasir Auto Kode 1Kg', 'Sembako & Pangan', 'UMKM', 'Pack', '15000', 'Rp 18.000', '25', '4', '2027-08-15', 'Auto SKU + Batch'],
+            ['SKU-EXIST-01', 'Minyak Goreng Baru 1L', 'Sembako & Pangan', 'AGRINAS', 'Pcs', '14500', '17500', '30', '6', '', 'Diupdate via upsert'],
+            ['BAD-01', '', 'Kategori Ngawur', 'AGRINAS', 'Pcs', '1000', '-50', '5', '2', '31-99-2026', 'Harus Error'],
+        ]);
+        $barangUploadPath = tempnam(sys_get_temp_dir(), 'imp_brg') . '.xlsx';
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($barangSpread))->save($barangUploadPath);
+        $uploadedBarang = new \Illuminate\Http\UploadedFile($barangUploadPath, 'import_barang_test.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+        $previewBarang = $this->post(route('master.import.preview', ['type' => 'barang']), [
+            'file' => $uploadedBarang,
+            'mode' => 'upsert',
+        ], ['Accept' => 'application/json']);
+
+        $previewBarang->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('summary.total', 3)
+            ->assertJsonPath('summary.new', 1)
+            ->assertJsonPath('summary.update', 1)
+            ->assertJsonPath('summary.error', 1);
+
+        // Pastikan sebelum commit data DB belum berubah
+        $this->assertDatabaseMissing('products', ['nama' => 'Gula Pasir Auto Kode 1Kg']);
+
+        // Commit tanpa ignore_errors ditolak
+        $this->postJson(route('master.import.commit', ['type' => 'barang']), [
+            'token' => $previewBarang->json('token'),
+            'ignore_errors' => false,
+        ])->assertStatus(422);
+
+        // Commit dengan ignore_errors = true berhasil + membuat ProductBatch & PriceHistory + log.txt
+        $commitBarang = $this->postJson(route('master.import.commit', ['type' => 'barang']), [
+            'token' => $previewBarang->json('token'),
+            'ignore_errors' => true,
+        ]);
+        $commitBarang->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('result.inserted', 1)
+            ->assertJsonPath('result.updated', 1)
+            ->assertJsonPath('result.skipped', 1);
+
+        $createdGula = \App\Models\Product::where('nama', 'Gula Pasir Auto Kode 1Kg')->first();
+        $this->assertNotNull($createdGula);
+        $this->assertStringStartsWith('BRG-', $createdGula->sku);
+        $this->assertDatabaseHas('product_batches', ['product_id' => $createdGula->id]);
+        $this->assertDatabaseHas('products', ['id' => $existingProduct->id, 'nama' => 'Minyak Goreng Baru 1L', 'harga_jual' => 17500]);
+        $this->assertDatabaseHas('product_price_histories', ['product_id' => $existingProduct->id, 'harga_jual_baru' => 17500]);
+
+        $barangLogName = $commitBarang->json('result.log_filename');
+        $logResp = $this->get(route('master.import.log', ['filename' => $barangLogName]));
+        $logResp->assertOk();
+        $logContent = file_get_contents($logResp->baseResponse->getFile()->getPathname());
+        $this->assertStringContainsString('Gula Pasir Auto Kode 1Kg', $logContent);
+        $this->assertStringContainsString('GAGAL / DILEWATI', $logContent);
+        @unlink(\App\Services\MasterExcelService::logDirectory() . '/' . $barangLogName);
+        @unlink($barangUploadPath);
+
+        // 5. Import Warga (Insert Only menolak duplikat NIK; Upsert memperbarui via nik_hash + normalisasi No HP & Warga Luar)
+        $wargaSpread = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $ws = $wargaSpread->getActiveSheet();
+        $ws->fromArray([
+            ['nama_lengkap *', 'jenis_warga *', 'nik *', 'no_kk', 'no_hp', 'rt', 'rw', 'alamat', 'kategori_penerima', 'status_aktif'],
+            ['Kartini Baru', 'Warga Desa', '3328109988776655', '3328101122334466', '+6281399887766', '03', '02', 'Dusun Tengah', 'Anggota Koperasi', 'Aktif'],
+            ['Slamet Diupdate', 'Warga Desa', $existingNik, '', '085211223344', '01', '02', 'Dusun Krajan', 'Petani e-RDKK', 'Aktif'],
+            ['Warga Luar Tanpa Alamat', 'Warga Luar', '3328104455667788', '', '081111222333', '', '', '', 'Umum', 'Aktif'],
+            ['NIK Salah Digit', 'Warga Desa', '3328101234', '', '', '', '', '', '', 'Aktif'],
+        ]);
+        // Set kolom NIK & No KK sebagai string agar tidak hilang presisi
+        $ws->setCellValueExplicit('C2', '3328109988776655', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $ws->setCellValueExplicit('D2', '3328101122334466', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $ws->setCellValueExplicit('C3', $existingNik, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $ws->setCellValueExplicit('C4', '3328104455667788', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+
+        $wargaUploadPath = tempnam(sys_get_temp_dir(), 'imp_wrg') . '.xlsx';
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($wargaSpread))->save($wargaUploadPath);
+        $uploadedWarga = new \Illuminate\Http\UploadedFile($wargaUploadPath, 'import_warga_test.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+        // Mode upsert -> Kartini = new, Slamet = update, 2 baris error (Warga Luar tanpa alamat, NIK 10 digit)
+        $previewWarga = $this->post(route('master.import.preview', ['type' => 'warga']), [
+            'file' => $uploadedWarga,
+            'mode' => 'upsert',
+        ], ['Accept' => 'application/json']);
+
+        $previewWarga->assertOk()
+            ->assertJsonPath('summary.total', 4)
+            ->assertJsonPath('summary.new', 1)
+            ->assertJsonPath('summary.update', 1)
+            ->assertJsonPath('summary.error', 2);
+
+        $commitWarga = $this->postJson(route('master.import.commit', ['type' => 'warga']), [
+            'token' => $previewWarga->json('token'),
+            'ignore_errors' => true,
+        ]);
+        $commitWarga->assertOk()
+            ->assertJsonPath('result.inserted', 1)
+            ->assertJsonPath('result.updated', 1)
+            ->assertJsonPath('result.skipped', 2);
+
+        $this->assertDatabaseHas('customers', [
+            'nik_hash' => $crypto->hash('3328109988776655'),
+            'no_whatsapp' => '081399887766',
+            'is_anggota_koperasi' => true,
+        ]);
+        $this->assertDatabaseHas('customers', [
+            'id' => $existingCustomer->id,
+            'nama_lengkap' => 'Slamet Diupdate',
+            'is_petani_erdkk' => true,
+        ]);
+
+        // Path traversal guard pada download log
+        $this->get('/master/import/log/../../.env')->assertNotFound();
+
+        $wargaLogName = $commitWarga->json('result.log_filename');
+        @unlink(\App\Services\MasterExcelService::logDirectory() . '/' . $wargaLogName);
+        @unlink($wargaUploadPath);
+    }
+
+    public function test_stb_conversion_banner_calculator_last_ratio_and_confirm_dialog(): void
+    {
+        $this->withoutVite();
+
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_stb_conv']);
+        $unitPcs = \App\Models\Unit::firstOrCreate(['kode' => 'PCS'], ['nama' => 'Pcs', 'is_active' => true]);
+        $supplier = \App\Models\Supplier::firstOrCreate(
+            ['kode' => 'SUP-CONV-01'],
+            ['nama' => 'PT. Sumber Pangan Nusantara', 'kategori' => 'Umum', 'is_active' => true]
+        );
+        $product = \App\Models\Product::create([
+            'sku' => 'KOPI-GDJ-01',
+            'qr_payload' => 'KDKMP|KOPI-GDJ-01',
+            'nama' => 'Kopi Gadjah Sachet',
+            'sumber_barang' => 'UMKM',
+            'kategori' => 'Minuman & Konsumsi',
+            'unit_id' => $unitPcs->id,
+            'harga_beli' => 1200,
+            'harga_jual' => 1500,
+            'stok_jual' => 15,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager);
+
+        // 1. Halaman /stb memuat papan peringatan acuan satuan POS, kalkulator 2 & 3 tingkat, saran rasio & dialog konfirmasi
+        $this->get(route('stb.index'))
+            ->assertOk()
+            ->assertSee('Panduan Wajib Penerimaan Barang & Acuan Satuan POS', false)
+            ->assertSee('Acuan Satuan Terkecil POS')
+            ->assertSee('Konversi Satuan')
+            ->assertSee('2 Tingkat (Dus → POS)', false)
+            ->assertSee('3 Tingkat (Dus → Menengah → POS)', false)
+            ->assertSee('Gunakan rasio terakhir:')
+            ->assertSee('Konfirmasi Akhir Penerimaan Barang (STB)')
+            ->assertSee('Ya, Sudah Sesuai & Simpan', false)
+            ->assertSee('Periksa Ulang');
+
+        // 2. Simpan STB dengan rincian konversi 3 tingkat -> catatan konversi tersimpan di stb.catatan & rasio tersimpan per product_id
+        $this->post(route('stb.store'), [
+            'no_stb' => 'STB-CONV-2026-001',
+            'no_do' => 'DO-CONV-01',
+            'tanggal_terima' => '2026-12-08T10:00',
+            'supplier_id' => $supplier->id,
+            'catatan' => 'Pengiriman pagi dicek bersama sopir',
+            'items' => [
+                [
+                    'product_id' => $product->id,
+                    'qty_diterima' => 240,
+                    'harga_beli_satuan' => 1200,
+                    'kondisi_item' => 'Segel Utuh',
+                    'catatan_konversi' => 'Konversi: 2 Karton × 12 Renceng × 10 Pcs = 240 Pcs',
+                    'conv_preset' => [
+                        'level' => 3,
+                        'unit_besar' => 'Karton',
+                        'qty_besar' => 2,
+                        'isi_menengah' => 12,
+                        'unit_menengah' => 'Renceng',
+                        'isi_kecil' => 10,
+                    ],
+                ],
+            ],
+        ])->assertRedirect(route('stb.index'))->assertSessionHas('success');
+
+        $stb = \App\Models\Stb::where('no_stb', 'STB-CONV-2026-001')->first();
+        $this->assertNotNull($stb);
+        $this->assertStringContainsString('Kopi Gadjah Sachet', (string) $stb->catatan);
+        $this->assertStringContainsString('Konversi: 2 Karton × 12 Renceng × 10 Pcs = 240 Pcs', (string) $stb->catatan);
+        $this->assertDatabaseHas('stb_items', [
+            'stb_id' => $stb->id,
+            'product_id' => $product->id,
+            'qty_diterima' => 240,
+        ]);
+
+        // 2b. Format Cetak SURAT TERIMA BARANG menampilkan Jumlah/Satuan bertingkat level atas (2 Karton), Spesifikasi, Kondisi, Keterangan, & Dibuat/Diterima Oleh
+        $this->get(route('stb.pdf', $stb))
+            ->assertOk()
+            ->assertSee('SURAT TERIMA BARANG')
+            ->assertSee('No DO')
+            ->assertSee('No PO')
+            ->assertSee('Pengirim Barang')
+            ->assertSee('Alamat Pengirim')
+            ->assertSee('Penerima Barang')
+            ->assertSee('Spesifikasi')
+            ->assertSee('Kondisi')
+            ->assertSee('Keterangan')
+            ->assertSee('Karton')
+            ->assertSee('Segel Utuh')
+            ->assertSee('(Stok POS: 240 Pcs)')
+            ->assertSee('Dibuat Oleh,')
+            ->assertSee('Diterima Oleh,');
+
+        // 3. Kunjungan berikutnya ke /stb menerima riwayat konversi terakhir untuk product tersebut di view / Alpine
+        $nextPage = $this->get(route('stb.index'));
+        $nextPage->assertOk()
+            ->assertViewHas('lastConversions', function (array $conversions) use ($product) {
+                $c = $conversions[(string) $product->id] ?? null;
+                return is_array($c)
+                    && ($c['level'] ?? null) === 3
+                    && ($c['unit_besar'] ?? null) === 'Karton'
+                    && (float) ($c['isi_menengah'] ?? 0) === 12.0
+                    && ($c['unit_menengah'] ?? null) === 'Renceng'
+                    && (float) ($c['isi_kecil'] ?? 0) === 10.0;
+            })
+            ->assertSee('Renceng');
+    }
+
+    public function test_penjualan_open_and_close_shift_sweetalert2_confirmation_and_modal_awal(): void
+    {
+        $this->withoutVite();
+
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_shift_swal']);
+        $pmTunai = \App\Models\PaymentMethod::firstOrCreate(
+            ['nama' => 'Tunai Cash Test'],
+            ['tipe' => 'tunai', 'is_active' => true]
+        );
+        $unitPcs = \App\Models\Unit::firstOrCreate(['kode' => 'PCS'], ['nama' => 'Pcs', 'is_active' => true]);
+        $prod = \App\Models\Product::create([
+            'sku' => 'SHIFT-SWAL-01',
+            'qr_payload' => 'KDKMP|SHIFT-SWAL-01',
+            'nama' => 'Beras Uji Shift',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako & Pangan',
+            'unit_id' => $unitPcs->id,
+            'harga_beli' => 10000,
+            'harga_jual' => 12000,
+            'stok_jual' => 20,
+            'stok_kritis' => 2,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager);
+
+        // 1. Halaman /penjualan memuat script SweetAlert2 & konfirmasi Open Shift
+        $this->get(route('penjualan.index'))
+            ->assertOk()
+            ->assertSee('sweetalert2', false)
+            ->assertSee('Konfirmasi Buka Shift Kasir?')
+            ->assertSee('Ya, Buka Shift Sekarang')
+            ->assertSee('Batal / Cek Lagi')
+            ->assertSee('confirmOpenShiftForm');
+
+        // 2. Open Shift dengan Modal Awal Kas Rp 100.000
+        $this->post(route('penjualan.shift.open'), [
+            'tanggal' => now()->toDateString(),
+            'modal_awal' => 100000,
+        ])->assertRedirect(route('penjualan.index', ['tab' => 'tutup-shift']))
+            ->assertSessionHas('success');
+
+        $openShift = \App\Models\ShiftReconciliation::where('status', 'open')
+            ->whereDate('tanggal', now()->toDateString())
+            ->firstOrFail();
+        $this->assertStringContainsString('Modal Awal Kas: Rp 100.000', (string) $openShift->catatan);
+
+        // 3. Halaman Tutup Shift memuat ringkasan Modal Awal & dialog SweetAlert2 Close Shift
+        $this->get(route('penjualan.index', ['tab' => 'tutup-shift']))
+            ->assertOk()
+            ->assertSee('Konfirmasi Tutup Shift Kasir?')
+            ->assertSee('Ya, Tutup Shift Sekarang')
+            ->assertSee('Periksa Ulang')
+            ->assertSee('confirmCloseShiftForm')
+            ->assertSee('Modal Awal / Kas Awal:')
+            ->assertSee('Swal.showLoading', false);
+
+        // 4. Penjualan Tunai Rp 24.000 lalu Close Shift dengan uang fisik Rp 124.000 (100rb modal + 24rb tunai = selisih 0)
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-SWAL-001',
+            'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
+            'payment_method_id' => $pmTunai->id,
+            'uang_diterima' => 30000,
+            'items' => [['product_id' => $prod->id, 'qty' => 2]],
+        ])->assertRedirect();
+
+        $this->post(route('penjualan.shift.close'), [
+            'tanggal' => now()->toDateString(),
+            'shift_nama' => $openShift->shift_nama,
+            'tunai_fisik_laci' => 124000,
+            'catatan' => 'Laci cocok aman',
+        ])->assertRedirect(route('penjualan.index', ['tab' => 'tutup-shift']))
+            ->assertSessionHas('success');
+
+        $closedShift = $openShift->fresh();
+        $this->assertEquals('closed', $closedShift->status);
+        $this->assertEquals(0.0, (float) $closedShift->selisih);
+        $this->assertStringContainsString('Laci cocok aman', (string) $closedShift->catatan);
+    }
+
+    public function test_penjualan_external_app_proof_upload_compression_telegram_proxy_filter_and_storage_stats(): void
+    {
+        $this->withoutVite();
+
+        $cfg = app(\App\Services\DynamicConfigService::class);
+        $cfg->set('telegram_bot_token', '999999:TEST_BOT_TOKEN', 'text', 'telegram');
+        $cfg->set('telegram_chat_id', '-100999888777', 'text', 'telegram');
+
+        $photoSeq = 0;
+        \Illuminate\Support\Facades\Http::fake([
+            'https://api.telegram.org/bot*/sendPhoto' => function () use (&$photoSeq) {
+                $photoSeq++;
+                return \Illuminate\Support\Facades\Http::response([
+                    'ok' => true,
+                    'result' => [
+                        'message_id' => 500 + $photoSeq,
+                        'photo' => [
+                            ['file_id' => 'tg-proof-img-' . $photoSeq, 'file_size' => 142000],
+                        ],
+                    ],
+                ]);
+            },
+            'https://api.telegram.org/bot*/sendDocument' => function () use (&$photoSeq) {
+                $photoSeq++;
+                return \Illuminate\Support\Facades\Http::response([
+                    'ok' => true,
+                    'result' => [
+                        'message_id' => 600 + $photoSeq,
+                        'document' => [
+                            'file_id' => 'tg-proof-pdf-' . $photoSeq,
+                            'file_size' => 84500,
+                        ],
+                    ],
+                ]);
+            },
+            'https://api.telegram.org/bot*/getFile*' => \Illuminate\Support\Facades\Http::response([
+                'ok' => true,
+                'result' => ['file_path' => 'documents/proof.pdf'],
+            ]),
+            'https://api.telegram.org/file/bot*/documents/proof.pdf' => \Illuminate\Support\Facades\Http::response('%PDF-1.4 MOCK_PROOF_PDF', 200),
+            'https://api.telegram.org/bot*/deleteMessage' => \Illuminate\Support\Facades\Http::response(['ok' => true, 'result' => true]),
+        ]);
+
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_proof_test']);
+        $unitSak = \App\Models\Unit::firstOrCreate(['kode' => 'SAK'], ['nama' => 'Sak', 'is_active' => true]);
+        $pm = \App\Models\PaymentMethod::firstOrCreate(['nama' => 'Tunai Proof Test'], ['tipe' => 'tunai', 'is_active' => true]);
+
+        $pupuk = \App\Models\Product::create([
+            'sku' => 'UREA-PROOF-01',
+            'qr_payload' => 'KDKMP|UREA-PROOF-01',
+            'nama' => 'Pupuk Urea Subsidi 50Kg',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Pupuk Subsidi',
+            'is_subsidi' => true,
+            'is_pupuk_subsidi' => true,
+            'unit_id' => $unitSak->id,
+            'harga_beli' => 105000,
+            'harga_jual' => 112500,
+            'stok_jual' => 50,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        $petaniWithProof = \App\Models\Customer::create([
+            'nama_lengkap' => 'Pak Tani Berbukti',
+            'asal_wilayah' => 'Warga Desa',
+            'is_petani_erdkk' => true,
+            'nama_poktan' => 'Tani Makmur',
+            'is_active' => true,
+        ]);
+
+        $petaniMissingProof = \App\Models\Customer::create([
+            'nama_lengkap' => 'Pak Tani Belum Upload',
+            'asal_wilayah' => 'Warga Desa',
+            'is_petani_erdkk' => true,
+            'nama_poktan' => 'Subur Jaya',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager);
+        $this->post(route('penjualan.shift.open'), ['tanggal' => now()->toDateString()])->assertRedirect();
+
+        // Buat gambar GD ukuran > 1600px untuk menguji resize proporsional & kompresi <= 2MB
+        $img = imagecreatetruecolor(2000, 1000);
+        ob_start();
+        imagejpeg($img, null, 95);
+        $imgBin = (string) ob_get_clean();
+        imagedestroy($img);
+        $imgPath = tempnam(sys_get_temp_dir(), 'proof_img') . '.jpg';
+        file_put_contents($imgPath, $imgBin);
+
+        $pdfPath = tempnam(sys_get_temp_dir(), 'proof_pdf') . '.pdf';
+        file_put_contents($pdfPath, '%PDF-1.4 Test Proof Document Content');
+
+        $uploadedImg = new \Illuminate\Http\UploadedFile($imgPath, 'struk_ipubers.jpg', 'image/jpeg', null, true);
+        $uploadedPdf = new \Illuminate\Http\UploadedFile($pdfPath, 'berita_acara.pdf', 'application/pdf', null, true);
+
+        // 1. Transaksi POS pertama langsung melampirkan 1 foto + 1 PDF (iPubers)
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-PRF-001',
+            'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
+            'customer_id' => $petaniWithProof->id,
+            'payment_method_id' => $pm->id,
+            'uang_diterima' => 112500,
+            'external_app_source' => 'iPubers',
+            'external_ref_number' => 'IPB-2026-888',
+            'proof_files' => [$uploadedImg, $uploadedPdf],
+            'items' => [['product_id' => $pupuk->id, 'qty' => 1]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        // Transaksi ke-2 tanpa bukti untuk menguji filter "Belum Ada Bukti"
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-PRF-002',
+            'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
+            'customer_id' => $petaniMissingProof->id,
+            'payment_method_id' => $pm->id,
+            'uang_diterima' => 112500,
+            'items' => [['product_id' => $pupuk->id, 'qty' => 1]],
+        ])->assertRedirect();
+
+        $sale1 = \App\Models\Sale::where('no_nota', 'INV-PRF-001')->firstOrFail();
+        $this->assertEquals('iPubers', $sale1->external_app_source);
+        $this->assertEquals('IPB-2026-888', $sale1->external_ref_number);
+        $this->assertCount(2, $sale1->proof_files);
+        $this->assertEquals(142000 + 84500, (int) $sale1->total_proof_size);
+
+        \Illuminate\Support\Facades\Http::assertSent(function ($req) {
+            return str_contains($req->url(), '/sendPhoto')
+                && str_contains((string) $req->body(), 'BUKTI TRANSAKSI')
+                && str_contains((string) $req->body(), 'INV-PRF-001')
+                && str_contains((string) $req->body(), 'Pak Tani Berbukti')
+                && str_contains((string) $req->body(), 'iPubers');
+        });
+
+        // 2. Upload susulan 3 file berhasil (total jadi 5/5), tetapi file ke-6 ditolak
+        $extras = [];
+        for ($n = 1; $n <= 3; $n++) {
+            $p = tempnam(sys_get_temp_dir(), 'ext') . '.pdf';
+            file_put_contents($p, "%PDF-1.4 Extra {$n}");
+            $extras[] = new \Illuminate\Http\UploadedFile($p, "extra_{$n}.pdf", 'application/pdf', null, true);
+        }
+
+        $this->postJson(route('penjualan.proof.upload', $sale1), [
+            'external_app_source' => 'Subsidi Tepat Pertamina',
+            'external_ref_number' => 'PERTA-999',
+            'proof_files' => $extras,
+        ])->assertOk()->assertJsonPath('sale.proof_count', 5);
+
+        $p6 = tempnam(sys_get_temp_dir(), 'ext6') . '.pdf';
+        file_put_contents($p6, '%PDF-1.4 Sixth');
+        $file6 = new \Illuminate\Http\UploadedFile($p6, 'ke_enam.pdf', 'application/pdf', null, true);
+
+        $this->postJson(route('penjualan.proof.upload', $sale1), [
+            'external_app_source' => 'Subsidi Tepat Pertamina',
+            'proof_files' => [$file6],
+        ])->assertStatus(422);
+
+        // 3. Validasi PDF > 5 MB ditolak
+        $sale2 = \App\Models\Sale::where('no_nota', 'INV-PRF-002')->firstOrFail();
+        $bigPdfPath = tempnam(sys_get_temp_dir(), 'bigpdf') . '.pdf';
+        file_put_contents($bigPdfPath, str_repeat('A', (5 * 1024 * 1024) + 2048));
+        $bigPdf = new \Illuminate\Http\UploadedFile($bigPdfPath, 'oversized.pdf', 'application/pdf', null, true);
+        $this->postJson(route('penjualan.proof.upload', $sale2), [
+            'external_app_source' => 'iPubers',
+            'proof_files' => [$bigPdf],
+        ])->assertStatus(422);
+
+        // 4. Filter cepat di tab riwayat-konsumen (Sudah Ada Bukti vs Belum Ada Bukti) + filter tanggal & paginasi modal
+        $this->get(route('penjualan.index', ['tab' => 'riwayat-konsumen', 'proof_status' => 'has_proof']))
+            ->assertOk()
+            ->assertSee('Pak Tani Berbukti')
+            ->assertDontSee('Pak Tani Belum Upload')
+            ->assertSee('5/5 File')
+            ->assertSee('modalDateFrom', false)
+            ->assertSee('modalDateTo', false)
+            ->assertSee('modalPerPage', false)
+            ->assertSee('tanggal_iso', false);
+
+        $this->get(route('penjualan.index', ['tab' => 'riwayat-konsumen', 'proof_status' => 'missing_proof']))
+            ->assertOk()
+            ->assertSee('Pak Tani Belum Upload')
+            ->assertDontSee('Pak Tani Berbukti')
+            ->assertSee('Belum Ada Bukti');
+
+        // 5. Proxy viewer & download stream dari Telegram Cloud
+        $pdfProofId = $sale1->fresh()->proof_files[1]['id'];
+        $streamResp = $this->get(route('penjualan.proof.stream', ['sale' => $sale1, 'proofId' => $pdfProofId]));
+        $streamResp->assertOk();
+        $this->assertEquals('%PDF-1.4 MOCK_PROOF_PDF', $streamResp->getContent());
+
+        // 6. Sinkronisasi StorageDiagnosticService menghitung proof_files penjualan
+        $tgStats = app(\App\Services\StorageDiagnosticService::class)->getTelegramArchiveStats();
+        $this->assertGreaterThanOrEqual(5, $tgStats['operational_count']);
+        $this->assertGreaterThanOrEqual(142000 + (84500 * 4), $tgStats['operational_bytes']);
+
+        // 7. Hapus 1 file bukti memanggil deleteMessage Telegram & mengurangi total_proof_size
+        $this->deleteJson(route('penjualan.proof.delete', ['sale' => $sale1, 'proofId' => $pdfProofId]))
+            ->assertOk()
+            ->assertJsonPath('sale.proof_count', 4);
+
+        \Illuminate\Support\Facades\Http::assertSent(fn ($req) => str_contains($req->url(), '/deleteMessage'));
+
+        foreach ([$imgPath, $pdfPath, $p6, $bigPdfPath] as $tmp) {
+            @unlink($tmp);
+        }
+        foreach ($extras as $ex) {
+            @unlink($ex->getRealPath());
+        }
+    }
+
+    public function test_master_konsumen_scan_ktp_kk_match_preview_and_save_one_by_one(): void
+    {
+        $this->withoutVite();
+
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_scan_ktp_kk']);
+        $crypto = app(\App\Services\SecurityCryptoService::class);
+        app(\App\Services\DynamicConfigService::class)->set('gerai_kelurahan_nama', 'Lawatan', 'text', 'identitas');
+
+        $existingNik = '3328101204800002';
+        $existingCustomer = \App\Models\Customer::create([
+            'nama_lengkap' => 'Ahmad Darmawan',
+            'asal_wilayah' => 'Warga Desa',
+            'no_whatsapp' => '081299990001',
+            'nik_encrypted' => $crypto->encrypt($existingNik),
+            'nik_hash' => $crypto->hash($existingNik),
+            'nik_masked' => $crypto->mask($existingNik),
+            'alamat_singkat' => 'Dusun Krajan, RT 01 / RW 02',
+            'is_anggota_koperasi' => true,
+            'nomor_anggota' => 'ANG-099',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager);
+
+        // 1. Halaman /master?tab=konsumen memuat tombol Scan KTP / KK & modal antrean 1 per 1
+        $this->get(route('master.index', ['tab' => 'konsumen']))
+            ->assertOk()
+            ->assertSee('Scan KTP / KK')
+            ->assertSee('open-ktp-kk-scan')
+            ->assertSee('ktpKkScanModal')
+            ->assertSee('CamScanner')
+            ->assertSee('CPU dan RAM dalam jumlah banyak')
+            ->assertSee('Verifikasi 1 per 1');
+
+        // 2. Scan KTP warga baru (termasuk toleransi OCR noise huruf O->0 di NIK) & deteksi Kel/Desa Lawatan -> Warga Desa
+        $ktpText = <<<'TXT'
+PROVINSI JAWA TENGAH
+KABUPATEN TEGAL
+NIK : 33281054O8850007
+Nama : SITI MARFUATUN
+Tempat/Tgl Lahir : TEGAL, 14-08-1985
+Alamat : JL. MELATI NO. 10
+RT/RW : 003/002
+Kel/Desa : LAWATAN
+Kecamatan : DUKUHTURI
+TXT;
+
+        $parseKtpResp = $this->postJson(route('master.konsumen.scan.parse'), [
+            'raw_text' => $ktpText,
+            'doc_type' => 'ktp',
+        ]);
+        $parseKtpResp->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('data.doc_type', 'ktp')
+            ->assertJsonPath('data.candidates.0.nik', '3328105408850007')
+            ->assertJsonPath('data.candidates.0.nama_lengkap', 'Siti Marfuatun')
+            ->assertJsonPath('data.candidates.0.asal_wilayah', 'Warga Desa')
+            ->assertJsonPath('data.candidates.0.db_match.status', 'new');
+
+        // 3. Scan Kartu Keluarga (KK) berisi 2 anggota: 1 sudah terdaftar (exact_nik) & 1 anggota baru (new)
+        $kkText = <<<'TXT'
+KARTU KELUARGA
+No. 3328101001100088
+Alamat : DUSUN TIMUR
+RT/RW : 001/002
+Desa/Kelurahan : LAWATAN
+Kecamatan : DUKUHTURI
+1 AHMAD DARMAWAN 3328101204800002 LAKI-LAKI
+2 RATNA DEWI 3328105506850009 PEREMPUAN
+TXT;
+
+        $parseKkResp = $this->postJson(route('master.konsumen.scan.parse'), [
+            'raw_text' => $kkText,
+            'doc_type' => 'kk',
+        ]);
+        $parseKkResp->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('data.doc_type', 'kk')
+            ->assertJsonPath('data.no_kk', '3328101001100088')
+            ->assertJsonCount(2, 'data.candidates')
+            ->assertJsonPath('data.candidates.0.nik', $existingNik)
+            ->assertJsonPath('data.candidates.0.kk', '3328101001100088')
+            ->assertJsonPath('data.candidates.0.db_match.status', 'exact_nik')
+            ->assertJsonPath('data.candidates.0.db_match.matched.id', $existingCustomer->id)
+            ->assertJsonPath('data.candidates.1.nama_lengkap', 'Ratna Dewi')
+            ->assertJsonPath('data.candidates.1.nik', '3328105506850009')
+            ->assertJsonPath('data.candidates.1.db_match.status', 'new');
+
+        // 4. Cek ulang pencocokan DB (matchSingle) ketika nama mirip dimasukkan tanpa NIK
+        $this->postJson(route('master.konsumen.scan.match'), [
+            'nik' => '',
+            'nama_lengkap' => 'Ahmad Darma',
+        ])->assertOk()
+            ->assertJsonPath('db_match.status', 'name_similar')
+            ->assertJsonPath('db_match.matched.id', $existingCustomer->id);
+
+        // 5. Simpan 1 per 1:
+        // Orang ke-1: mode 'create' dengan NIK duplikat ditolak (422)
+        $this->postJson(route('master.konsumen.scan.save'), [
+            'save_mode' => 'create',
+            'nama_lengkap' => 'Ahmad Darmawan',
+            'asal_wilayah' => 'Warga Desa',
+            'nik' => $existingNik,
+            'kk' => '3328101001100088',
+        ])->assertStatus(422);
+
+        // Orang ke-1: mode 'update' memperbarui No KK & menambahkan status Petani e-RDKK pada record yang sudah ada
+        $this->postJson(route('master.konsumen.scan.save'), [
+            'save_mode' => 'update',
+            'target_customer_id' => $existingCustomer->id,
+            'nama_lengkap' => 'Ahmad Darmawan',
+            'asal_wilayah' => 'Warga Desa',
+            'nik' => $existingNik,
+            'kk' => '3328101001100088',
+            'no_whatsapp' => '081299990001',
+            'alamat_singkat' => 'DUSUN TIMUR, RT 01 / RW 02, Desa Lawatan, Kec. Dukuhturi',
+            'is_anggota_koperasi' => true,
+            'nomor_anggota' => 'ANG-099',
+            'is_petani_erdkk' => true,
+            'nama_poktan' => 'Poktan Sejahtera',
+        ])->assertOk()->assertJsonPath('action', 'updated');
+
+        $updated = $existingCustomer->fresh();
+        $this->assertEquals('3328101001100088', $crypto->decrypt($updated->kk_encrypted));
+        $this->assertTrue((bool) $updated->is_petani_erdkk);
+        $this->assertEquals('Poktan Sejahtera', $updated->nama_poktan);
+
+        // Orang ke-2: simpan sebagai konsumen baru terenkripsi AES-256
+        $this->postJson(route('master.konsumen.scan.save'), [
+            'save_mode' => 'create',
+            'nama_lengkap' => 'Ratna Dewi',
+            'asal_wilayah' => 'Warga Desa',
+            'nik' => '3328105506850009',
+            'kk' => '3328101001100088',
+            'alamat_singkat' => 'DUSUN TIMUR, RT 01 / RW 02, Desa Lawatan, Kec. Dukuhturi',
+            'is_anggota_koperasi' => true,
+        ])->assertOk()->assertJsonPath('action', 'created');
+
+        $this->assertDatabaseHas('customers', [
+            'nik_hash' => $crypto->hash('3328105506850009'),
+            'nama_lengkap' => 'Ratna Dewi',
+            'is_anggota_koperasi' => true,
+        ]);
+    }
+
+    public function test_stb_excel_export_template_2stage_import_grouped_and_flow(): void
+    {
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'manajer_stb_xlsx']);
+        $this->actingAs($manager);
+
+        // 1. Halaman /stb menampilkan menu Export, Template, Import & alur QC Droping -> Stok Gudang -> POS
+        $this->get(route('stb.index'))
+            ->assertOk()
+            ->assertSee('Export .xlsx')
+            ->assertSee('Template')
+            ->assertSee('Import Excel')
+            ->assertSee('Panduan Wajib Penerimaan Barang & Acuan Satuan POS', false)
+            ->assertSee('QC Droping &amp; Gudang', false);
+
+        // 2. Unduh Template .xlsx -> 2 sheet ('Template Import STB' & 'Panduan Pengisian STB')
+        $tplRes = $this->get(route('stb.template'))->assertOk();
+        $tplFile = tempnam(sys_get_temp_dir(), 'tpl_stb_') . '.xlsx';
+        file_put_contents($tplFile, $tplRes->baseResponse->getFile()->getContent());
+        $tplBook = \PhpOffice\PhpSpreadsheet\IOFactory::load($tplFile);
+        $this->assertSame(2, $tplBook->getSheetCount());
+        $this->assertSame('Template Import STB', $tplBook->getSheet(0)->getTitle());
+        $this->assertSame('Panduan Pengisian STB', $tplBook->getSheet(1)->getTitle());
+        @unlink($tplFile);
+
+        // 3. Siapkan Supplier & 2 Produk dengan stok awal tercatat
+        $supplier = Supplier::where('is_active', true)->firstOrFail();
+        $prod1 = Product::where('sku', 'AGR-SPHP-5KG')->firstOrFail();
+        $unitPcs = Unit::firstOrFail();
+        $prod2 = Product::create([
+            'sku' => 'TST-KOPI-01',
+            'barcode' => '8991002003004',
+            'nama' => 'Kopi Test Sachet',
+            'kategori' => 'Minuman',
+            'sumber_barang' => 'Mandiri',
+            'unit_id' => $unitPcs->id,
+            'harga_beli' => 1100,
+            'harga_jual' => 1500,
+            'stok_gudang' => 10,
+            'stok_jual' => 5,
+            'min_stok' => 5,
+            'is_active' => true,
+        ]);
+        $awalGudang1 = (float) $prod1->stok_gudang;
+        $awalPos1 = (float) $prod1->stok_jual;
+
+        // Bangun file Excel STB uji (4 baris data: 2 grouped under STB-XLS-100, 1 auto-no, 1 error SKU)
+        $uploadBook = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $uploadBook->getActiveSheet();
+        $headers = [
+            'no_stb', 'no_do', 'no_po', 'tanggal_terima *', 'penyalur *', 'sku_barcode *',
+            'jumlah_atas', 'satuan_atas', 'isi_menengah', 'satuan_menengah', 'isi_satuan_pos',
+            'qty_pos *', 'harga_beli_satuan', 'kondisi', 'kode_batch', 'expired_date', 'keterangan',
+        ];
+        foreach ($headers as $i => $h) {
+            $sheet->setCellValue(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i + 1) . '1', $h);
+        }
+        $rows = [
+            // Row 2: 3-tier conversion 2 Karton x 12 Renceng x 10 = 240, qty_pos blank -> auto computed!
+            ['STB-XLS-100', 'DO-XLS-01', 'PO-XLS-01', '2026-12-08 09:15', $supplier->nama, $prod2->sku, 2, 'Karton', 12, 'Renceng', 10, '', 1150, 'Segel Utuh', 'BCH-XLS-1', '2027-09-30', 'Kopi konversi 3 tingkat'],
+            // Row 3: same no_stb STB-XLS-100 -> grouped into same STB! Direct qty_pos = 15
+            ['STB-XLS-100', 'DO-XLS-01', 'PO-XLS-01', '2026-12-08 09:15', $supplier->nama, $prod1->sku, '', '', '', '', '', 15, 58000, 'Baik', 'BCH-XLS-2', '2027-10-15', 'Beras langsung POS'],
+            // Row 4: blank no_stb -> auto-generated unique no_stb
+            ['', 'DO-XLS-02', '', '2026-12-08 10:00', $supplier->nama, $prod1->sku, 1, 'Bal', '', '', 5, 5, 57500, 'Baik', '', '', 'Konversi 2 tingkat'],
+            // Row 5: invalid SKU -> error row
+            ['STB-XLS-ERR', 'DO-ERR', '', '2026-12-08 11:00', $supplier->nama, 'SKU-TIDAK-ADA', '', '', '', '', '', 10, 1000, 'Baik', '', '', 'Harus gagal'],
+        ];
+        foreach ($rows as $rIdx => $vals) {
+            $excelRow = $rIdx + 2;
+            foreach ($vals as $cIdx => $v) {
+                $sheet->setCellValue(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($cIdx + 1) . $excelRow, $v);
+            }
+        }
+        $uploadPath = tempnam(sys_get_temp_dir(), 'upload_stb_') . '.xlsx';
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($uploadBook))->save($uploadPath);
+        $uploadedFile = new \Illuminate\Http\UploadedFile(
+            $uploadPath,
+            'import_stb_test.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            null,
+            true
+        );
+
+        // 4. Tahap 1 Preview
+        $prevRes = $this->post(route('stb.import.preview'), [
+            'file' => $uploadedFile,
+            'mode' => 'skip_existing',
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('summary.total', 4)
+            ->assertJsonPath('summary.valid', 3)
+            ->assertJsonPath('summary.stb_count', 2)
+            ->assertJsonPath('summary.error', 1)
+            ->assertJsonPath('rows.0.status', 'valid')
+            ->assertJsonPath('rows.0.display.kemasan_atas', '2 Karton')
+            ->assertJsonPath('rows.0.payload.qty_pos', 240)
+            ->assertJsonPath('rows.3.status', 'error');
+
+        $token = $prevRes->json('token');
+        @unlink($uploadPath);
+
+        // 5a. Tahap 2 Commit tanpa ignore_errors wajib ditolak (422)
+        $this->postJson(route('stb.import.commit'), [
+            'token' => $token,
+            'ignore_errors' => false,
+        ])->assertStatus(422);
+
+        // 5b. Tahap 2 Commit dengan ignore_errors = true berhasil dalam transaksi
+        $commitRes = $this->postJson(route('stb.import.commit'), [
+            'token' => $token,
+            'ignore_errors' => true,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('result.created_stbs', 2)
+            ->assertJsonPath('result.created_items', 3)
+            ->assertJsonPath('result.skipped', 1);
+
+        $logFilename = $commitRes->json('result.log_filename');
+        $logRes = $this->get(route('stb.import.log', ['filename' => $logFilename]))->assertOk();
+        $logContent = $logRes->baseResponse->getFile()->getContent();
+        $this->assertStringContainsString('STB-XLS-100', $logContent);
+        $this->assertStringContainsString('SKU-TIDAK-ADA', $logContent);
+        @unlink(\App\Services\MasterExcelService::logDirectory() . '/' . $logFilename);
+
+        // 6. Verifikasi flow: STB berstatus 'pending', qty_diterima = 240 di DB, stok gudang/POS belum berubah sebelum QC
+        $stb = Stb::with('items')->where('no_stb', 'STB-XLS-100')->firstOrFail();
+        $this->assertSame('pending', $stb->qc_status);
+        $this->assertCount(2, $stb->items);
+        $itemKopi = $stb->items->firstWhere('product_id', $prod2->id);
+        $itemBeras = $stb->items->firstWhere('product_id', $prod1->id);
+        $this->assertEquals(240.0, (float) $itemKopi->qty_diterima);
+        $this->assertEquals(15.0, (float) $itemBeras->qty_diterima);
+        $this->assertEquals(10.0, (float) $prod2->fresh()->stok_gudang);
+        $this->assertEquals(5.0, (float) $prod2->fresh()->stok_jual);
+
+        // Cetak PDF STB menampilkan kemasan tingkat atas (2 Karton) sementara DB menyimpan qty kecil (240)
+        $this->get(route('stb.pdf', $stb))
+            ->assertOk()
+            ->assertSee('SURAT TERIMA BARANG')
+            ->assertSee('Karton')
+            ->assertSee('2');
+
+        // 7. Export .xlsx memuat hasil import STB-XLS-100
+        $expRes = $this->get(route('stb.export', ['q' => 'STB-XLS-100']))->assertOk();
+        $expFile = tempnam(sys_get_temp_dir(), 'exp_stb_') . '.xlsx';
+        file_put_contents($expFile, $expRes->baseResponse->getFile()->getContent());
+        $expBook = \PhpOffice\PhpSpreadsheet\IOFactory::load($expFile);
+        $expSheet = $expBook->getActiveSheet();
+        $this->assertSame('STB-XLS-100', (string) $expSheet->getCell('A2')->getValue());
+        $this->assertSame('240', (string) $expSheet->getCell('J2')->getValue());
+        @unlink($expFile);
+
+        // 8. Selesaikan QC Droping -> Stok Gudang bertambah sesuai qty kecil POS, lalu transfer ke Etalase POS
+        $this->post(route('qc.submit', $stb), [
+            'catatan' => 'QC Import Excel Lengkap',
+            'items' => [
+                $itemKopi->id => ['qty_baik' => 240, 'qty_rusak' => 0],
+                $itemBeras->id => ['qty_baik' => 15, 'qty_rusak' => 0],
+            ],
+        ])->assertRedirect();
+
+        $this->assertSame('completed', $stb->fresh()->qc_status);
+        $this->assertEquals(250.0, (float) $prod2->fresh()->stok_gudang);
+        $this->assertEquals(5.0, (float) $prod2->fresh()->stok_jual);
+        $this->assertEquals($awalGudang1 + 15.0, (float) $prod1->fresh()->stok_gudang);
+        $this->assertEquals($awalPos1, (float) $prod1->fresh()->stok_jual);
+
+        // Transfer sebagian stok gudang Kopi ke Etalase POS
+        $this->post(route('qc.transfer-display', $prod2), ['qty' => 40])->assertRedirect();
+        $this->assertEquals(210.0, (float) $prod2->fresh()->stok_gudang);
+        $this->assertEquals(45.0, (float) $prod2->fresh()->stok_jual);
+    }
+
+    public function test_riwayat_keluar_masuk_barang_filters_modal_pagination_and_export(): void
+    {
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'manajer_riwayat']);
+        $this->actingAs($manager);
+
+        $supplier = Supplier::where('is_active', true)->firstOrFail();
+        $unitPcs = Unit::firstOrFail();
+        $payMethod = PaymentMethod::where('is_active', true)->firstOrFail();
+        $crypto = app(SecurityCryptoService::class);
+        $buyerNik = '3328012345670099';
+        $buyer = Customer::create([
+            'nama_lengkap' => 'Siti Petani Subsidi',
+            'asal_wilayah' => 'Warga Desa',
+            'no_whatsapp' => '081234567890',
+            'nik_encrypted' => $crypto->encrypt($buyerNik),
+            'nik_hash' => $crypto->hash($buyerNik),
+            'nik_masked' => $crypto->mask($buyerNik),
+            'alamat_singkat' => 'RT 02 / RW 01 Desa Lawatan',
+            'is_anggota_koperasi' => true,
+            'nomor_anggota' => 'ANG-777',
+            'is_petani_erdkk' => true,
+            'nama_poktan' => 'Poktan Makmur',
+            'is_active' => true,
+        ]);
+
+        // Buat 2 produk: 1 Pupuk Subsidi (untuk tes filter subsidi + masuk + keluar + transfer), 1 Non-Subsidi
+        $pupuk = Product::create([
+            'sku' => 'PPK-RIWAYAT-01',
+            'barcode' => '8990001112223',
+            'nama' => 'Pupuk Urea Subsidi Uji',
+            'kategori' => 'Pupuk',
+            'sumber_barang' => 'AGRINAS',
+            'is_subsidi' => true,
+            'is_pupuk_subsidi' => true,
+            'unit_id' => $unitPcs->id,
+            'harga_beli' => 90000,
+            'harga_jual' => 112500,
+            'stok_gudang' => 0,
+            'stok_jual' => 0,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+        $nonSubsidi = Product::create([
+            'sku' => 'NON-RIWAYAT-02',
+            'nama' => 'Minyak Goreng Biasa Uji',
+            'kategori' => 'Sembako',
+            'sumber_barang' => 'UMKM',
+            'is_subsidi' => false,
+            'is_pupuk_subsidi' => false,
+            'unit_id' => $unitPcs->id,
+            'harga_beli' => 14000,
+            'harga_jual' => 17000,
+            'stok_gudang' => 10,
+            'stok_jual' => 5,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        // 1. Masuk via STB -> lolos QC Droping -> Transfer ke Etalase POS
+        $this->post(route('stb.store'), [
+            'no_stb' => 'STB-RWY-001',
+            'no_do' => 'DO-RWY-1',
+            'no_po' => 'PO-RWY-1',
+            'tanggal_terima' => now()->format('Y-m-d H:i:s'),
+            'supplier_id' => $supplier->id,
+            'items' => [
+                [
+                    'product_id' => $pupuk->id,
+                    'qty_diterima' => 50,
+                    'harga_beli_satuan' => 90000,
+                    'kode_batch' => 'BCH-RWY-01',
+                    'catatan_konversi' => 'Konversi: 5 Bal × 10 Sak = 50 Sak',
+                    'conv_preset' => [
+                        'level' => 2,
+                        'unit_besar' => 'Bal',
+                        'qty_besar' => 5,
+                        'isi_kecil' => 10,
+                    ],
+                ],
+            ],
+        ])->assertRedirect();
+
+        $stb = Stb::with('items')->where('no_stb', 'STB-RWY-001')->firstOrFail();
+        $stbItem = $stb->items->first();
+        $this->post(route('qc.submit', $stb), [
+            'catatan' => 'Lolos QC 50 Sak',
+            'items' => [
+                $stbItem->id => ['qty_baik' => 50, 'qty_rusak' => 0],
+            ],
+        ])->assertRedirect();
+
+        $this->post(route('qc.transfer-display', $pupuk), ['qty' => 20])->assertRedirect();
+
+        // 2. Keluar via 2 Penjualan POS (menguji riwayat keluar dengan pembeli + paginasi)
+        $this->post(route('penjualan.shift.open'), [
+            'tanggal' => now()->toDateString(),
+            'modal_awal' => 100000,
+        ])->assertRedirect()->assertSessionHas('success');
+        for ($i = 1; $i <= 2; $i++) {
+            $this->post(route('penjualan.store'), [
+                'no_nota' => "INV-RWY-00{$i}",
+                'tanggal_transaksi' => now()->addMinutes($i)->format('Y-m-d H:i:s'),
+                'customer_id' => $buyer->id,
+                'payment_method_id' => $payMethod->id,
+                'uang_diterima' => 225000,
+                'musim_tanam' => 'MT 1',
+                'status_pengambilan_pupuk' => 'Diambil Langsung',
+                'external_app_source' => 'iPubers',
+                'external_ref_number' => "IPB-00{$i}",
+                'items' => [
+                    ['product_id' => $pupuk->id, 'qty' => 2, 'harga_satuan' => 112500],
+                ],
+            ])->assertRedirect()->assertSessionHas('success');
+        }
+
+        // 3. Halaman /riwayat-barang dengan filter subsidi & Select2 product_id
+        $this->get(route('riwayat-barang.index', [
+            'subsidi' => 'pupuk_subsidi',
+            'start_date' => now()->startOfMonth()->toDateString(),
+            'end_date' => now()->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertSee('Riwayat Keluar Masuk Barang')
+            ->assertSee('Filter Barang (Select2)')
+            ->assertSee('Pupuk Urea Subsidi Uji')
+            ->assertViewHas('rows', function ($rows) {
+                $skus = collect($rows->items())->map(fn ($r) => $r['product']->sku)->all();
+                return in_array('PPK-RIWAYAT-01', $skus, true)
+                    && ! in_array('NON-RIWAYAT-02', $skus, true);
+            });
+
+        // Filter Non-Subsidi tidak menampilkan pupuk subsidi di tabel
+        $this->get(route('riwayat-barang.index', ['subsidi' => 'non_subsidi']))
+            ->assertOk()
+            ->assertSee('Minyak Goreng Biasa Uji')
+            ->assertViewHas('rows', function ($rows) {
+                $skus = collect($rows->items())->map(fn ($r) => $r['product']->sku)->all();
+                return in_array('NON-RIWAYAT-02', $skus, true)
+                    && ! in_array('PPK-RIWAYAT-01', $skus, true);
+            });
+
+        // 4. Endpoint JSON Riwayat Detail Modal dengan Paginasi & Arah (Masuk vs Keluar Pembeli)
+        $this->getJson(route('riwayat-barang.history', [
+            'product' => $pupuk,
+            'start_date' => now()->startOfMonth()->toDateString(),
+            'end_date' => now()->toDateString(),
+            'modal_per_page' => 10,
+        ]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('summary.count_in', 1)
+            ->assertJsonPath('summary.count_out', 2)
+            ->assertJsonPath('summary.count_internal', 1)
+            ->assertJsonPath('summary.total_events', 4)
+            ->assertJsonPath('pagination.total', 4);
+
+        // Filter khusus Keluar -> menampilkan detail Pembeli (Siti Petani Subsidi, Poktan Makmur, iPubers, INV-RWY-002)
+        $this->getJson(route('riwayat-barang.history', [
+            'product' => $pupuk,
+            'start_date' => now()->startOfMonth()->toDateString(),
+            'end_date' => now()->toDateString(),
+            'modal_direction' => 'out',
+            'modal_q' => 'Siti Petani',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 2)
+            ->assertJsonPath('items.0.via_label', 'Keluar via Penjualan POS')
+            ->assertJsonPath('items.0.party_name', 'Siti Petani Subsidi')
+            ->assertJsonPath('items.0.reference_no', 'INV-RWY-002');
+
+        // Filter khusus Masuk -> menampilkan STB-RWY-001 + Penyalur + Kemasan Atas 5 Bal
+        $this->getJson(route('riwayat-barang.history', [
+            'product' => $pupuk,
+            'start_date' => now()->startOfMonth()->toDateString(),
+            'end_date' => now()->toDateString(),
+            'modal_direction' => 'in',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 1)
+            ->assertJsonPath('items.0.via_label', 'Masuk via STB & QC Droping')
+            ->assertJsonPath('items.0.reference_no', 'STB-RWY-001')
+            ->assertJsonPath('items.0.party_name', $supplier->nama);
+
+        // 5. Export Excel Riwayat Barang
+        $expRes = $this->get(route('riwayat-barang.export', ['product_id' => $pupuk->id]))->assertOk();
+        $expFile = tempnam(sys_get_temp_dir(), 'exp_rwy_') . '.xlsx';
+        file_put_contents($expFile, $expRes->baseResponse->getFile()->getContent());
+        $expBook = \PhpOffice\PhpSpreadsheet\IOFactory::load($expFile);
+        $this->assertSame(2, $expBook->getSheetCount());
+        $this->assertSame('Ringkasan per Barang', $expBook->getSheet(0)->getTitle());
+        $this->assertSame('Rincian Riwayat', $expBook->getSheet(1)->getTitle());
+        $this->assertSame('Pupuk Urea Subsidi Uji', (string) $expBook->getSheet(0)->getCell('C2')->getValue());
+        @unlink($expFile);
+    }
+
+    public function test_wa_templates_complete_variables_and_sales_report_wa_payload(): void
+    {
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'manajer_wa_tpl']);
+        $this->actingAs($manager);
+
+        // 1. Halaman /pengaturan?tab=wa menampilkan panduan lengkap, kategori penjualan, & semua variabel laporan WA
+        $this->get(route('pengaturan.index', ['tab' => 'wa']))
+            ->assertOk()
+            ->assertSee('Panduan Template &amp; Variabel Laporan WhatsApp Lengkap', false)
+            ->assertSee('Referensi Lengkap Variabel Template WhatsApp')
+            ->assertSee('{TOTAL_TRANSAKSI}')
+            ->assertSee('{TOTAL_NOMINAL}')
+            ->assertSee('{DAFTAR_BARANG}')
+            ->assertSee('{RINCIAN_PEMBAYARAN}')
+            ->assertSee('Laporan Penjualan &amp; Tutup Shift Lengkap', false);
+
+        // 2. Simpan template custom kategori 'penjualan'
+        $this->post(route('pengaturan.wa.store'), [
+            'kode' => 'rekap-penjualan-uji',
+            'nama' => 'Rekap Penjualan Grup WA Uji',
+            'kategori' => 'penjualan',
+            'isi_template' => "*REKAP {NAMA_KDKMP}*\nTransaksi: {TOTAL_TRANSAKSI}\nNominal: {TOTAL_NOMINAL}\nBarang:\n{DAFTAR_BARANG}",
+        ])->assertRedirect(route('pengaturan.index', ['tab' => 'wa']))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('wa_templates', [
+            'kode' => 'rekap-penjualan-uji',
+            'kategori' => 'penjualan',
+        ]);
+
+        // 3. Simulasi transaksi penjualan & tutup shift -> /penjualan & tutup-shift memuat total_transaksi, total_nominal, dan daftar_barang lengkap
+        $unitPcs = Unit::firstOrFail();
+        $payMethod = PaymentMethod::where('is_active', true)->firstOrFail();
+        $beras = Product::create([
+            'sku' => 'WA-RPT-01',
+            'nama' => 'Beras Premium WA Uji',
+            'kategori' => 'Sembako',
+            'sumber_barang' => 'UMKM',
+            'unit_id' => $unitPcs->id,
+            'harga_beli' => 60000,
+            'harga_jual' => 75000,
+            'stok_gudang' => 10,
+            'stok_jual' => 30,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        $this->post(route('penjualan.shift.open'), [
+            'tanggal' => now()->toDateString(),
+            'modal_awal' => 200000,
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-WA-001',
+            'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
+            'payment_method_id' => $payMethod->id,
+            'uang_diterima' => 150000,
+            'items' => [['product_id' => $beras->id, 'qty' => 2, 'harga_satuan' => 75000]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-WA-002',
+            'tanggal_transaksi' => now()->addMinute()->format('Y-m-d H:i:s'),
+            'payment_method_id' => $payMethod->id,
+            'uang_diterima' => 225000,
+            'items' => [['product_id' => $beras->id, 'qty' => 3, 'harga_satuan' => 75000]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->get(route('penjualan.index', ['tab' => 'penjualan']))
+            ->assertOk()
+            ->assertSee('Kirim Laporan WA')
+            ->assertViewHas('periodSalesWaPayload', function ($payload) {
+                return ($payload['total_transaksi'] ?? '') === '2'
+                    && ($payload['total_nominal'] ?? '') === rupiah(375000)
+                    && str_contains($payload['daftar_barang'] ?? '', 'Beras Premium WA Uji')
+                    && str_contains($payload['daftar_barang'] ?? '', '375.000');
+            });
+
+        $this->get(route('penjualan.index', ['tab' => 'tutup-shift']))
+            ->assertOk()
+            ->assertSee('Kirim Rekap WA Sesi Ini')
+            ->assertViewHas('pendingShiftWaPayload', function ($payload) {
+                return ($payload['total_transaksi'] ?? '') === '2'
+                    && ($payload['total_nominal'] ?? '') === rupiah(375000)
+                    && str_contains($payload['daftar_barang'] ?? '', 'Beras Premium WA Uji');
+            });
+    }
+
+    public function test_operational_calendar_6_sources_crud_and_home_7day_widget(): void
+    {
+        $tz = 'Asia/Jakarta';
+        $todayCarbon = now($tz);
+        $todayStr = $todayCarbon->toDateString();
+        $monthStr = $todayCarbon->format('Y-m');
+
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'manajer_kal']);
+        $kasir = User::factory()->create(['role_jabatan' => 'Kasir', 'username' => 'kasir_kal']);
+
+        // 1. Kasir bisa melihat /kalender, namun dilarang membuat agenda (403)
+        $this->actingAs($kasir)
+            ->get(route('kalender.index'))
+            ->assertOk()
+            ->assertSee('Kalender Operasional &amp; Agenda Terpadu', false);
+
+        $this->actingAs($kasir)
+            ->postJson(route('kalender.store'), [
+                'title' => 'Ilegal Kasir Agenda',
+                'category' => 'dropping',
+                'start_date' => $todayStr,
+            ])->assertForbidden();
+
+        // 2. Siapkan seluruh 6 sumber aktivitas pada tanggal hari ini
+        $this->actingAs($manager);
+        $supplier = Supplier::where('is_active', true)->firstOrFail();
+        $unitPcs = Unit::firstOrFail();
+        $payMethod = PaymentMethod::where('is_active', true)->firstOrFail();
+        $prod = Product::where('sku', 'AGR-SPHP-5KG')->firstOrFail();
+
+        // 2a. Agenda Manual (Dropping + Libur Tutup Operasional dalam 7 hari ke depan)
+        $droppingRes = $this->postJson(route('kalender.store'), [
+            'title' => 'Dropping LPG 3 Kg & Beras SPHP',
+            'category' => 'dropping',
+            'start_date' => $todayStr,
+            'start_time' => '09:00',
+            'end_time' => '11:30',
+            'location' => 'Gerai KDKMP Desa Lawatan',
+            'description' => 'Siapkan gudang dan tim QC.',
+        ])->assertCreated()->assertJsonPath('ok', true);
+        $agendaId = $droppingRes->json('agenda.id');
+
+        $this->postJson(route('kalender.store'), [
+            'title' => 'Libur Operasional Rapat Tahunan',
+            'category' => 'libur',
+            'start_date' => $todayCarbon->copy()->addDays(2)->toDateString(),
+            'is_closed_operational' => true,
+            'location' => 'Gerai KDKMP',
+        ])->assertCreated();
+
+        // 2b. STB hari ini
+        $this->post(route('stb.store'), [
+            'no_stb' => 'STB-KAL-001',
+            'no_do' => 'DO-KAL-1',
+            'tanggal_terima' => $todayStr . ' 08:30:00',
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $prod->id, 'qty_diterima' => 10, 'harga_beli_satuan' => 58000]],
+        ])->assertRedirect();
+
+        // 2c. Penjualan POS hari ini
+        $this->post(route('penjualan.shift.open'), [
+            'tanggal' => $todayStr,
+            'modal_awal' => 100000,
+        ])->assertRedirect();
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-KAL-001',
+            'tanggal_transaksi' => $todayStr . ' 10:15:00',
+            'payment_method_id' => $payMethod->id,
+            'uang_diterima' => 130000,
+            'items' => [['product_id' => $prod->id, 'qty' => 2, 'harga_satuan' => 65000]],
+        ])->assertRedirect();
+
+        // 2d. Batch Kedaluwarsa hari ini (qty_sisa > 0)
+        ProductBatch::create([
+            'product_id' => $prod->id,
+            'supplier_id' => $supplier->id,
+            'kode_batch' => 'BCH-KAL-EXP',
+            'expired_date' => $todayStr,
+            'qty_awal' => 5,
+            'qty_sisa' => 5,
+            'created_by' => $manager->id,
+        ]);
+
+        // 2e. Buku Tamu hari ini
+        \App\Models\GuestBook::create([
+            'visit_date' => $todayStr,
+            'visit_time' => '10:30:00',
+            'guest_name' => 'Kapten Budi Santoso',
+            'institution' => 'Kodim 0712/Tegal',
+            'purpose' => 'Monitoring stok pangan koperasi',
+            'host_received_by' => $manager->name,
+        ]);
+
+        // 2f. Presensi Pegawai hari ini
+        \App\Models\Attendance::create([
+            'user_id' => $manager->id,
+            'tanggal' => $todayStr,
+            'tipe' => 'masuk',
+            'lokasi_absen' => 'gerai',
+            'waktu_absen' => $todayStr . ' 07:45:00',
+            'latitude' => -6.8891,
+            'longitude' => 109.1234,
+            'status_area' => 'Dalam Area Gerai',
+            'status_ketepatan' => 'Tepat Waktu',
+        ]);
+
+        // 3. Verifikasi Endpoint JSON /kalender/events?month=YYYY-MM menggabungkan semua 6 sumber
+        $evRes = $this->getJson(route('kalender.events', ['month' => $monthStr]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('data.month', $monthStr);
+
+        $days = collect($evRes->json('data.days'));
+        $todayCell = $days->firstWhere('date', $todayStr);
+        $this->assertNotNull($todayCell);
+        $this->assertSame('Dropping LPG 3 Kg & Beras SPHP', $todayCell['agendas'][0]['title']);
+        $this->assertSame(1, $todayCell['stb']['count']);
+        $this->assertSame('STB-KAL-001', $todayCell['stb']['items'][0]['no_stb']);
+        $this->assertSame(1, $todayCell['sales']['count']);
+        $this->assertSame(rupiah((float) $prod->harga_jual * 2), $todayCell['sales']['total_omzet_fmt']);
+        $this->assertSame(1, $todayCell['expired']['count']);
+        $this->assertSame('BCH-KAL-EXP', $todayCell['expired']['items'][0]['kode_batch']);
+        $this->assertSame(1, $todayCell['guest_book']['count']);
+        $this->assertSame('Kodim 0712/Tegal', $todayCell['guest_book']['institutions'][0]);
+        $this->assertSame(1, $todayCell['attendance']['masuk_count']);
+
+        // Verifikasi hari libur +2 hari memiliki flag is_closed_operational = true
+        $liburCell = $days->firstWhere('date', $todayCarbon->copy()->addDays(2)->toDateString());
+        $this->assertTrue((bool) ($liburCell['has_libur'] ?? false));
+        $this->assertTrue((bool) ($liburCell['is_closed_operational'] ?? false));
+
+        // 4. Verifikasi Edit & Hapus Agenda Manual
+        $this->putJson(route('kalender.update', $agendaId), [
+            'title' => 'Dropping Beras SPHP Diperbarui',
+            'category' => 'dropping',
+            'start_date' => $todayStr,
+            'start_time' => '10:00',
+            'location' => 'Gudang KDKMP',
+        ])->assertOk()->assertJsonPath('agenda.title', 'Dropping Beras SPHP Diperbarui');
+
+        // 5. Widget di Halaman Home (/) untuk publik (tanpa login) menampilkan Agenda 7 Hari ke Depan & link /kalender
+        auth()->logout();
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Agenda &amp; Jadwal 7 Hari ke Depan', false)
+            ->assertSee('Dropping Beras SPHP Diperbarui')
+            ->assertSee('Libur Operasional Rapat Tahunan')
+            ->assertSee('Tutup Operasional')
+            ->assertSee('Lihat Kalender Lengkap');
+
+        // Hapus agenda oleh Manajer
+        $this->actingAs($manager)
+            ->deleteJson(route('kalender.destroy', $agendaId))
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+        $this->assertDatabaseMissing('operational_agendas', ['id' => $agendaId]);
     }
 }

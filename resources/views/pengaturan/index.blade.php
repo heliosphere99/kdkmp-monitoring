@@ -284,125 +284,394 @@
     </form>
 
 @elseif($tab === 'wa')
-    <div
-        x-data="{
-            editUrl: '{{ route('pengaturan.wa.store') }}',
+    @php
+        $waInitTemplates = $waTemplates->values();
+        $firstTpl = $waInitTemplates->first();
+        $geraiAlamatSample = kdkmp_alamat_lengkap() ?: ($settings['alamat_gerai'] ?? 'Desa Lawatan, Kec. Dukuhturi, Kab. Tegal');
+        $geraiTelpSample = $settings['telepon_wa'] ?? '0812-0000-0000';
+    @endphp
+    <div x-data="waTemplateManager()" class="space-y-5">
+        <!-- Info Card Cara Kerja & Format WhatsApp -->
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5 text-xs text-emerald-950 shadow-2xs space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="font-extrabold text-sm text-[#134E5E] flex items-center gap-2">
+                    <span>💬 Panduan Template &amp; Variabel Laporan WhatsApp Lengkap</span>
+                </div>
+                <span class="px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800">
+                    Mendukung Laporan Penjualan, Shift, STB &amp; Retur
+                </span>
+            </div>
+            <div class="grid md:grid-cols-3 gap-2.5 text-[11px] leading-relaxed text-emerald-900/90 pt-1">
+                <div class="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
+                    <strong>1. Kategori Template:</strong> Pilih <strong>Penjualan / Shift</strong> untuk mengirim rekap <em>Total Jumlah Transaksi, Total Nominal, &amp; List Barang</em> dari menu <strong>Penjualan &amp; Tutup Shift</strong>; pilih <strong>STB</strong> untuk laporan barang masuk; pilih <strong>Retur</strong> untuk klaim retur; atau <strong>Umum</strong> agar tersedia di semua modul.
+                </div>
+                <div class="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
+                    <strong>2. Format Teks WhatsApp:</strong> Gunakan <code class="bg-emerald-100 px-1 rounded">*teks*</code> untuk <strong>tebal</strong>, <code class="bg-emerald-100 px-1 rounded">_teks_</code> untuk <em>miring</em>, serta klik tombol variabel di bawah untuk menyisipkan tepat di posisi kursor.
+                </div>
+                <div class="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
+                    <strong>3. Variabel Ringkasan &amp; List Barang:</strong> Gunakan <code class="bg-emerald-100 px-1 rounded">{TOTAL_TRANSAKSI}</code>, <code class="bg-emerald-100 px-1 rounded">{TOTAL_NOMINAL}</code>, <code class="bg-emerald-100 px-1 rounded">{RINCIAN_PEMBAYARAN}</code>, dan <code class="bg-emerald-100 px-1 rounded">{DAFTAR_BARANG}</code> agar laporan WA otomatis terisi lengkap.
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-2xs space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h1 class="text-lg font-extrabold text-[#134E5E]">Custom Multi-Template Pesan WhatsApp (Split-View)</h1>
+                    <p class="text-xs text-slate-500">Pilih template di bawah untuk mengedit, atau buat template baru dan lihat pratinjau gelembung WhatsApp secara langsung.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" @click="loadSalesPreset()" class="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition cursor-pointer">
+                        📊 Contoh Format Laporan Penjualan Lengkap
+                    </button>
+                    <button type="button" @click="newTemplate()" class="px-3.5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold transition cursor-pointer">
+                        + Template Baru
+                    </button>
+                </div>
+            </div>
+
+            <!-- Daftar Template Tersimpan -->
+            <div class="flex flex-wrap gap-2">
+                @foreach($waInitTemplates as $tpl)
+                    @php
+                        $catBadge = match ($tpl->kategori) {
+                            'penjualan' => 'bg-emerald-100 text-emerald-800',
+                            'retur' => 'bg-rose-100 text-rose-800',
+                            'umum' => 'bg-sky-100 text-sky-800',
+                            default => 'bg-teal-100 text-[#134E5E]',
+                        };
+                    @endphp
+                    <div class="inline-flex items-center rounded-xl border bg-slate-50 overflow-hidden text-xs transition"
+                         :class="String(selectedId) === '{{ $tpl->id }}' ? 'border-[#134E5E] ring-2 ring-[#134E5E]/15 bg-teal-50/50' : 'border-slate-200'">
+                        <button type="button" @click='selectTemplate(@json($tpl))' class="px-3 py-1.5 font-semibold hover:bg-[#134E5E] hover:text-white transition flex items-center gap-1.5 cursor-pointer">
+                            <span>{{ $tpl->nama }}</span>
+                            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase {{ $catBadge }}">{{ $tpl->kategori }}</span>
+                        </button>
+                        <form action="{{ route('pengaturan.wa.destroy', $tpl) }}" method="POST" data-confirm="Hapus template {{ $tpl->nama }}?">
+                            @csrf @method('DELETE')
+                            <button type="submit" class="px-2 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer" title="Hapus Template">✕</button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+
+            <div class="grid lg:grid-cols-2 gap-5 items-start">
+                <!-- Left Editor -->
+                <form :action="editUrl" method="POST" class="space-y-3.5">
+                    @csrf
+                    <template x-if="editMode"><input type="hidden" name="_method" value="PUT"></template>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div x-show="!editMode">
+                            <label class="block text-[11px] font-bold mb-1">Kode Unik *</label>
+                            <input type="text" name="kode" x-model="kode" :required="!editMode" placeholder="penjualan-harian" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-mono">
+                        </div>
+                        <div :class="editMode ? 'sm:col-span-2' : ''">
+                            <label class="block text-[11px] font-bold mb-1">Nama Template *</label>
+                            <input type="text" name="nama" x-model="nama" required placeholder="Contoh: Rekap Penjualan Harian" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold mb-1">Kategori *</label>
+                            <select name="kategori" x-model="kategori" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-semibold">
+                                <option value="penjualan">Penjualan / Shift</option>
+                                <option value="stb">STB (Barang Masuk)</option>
+                                <option value="retur">Retur Barang</option>
+                                <option value="umum">Umum (Semua Modul)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Variabel Terkelompok (Klik Sisip di Posisi Kursor) -->
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-extrabold text-slate-700">Klik Variabel untuk Menyisipkan ke Posisi Kursor:</span>
+                            <span class="text-[10px] text-slate-500" x-text="`Total ${allVarsList.length} variabel tersedia`"></span>
+                        </div>
+                        <template x-for="grp in varGroups" :key="grp.key">
+                            <div class="space-y-1">
+                                <div class="text-[10px] font-extrabold uppercase tracking-wider" :class="grp.titleClass" x-text="grp.title"></div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <template x-for="item in grp.items" :key="item.token">
+                                        <button type="button"
+                                            @click="insertVar(item.token)"
+                                            :title="`${item.desc} — Contoh: ${item.sample}`"
+                                            class="px-2 py-1 rounded-lg border font-mono text-[10px] font-bold transition cursor-pointer"
+                                            :class="grp.btnClass"
+                                            x-text="item.token"></button>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Isi Template Pesan *</label>
+                        <textarea x-ref="tplTextarea" name="isi_template" x-model="isi" rows="12" required class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono leading-relaxed"></textarea>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-[11px] text-slate-500" x-text="editMode ? `Sedang mengedit: ${nama}` : 'Mode: Buat Template Baru'"></span>
+                        <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs cursor-pointer" x-text="editMode ? 'Simpan Perubahan Template' : 'Simpan Template Baru'"></button>
+                    </div>
+                </form>
+
+                <!-- Right Live WhatsApp Bubble Preview -->
+                <div class="rounded-2xl bg-[#ECE5DD] p-4 sm:p-5 border border-slate-200 flex flex-col justify-between min-h-[360px]">
+                    <div>
+                        <div class="flex items-center justify-between gap-2 mb-3">
+                            <div class="text-xs font-extrabold text-[#075E54]">Live WhatsApp Bubble Preview</div>
+                            <span class="px-2 py-0.5 rounded-full bg-white/80 text-[10px] font-bold text-[#075E54] uppercase" x-text="`Simulasi: ${kategori}`"></span>
+                        </div>
+                        <div class="bg-[#DCF8C6] text-slate-800 rounded-2xl rounded-tr-xs p-4 shadow-sm text-xs whitespace-pre-wrap leading-relaxed font-sans" x-text="liveBubble"></div>
+                    </div>
+                    <div class="text-[10px] text-slate-500 mt-4 text-right">Simulasi data contoh otomatis ✓✓</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabel Referensi & Informasi Lengkap Seluruh Variabel -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-2xs space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-extrabold text-[#134E5E]">Referensi Lengkap Variabel Template WhatsApp</h2>
+                    <p class="text-[11px] text-slate-500">Daftar seluruh variabel beserta arti, modul sumber data, dan contoh outputnya.</p>
+                </div>
+                <input type="text" x-model="varSearch" placeholder="Cari nama variabel atau keterangan..."
+                    class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs w-full sm:w-64">
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-xs simkop-table">
+                    <thead>
+                        <tr>
+                            <th class="px-3 py-2.5 text-left">Variabel</th>
+                            <th class="px-3 py-2.5 text-left">Kelompok</th>
+                            <th class="px-3 py-2.5 text-left">Keterangan Fungsi</th>
+                            <th class="px-3 py-2.5 text-left">Contoh Hasil Output</th>
+                            <th class="px-3 py-2.5 text-center">Sisip</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <template x-for="item in filteredVarReference" :key="item.token">
+                            <tr>
+                                <td class="px-3 py-2 font-mono font-bold text-[#134E5E] whitespace-nowrap" x-text="item.token"></td>
+                                <td class="px-3 py-2 whitespace-nowrap">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold" :class="item.badgeClass" x-text="item.group"></span>
+                                </td>
+                                <td class="px-3 py-2 text-slate-700" x-text="item.desc"></td>
+                                <td class="px-3 py-2 text-slate-500 whitespace-pre-line font-mono text-[11px]" x-text="item.sample"></td>
+                                <td class="px-3 py-2 text-center">
+                                    <button type="button" @click="insertVar(item.token)" class="px-2.5 py-1 rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white text-[10px] font-bold transition cursor-pointer">
+                                        + Sisip
+                                    </button>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    @push('scripts')
+    <script>
+    const KDKMP_WA_CONFIG = {
+        storeUrl: @js(route('pengaturan.wa.store')),
+        firstTemplate: @js($firstTpl),
+        geraiName: @js($settings['gerai_name'] ?? 'KDKMP Desa Lawatan'),
+        geraiAlamat: @js($geraiAlamatSample),
+        geraiTelp: @js($geraiTelpSample),
+        userName: @js(auth()->user()->name ?? 'Manajer KDKMP'),
+    };
+
+    document.addEventListener('alpine:init', () => {
+        if (!window.Alpine) return;
+        window.Alpine.data('waTemplateManager', () => ({
+            editUrl: KDKMP_WA_CONFIG.storeUrl,
             editMode: false,
+            selectedId: null,
             kode: '',
             nama: '',
-            kategori: 'stb',
-            isi: @js($waTemplates->first()?->isi_template ?? ''),
-            vars: ['{NAMA_KDKMP}','{NO_DO}','{NO_PO}','{TANGGAL}','{JAM_WIB}','{PENYALUR}','{PENERIMA}','{DAFTAR_BARANG}','{JUMLAH_FOTO}','{NO_RETUR}','{ALASAN_RETUR}','{CATATAN}'],
-            insertVar(v) { this.isi = (this.isi || '') + ' ' + v; },
+            kategori: 'penjualan',
+            isi: '',
+            varSearch: '',
+
+            varGroups: [
+                {
+                    key: 'umum',
+                    title: 'Identitas Gerai & Waktu',
+                    titleClass: 'text-slate-600',
+                    btnClass: 'bg-white border-slate-300 text-slate-700 hover:bg-[#134E5E] hover:text-white hover:border-[#134E5E]',
+                    items: [
+                        { token: '{NAMA_KDKMP}', desc: 'Nama koperasi / gerai aktif dari Master Pengaturan', sample: KDKMP_WA_CONFIG.geraiName, badgeClass: 'bg-slate-100 text-slate-700' },
+                        { token: '{ALAMAT_KDKMP}', desc: 'Alamat lengkap gerai koperasi', sample: KDKMP_WA_CONFIG.geraiAlamat, badgeClass: 'bg-slate-100 text-slate-700' },
+                        { token: '{TELEPON_WA}', desc: 'Nomor telepon / WhatsApp resmi gerai', sample: KDKMP_WA_CONFIG.geraiTelp, badgeClass: 'bg-slate-100 text-slate-700' },
+                        { token: '{TANGGAL}', desc: 'Tanggal transaksi / shift / STB / retur', sample: '13 Des 2026', badgeClass: 'bg-slate-100 text-slate-700' },
+                        { token: '{JAM_WIB}', desc: 'Jam pencatatan sesuai zona waktu gerai', sample: '17:30 WIB', badgeClass: 'bg-slate-100 text-slate-700' },
+                        { token: '{PERIODE}', desc: 'Rentang tanggal laporan yang dipilih', sample: '13 Des 2026', badgeClass: 'bg-slate-100 text-slate-700' },
+                        { token: '{CATATAN}', desc: 'Catatan tambahan transaksi / shift / penerimaan', sample: 'Operasional berjalan lancar', badgeClass: 'bg-slate-100 text-slate-700' },
+                    ]
+                },
+                {
+                    key: 'penjualan',
+                    title: 'Laporan Penjualan, Jumlah Transaksi, Nominal & Shift',
+                    titleClass: 'text-emerald-700',
+                    btnClass: 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-700 hover:text-white',
+                    items: [
+                        { token: '{NAMA_SHIFT}', desc: 'Nama sesi shift atau periode laporan penjualan', sample: 'Shift Harian — Minggu, 13 Des 2026', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{KASIR}', desc: 'Nama petugas kasir / penanggung jawab shift', sample: KDKMP_WA_CONFIG.userName, badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_TRANSAKSI}', desc: 'Total jumlah transaksi / nota penjualan', sample: '24', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_QTY_TERJUAL}', desc: 'Total kuantitas seluruh barang terjual', sample: '118 unit', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_NOMINAL}', desc: 'Total nominal omzet penjualan (Rp)', sample: 'Rp 4.850.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_TUNAI}', desc: 'Total nominal pembayaran Tunai (Rp)', sample: 'Rp 3.100.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_NON_TUNAI}', desc: 'Total nominal pembayaran Non-Tunai / QRIS / Transfer (Rp)', sample: 'Rp 1.750.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_AGRINAS}', desc: 'Total omzet barang segmen Agrinas (Rp)', sample: 'Rp 3.400.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_UMKM}', desc: 'Total omzet barang segmen UMKM lokal (Rp)', sample: 'Rp 1.450.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_KEUNTUNGAN}', desc: 'Estimasi total laba kotor penjualan (Rp)', sample: 'Rp 625.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TUNAI_FISIK_LACI}', desc: 'Uang tunai fisik di laci saat tutup shift (Rp)', sample: 'Rp 3.100.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{SELISIH_KAS}', desc: 'Selisih kas fisik vs sistem (Rp)', sample: 'Rp 0', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{RINCIAN_PEMBAYARAN}', desc: 'Rincian jumlah transaksi & nominal per metode bayar', sample: '• Tunai: 16x (Rp 3.100.000)\n• QRIS: 8x (Rp 1.750.000)', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{NO_NOTA}', desc: 'Nomor nota transaksi (khusus struk satuan)', sample: 'INV-20261213-024', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{PEMBELI}', desc: 'Nama pembeli / konsumen', sample: 'Budi Santoso (Warga Desa)', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{METODE_BAYAR}', desc: 'Metode pembayaran yang dipakai', sample: 'Tunai / QRIS', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                    ]
+                },
+                {
+                    key: 'stb_retur',
+                    title: 'Penerimaan Barang (STB) & Retur',
+                    titleClass: 'text-[#134E5E]',
+                    btnClass: 'bg-teal-50 border-teal-200 text-[#134E5E] hover:bg-[#134E5E] hover:text-white',
+                    items: [
+                        { token: '{NO_STB}', desc: 'Nomor Surat Terima Barang (STB)', sample: 'STB-20261213-001', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{NO_DO}', desc: 'Nomor Delivery Order (DO)', sample: 'DO-2026-081', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{NO_PO}', desc: 'Nomor Purchase Order (PO)', sample: 'PO-0091', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{PENYALUR}', desc: 'Nama penyalur / agen / pemasok', sample: 'PT. Agrinas Pangan Nusantara', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{PENERIMA}', desc: 'Nama petugas penerima barang', sample: KDKMP_WA_CONFIG.userName, badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{JUMLAH_ITEM}', desc: 'Jumlah baris jenis barang pada STB', sample: '3 Jenis', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{TOTAL_QTY}', desc: 'Total kuantitas barang masuk / retur', sample: '70', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{TOTAL_NILAI_STB}', desc: 'Estimasi total nilai harga beli pada STB (Rp)', sample: 'Rp 3.140.000', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{JUMLAH_FOTO}', desc: 'Jumlah lampiran bukti foto', sample: '3', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{NO_RETUR}', desc: 'Nomor dokumen klaim retur barang', sample: 'RTR-20261213-001', badgeClass: 'bg-rose-100 text-rose-800' },
+                        { token: '{ALASAN_RETUR}', desc: 'Alasan kerusakan / pengajuan retur', sample: 'Kemasan sobek 2 sak', badgeClass: 'bg-rose-100 text-rose-800' },
+                    ]
+                },
+                {
+                    key: 'barang',
+                    title: 'List / Daftar Barang Lengkap',
+                    titleClass: 'text-amber-700',
+                    btnClass: 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-600 hover:text-white',
+                    items: [
+                        { token: '{DAFTAR_BARANG}', desc: 'List lengkap barang terjual (qty & nominal Rp) / barang masuk STB / barang retur', sample: '• Beras SPHP 5 Kg — 40 Sak = Rp 2.500.000\n• Gas LPG 3 Kg — 30 Tabung = Rp 600.000\n• Pupuk Urea Subsidi — 15 Sak = Rp 1.750.000', badgeClass: 'bg-amber-100 text-amber-800' },
+                    ]
+                }
+            ],
+
+            init() {
+                if (KDKMP_WA_CONFIG.firstTemplate) {
+                    this.selectTemplate(KDKMP_WA_CONFIG.firstTemplate);
+                }
+            },
+
+            get allVarsList() {
+                return this.varGroups.flatMap(g => g.items.map(it => ({ ...it, group: g.title })));
+            },
+
+            get filteredVarReference() {
+                const q = (this.varSearch || '').toLowerCase().trim();
+                if (!q) return this.allVarsList;
+                return this.allVarsList.filter(v =>
+                    v.token.toLowerCase().includes(q) ||
+                    v.desc.toLowerCase().includes(q) ||
+                    v.group.toLowerCase().includes(q)
+                );
+            },
+
+            insertVar(token) {
+                const el = this.$refs.tplTextarea;
+                if (el && typeof el.selectionStart === 'number') {
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const val = this.isi || '';
+                    const needsSpace = start > 0 && !/\s/.test(val.charAt(start - 1));
+                    const insertStr = (needsSpace ? ' ' : '') + token;
+                    this.isi = val.slice(0, start) + insertStr + val.slice(end);
+                    this.$nextTick(() => {
+                        el.focus();
+                        const pos = start + insertStr.length;
+                        el.setSelectionRange(pos, pos);
+                    });
+                } else {
+                    this.isi = (this.isi || '') + ' ' + token;
+                }
+            },
+
             selectTemplate(t) {
                 this.editMode = true;
+                this.selectedId = t.id;
                 this.editUrl = window.appUrl(`/pengaturan/wa-template/${t.id}`);
                 this.kode = t.kode;
                 this.nama = t.nama;
                 this.kategori = t.kategori;
                 this.isi = t.isi_template;
             },
+
             newTemplate() {
                 this.editMode = false;
-                this.editUrl = '{{ route('pengaturan.wa.store') }}';
-                this.kode = ''; this.nama = ''; this.kategori = 'stb'; this.isi = '';
+                this.selectedId = null;
+                this.editUrl = KDKMP_WA_CONFIG.storeUrl;
+                this.kode = '';
+                this.nama = '';
+                this.kategori = 'penjualan';
+                this.isi = '';
             },
+
+            loadSalesPreset() {
+                this.editMode = false;
+                this.selectedId = null;
+                this.editUrl = KDKMP_WA_CONFIG.storeUrl;
+                this.kode = 'penjualan-custom-' + Math.floor(100 + Math.random() * 899);
+                this.nama = 'Laporan Penjualan Lengkap (Transaksi, Nominal & Barang)';
+                this.kategori = 'penjualan';
+                this.isi = "*LAPORAN PENJUALAN & REKAP SHIFT*\n"
+                    + "Gerai: {NAMA_KDKMP}\n"
+                    + "Alamat: {ALAMAT_KDKMP}\n"
+                    + "Shift / Periode: {NAMA_SHIFT}\n"
+                    + "Tanggal: {TANGGAL} ({JAM_WIB})\n"
+                    + "Kasir / Petugas: {KASIR}\n\n"
+                    + "*Ringkasan Transaksi & Nominal:*\n"
+                    + "• Total Jumlah Transaksi: {TOTAL_TRANSAKSI} Nota\n"
+                    + "• Total Item Terjual: {TOTAL_QTY_TERJUAL}\n"
+                    + "• Total Nominal Penjualan: {TOTAL_NOMINAL}\n"
+                    + "• Tunai: {TOTAL_TUNAI} | Non-Tunai: {TOTAL_NON_TUNAI}\n"
+                    + "• Agrinas: {TOTAL_AGRINAS} | UMKM: {TOTAL_UMKM}\n"
+                    + "• Estimasi Keuntungan: {TOTAL_KEUNTUNGAN}\n\n"
+                    + "*Rincian Metode Pembayaran:*\n"
+                    + "{RINCIAN_PEMBAYARAN}\n\n"
+                    + "*List Barang Terjual:*\n"
+                    + "{DAFTAR_BARANG}\n\n"
+                    + "Catatan: {CATATAN}";
+            },
+
             get liveBubble() {
                 let txt = this.isi || '';
-                const sample = {
-                    '{NAMA_KDKMP}': @js($settings['gerai_name']),
-                    '{NO_DO}': 'DO-2026-081',
-                    '{NO_PO}': 'PO-0091',
-                    '{TANGGAL}': '03 Des 2026',
-                    '{JAM_WIB}': '09:30 WIB',
-                    '{PENYALUR}': 'PT. Agrinas Pangan Nusantara',
-                    '{PENERIMA}': '{{ auth()->user()->name }}',
-                    '{DAFTAR_BARANG}': '• Beras SPHP 5 Kg: 40 Sak\n• Gas LPG 3 Kg: 30 Tabung [Tabung Isi]',
-                    '{JUMLAH_FOTO}': '3',
-                    '{NO_RETUR}': 'RTR-20261203-001',
-                    '{ALASAN_RETUR}': 'Kemasan sobek 2 sak',
-                    '{CATATAN}': 'Barang diterima lengkap'
-                };
-                Object.entries(sample).forEach(([k, v]) => { txt = txt.split(k).join(v); });
+                const daftarSample = this.kategori === 'penjualan'
+                    ? '• Beras SPHP 5 Kg — 40 Sak = Rp 2.500.000\n• Gas LPG 3 Kg — 30 Tabung = Rp 600.000\n• Pupuk Urea Subsidi — 15 Sak = Rp 1.750.000'
+                    : (this.kategori === 'retur'
+                        ? '• Beras SPHP 5 Kg: 2 Sak (Kemasan Sobek)'
+                        : '• Beras SPHP 5 Kg: 40 Sak\n• Gas LPG 3 Kg: 30 Tabung [Tabung Isi]');
+
+                const sample = {};
+                this.allVarsList.forEach(v => { sample[v.token] = v.sample; });
+                sample['{DAFTAR_BARANG}'] = daftarSample;
+
+                Object.entries(sample).forEach(([k, v]) => {
+                    txt = txt.split(k).join(v);
+                });
                 return txt;
             }
-        }"
-        class="space-y-5"
-    >
-        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
-            <div class="flex items-center justify-between mb-4">
-                <div>
-                    <h1 class="text-lg font-extrabold text-[#134E5E]">Custom Multi-Template Pesan WhatsApp (Split-View)</h1>
-                    <p class="text-xs text-slate-500">Klik variabel untuk menyisipkan otomatis dan lihat pratinjau gelembung chat WhatsApp di kanan.</p>
-                </div>
-                <button type="button" @click="newTemplate()" class="px-3.5 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">+ Template Baru</button>
-            </div>
-
-            <div class="flex flex-wrap gap-2 mb-4">
-                @foreach($waTemplates as $tpl)
-                    <div class="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 overflow-hidden text-xs">
-                        <button type="button" @click='selectTemplate(@json($tpl))' class="px-3 py-1.5 font-semibold hover:bg-[#134E5E] hover:text-white transition">
-                            {{ $tpl->nama }} <span class="opacity-60">({{ $tpl->kategori }})</span>
-                        </button>
-                        <form action="{{ route('pengaturan.wa.destroy', $tpl) }}" method="POST" data-confirm="Hapus template {{ $tpl->nama }}?">
-                            @csrf @method('DELETE')
-                            <button type="submit" class="px-2 py-1.5 text-rose-600 hover:bg-rose-50">✕</button>
-                        </form>
-                    </div>
-                @endforeach
-            </div>
-
-            <div class="grid lg:grid-cols-2 gap-5">
-                <!-- Left Editor -->
-                <form :action="editUrl" method="POST" class="space-y-3">
-                    @csrf
-                    <template x-if="editMode"><input type="hidden" name="_method" value="PUT"></template>
-                    <div class="grid grid-cols-3 gap-2">
-                        <div x-show="!editMode">
-                            <label class="block text-[11px] font-bold mb-1">Kode *</label>
-                            <input type="text" name="kode" x-model="kode" :required="!editMode" placeholder="stb-custom" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
-                        </div>
-                        <div :class="editMode ? 'col-span-2' : ''">
-                            <label class="block text-[11px] font-bold mb-1">Nama Template *</label>
-                            <input type="text" name="nama" x-model="nama" required class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
-                        </div>
-                        <div>
-                            <label class="block text-[11px] font-bold mb-1">Kategori</label>
-                            <select name="kategori" x-model="kategori" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
-                                <option value="stb">STB</option>
-                                <option value="retur">Retur</option>
-                                <option value="umum">Umum</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-bold mb-1">Klik Sisip Variabel:</label>
-                        <div class="flex flex-wrap gap-1.5">
-                            <template x-for="v in vars" :key="v">
-                                <button type="button" @click="insertVar(v)" class="px-2 py-1 rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white font-mono text-[10px] font-bold transition" x-text="v"></button>
-                            </template>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-bold mb-1">Isi Template Pesan *</label>
-                        <textarea name="isi_template" x-model="isi" rows="9" required class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono"></textarea>
-                    </div>
-                    <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold" x-text="editMode ? 'Simpan Perubahan Template' : 'Simpan Template Baru'"></button>
-                </form>
-
-                <!-- Right Live WhatsApp Bubble Preview -->
-                <div class="rounded-2xl bg-[#ECE5DD] p-5 border border-slate-200 flex flex-col justify-between">
-                    <div>
-                        <div class="text-xs font-bold text-[#075E54] mb-3">Live WhatsApp Bubble Preview</div>
-                        <div class="bg-[#DCF8C6] text-slate-800 rounded-2xl rounded-tr-xs p-4 shadow-sm text-xs whitespace-pre-wrap leading-relaxed" x-text="liveBubble"></div>
-                    </div>
-                    <div class="text-[10px] text-slate-500 mt-4 text-right">Simulasi data contoh otomatis ✓✓</div>
-                </div>
-            </div>
-        </div>
-    </div>
+        }));
+    });
+    </script>
+    @endpush
 
 @elseif($tab === 'logo')
     @php
