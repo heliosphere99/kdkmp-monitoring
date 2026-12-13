@@ -23,17 +23,21 @@ class SessionMonitorService
             return $existing;
         }
 
+        $audit = app(NetworkAuditService::class)->inspectRequest($request);
+
         return UserSession::updateOrCreate(
             ['session_id' => $sessionId],
             [
                 'user_id' => $user->id,
                 'current_url' => $request->input('current_url', $request->fullUrl()),
                 'current_page_title' => $pageTitle ?: $request->input('page_title', $existing?->current_page_title ?? 'Beranda'),
-                'ip_address' => $request->ip(),
+                'ip_address' => $audit['ip_address'],
+                'isp_name' => $audit['isp_name'],
+                'connection_type' => $audit['connection_type'],
                 'device_type' => $device,
                 'os_name' => $os,
                 'browser_name' => $browser,
-                'network_type' => $networkType ?: $request->input('network_type', $existing?->network_type ?? 'Unknown'),
+                'network_type' => $networkType ?: $request->input('network_type', $existing?->network_type ?? $audit['connection_type']),
                 'last_heartbeat_at' => now(),
                 'force_logout' => false,
             ]

@@ -190,7 +190,7 @@ class GuestBookController extends Controller
             $totalPhotoSize += (int) $localItem['file_size'];
         }
 
-        GuestBook::create([
+        $guestBook = GuestBook::create([
             'visit_date' => $visitDate,
             'visit_time' => $visitTime,
             'guest_name' => trim($validated['guest_name']),
@@ -203,8 +203,17 @@ class GuestBookController extends Controller
             'photos' => ! empty($savedPhotos) ? $savedPhotos : null,
             'total_photo_size' => $totalPhotoSize,
             'created_by' => $request->user()?->id,
-            'ip_address' => $request->ip(),
+            'ip_address' => app(\App\Services\NetworkAuditService::class)->resolveClientIp($request),
         ]);
+
+        $instLabel = $guestBook->institution ? " ({$guestBook->institution})" : '';
+        \App\Services\ActivityLogger::log(
+            'BUKU_TAMU',
+            'Buku Tamu',
+            "Kunjungan buku tamu: {$guestBook->guest_name}{$instLabel}",
+            $request->user(),
+            $request
+        );
 
         return redirect()
             ->route('home')
@@ -305,6 +314,8 @@ class GuestBookController extends Controller
 
         $name = $guestBook->guest_name;
         $guestBook->delete();
+
+        \App\Services\ActivityLogger::log('BUKU_TAMU', 'Buku Tamu', "Menghapus entri buku tamu atas nama {$name}");
 
         return redirect()
             ->route('home')

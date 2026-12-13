@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AppUpdateController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
@@ -60,6 +61,13 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/session/heartbeat', [AuthController::class, 'heartbeat'])->name('session.heartbeat');
     Route::post('/session/{userSession}/force-logout', [AuthController::class, 'forceLogoutSession'])->name('session.force-logout');
+
+    // Eksklusif Manajer: Log Aktivitas & Audit Sesi User + Cetak PDF
+    Route::middleware('manager')->prefix('log-aktivitas')->group(function () {
+        Route::get('/', [ActivityLogController::class, 'index'])->name('log-aktivitas.index');
+        Route::post('/sync', [ActivityLogController::class, 'syncHistory'])->name('log-aktivitas.sync');
+        Route::get('/cetak-pdf', [ActivityLogController::class, 'exportPdf'])->name('log-aktivitas.pdf');
+    });
 
     // Buku Tamu: Aksi Pengelolaan Khusus Pengguna Login (Edit, Hapus & Cetak A4)
     Route::put('/buku-tamu/{guestBook}', [GuestBookController::class, 'update'])->name('buku-tamu.update');

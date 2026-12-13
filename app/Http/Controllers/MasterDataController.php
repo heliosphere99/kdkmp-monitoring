@@ -237,6 +237,8 @@ class MasterDataController extends Controller
             );
         }
 
+        \App\Services\ActivityLogger::log('EDIT_MASTER', 'Master Data', "Menambah Master Produk {$product->nama} (SKU: {$product->sku})", $request->user(), $request);
+
         return redirect()->route('master.index', ['tab' => 'produk'])
             ->with('success', "Produk {$product->nama} berhasil ditambahkan.");
     }
@@ -345,6 +347,8 @@ class MasterDataController extends Controller
                 );
             }
         });
+
+        \App\Services\ActivityLogger::log('EDIT_MASTER', 'Master Data', "Memperbarui Master Produk {$product->nama} (SKU: {$product->sku})", $request->user(), $request);
 
         return redirect()->route('master.index', ['tab' => 'produk'])
             ->with('success', "Produk {$product->nama} berhasil diperbarui.");
@@ -572,6 +576,8 @@ class MasterDataController extends Controller
     {
         $data = $this->validateCustomer($request);
         $this->persistCustomer($customer, $data, $request, $crypto, $media);
+
+        \App\Services\ActivityLogger::log('EDIT_MASTER', 'Master Data', "Memperbarui data konsumen/warga {$customer->nama_lengkap}", $request->user(), $request);
 
         return redirect()->route('master.index', ['tab' => 'konsumen'])->with('success', "Data {$customer->nama_lengkap} berhasil diperbarui.");
     }

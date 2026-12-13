@@ -53,6 +53,8 @@ class AppUpdateController extends Controller
                 userAgent: $request->userAgent()
             );
 
+            \App\Services\ActivityLogger::log('UPDATE_APP', 'Pengaturan', "Menerapkan pembaruan aplikasi v{$update->version} ({$update->files_updated_count} file)", $user, $request);
+
             return redirect()
                 ->route('pengaturan.update-app.index')
                 ->with('success', "Pembaruan aplikasi v{$update->version} berhasil diterapkan ({$update->files_updated_count} file diperbarui).");

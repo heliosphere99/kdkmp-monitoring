@@ -52,7 +52,8 @@
             add('error', @js($errors->first()), 'Validasi Gagal');
         @endif
     "
-    class="fixed top-4 right-4 z-[9999] flex flex-col gap-2.5 w-full max-w-sm pointer-events-none px-4 sm:px-0"
+    id="kdkmp-toast-container"
+    class="fixed top-3.5 inset-x-3 sm:inset-x-auto sm:top-4 sm:right-4 z-[99999] flex flex-col gap-2 w-auto sm:w-full sm:max-w-sm pointer-events-none"
 >
     <template x-for="toast in toasts" :key="toast.id">
         <div

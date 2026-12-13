@@ -13,6 +13,8 @@ class UserSession extends Model
         'current_url',
         'current_page_title',
         'ip_address',
+        'isp_name',
+        'connection_type',
         'device_type',
         'os_name',
         'browser_name',

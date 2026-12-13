@@ -19,6 +19,7 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 10. **Buku Tamu Publik di Halaman Home (`/`):** Pencatatan kunjungan mitra/tamu langsung lewat modal **"+ Isi Buku Tamu"** di halaman Home tanpa login (dilindungi *rate limit* & *honeypot*), kompresi foto otomatis (`<= 1 MB`) ke Telegram Cloud, ikon mata galeri, serta edit/hapus/cetak A4 khusus petugas yang login.
 11. **Diagnostik Storage & Telegram Cloud (`/pengaturan/storage-telegram`):** Khusus Manajer — memantau kuota disk hosting & ukuran database MySQL, bersihkan cache & log lama, cek koneksi Bot (`getMe`, `getChat`, latency), serta **rotasi otomatis maksimal 10 backup database `.sql` terakhir** di Telegram.
 12. **Master Pengaturan & Pembaruan Aplikasi via Paket ZIP (`/pengaturan/update-app`):** Pengaturan multi-template **WhatsApp (`tab=wa`)** lengkap dengan panduan variabel & live bubble preview, layout responsif **HP/Tablet/Desktop** dengan **sidebar dapat disembunyikan** dan strip tab terkunci pada tab aktif, serta pembaruan aplikasi via file `.zip`.
+13. **Log Aktivitas & Audit Sesi User (`/log-aktivitas`):** Khusus Manajer — status **Online Sekarang / Last Online / Last Login / Last Logout** seluruh akun, **deteksi alamat IP & nama provider/ISP** (Telkomsel, IndiHome, XL, dll. + badge Seluler/Wi-Fi), tab **Riwayat Login/Logout** & **Riwayat Operasional** (POS, Shift, STB, Presensi, Master, Buku Tamu, Kalender, Update App), sinkronisasi log historis, filter lengkap, serta **Cetak PDF A4 ber-kop KDKMP**. Notifikasi toast & dropdown *User Online* kini rapi di layar HP.
 
 ---
 
@@ -35,7 +36,7 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 ## Panduan Instalasi di cPanel Shared Hosting (Tanpa SSH)
 
 1. **Unduh Paket Rilis Lengkap:**
-   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-v1.3.0-full.zip`** (atau versi terbaru) yang sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root.
+   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-v1.4.0-full.zip`** (atau versi terbaru) yang sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root.
 2. **Ekstrak ke `public_html/`:**
    - Masuk ke **cPanel → File Manager**, buka direktori `public_html/` (atau subdirektori domain Anda).
    - Klik **Upload**, unggah file ZIP rilis penuh, lalu klik **Extract**.

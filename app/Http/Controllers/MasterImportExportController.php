@@ -138,6 +138,8 @@ class MasterImportExportController extends Controller
             );
             @unlink($previewPath);
 
+            \App\Services\ActivityLogger::log('IMPORT_MASTER', 'Master Data', "Import Master {$type}: {$result['inserted']} baru, {$result['updated']} diperbarui, {$result['skipped']} dilewati", $request->user(), $request);
+
             return response()->json([
                 'ok' => true,
                 'message' => "Import selesai: {$result['inserted']} data baru ditambahkan, {$result['updated']} diperbarui, {$result['skipped']} dilewati.",

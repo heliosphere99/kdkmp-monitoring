@@ -51,6 +51,8 @@ class CalendarController extends Controller
             'created_by' => $request->user()?->id,
         ]);
 
+        \App\Services\ActivityLogger::log('AGENDA_KALENDER', 'Kalender', "Menambah agenda kalender: {$agenda->title}", $request->user(), $request);
+
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
@@ -72,6 +74,8 @@ class CalendarController extends Controller
             'is_closed_operational' => $request->boolean('is_closed_operational'),
         ]);
 
+        \App\Services\ActivityLogger::log('AGENDA_KALENDER', 'Kalender', "Memperbarui agenda kalender: {$agenda->title}", $request->user(), $request);
+
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
@@ -88,6 +92,8 @@ class CalendarController extends Controller
         $this->authorizeAgendaWrite($request, 'can_delete');
         $title = $agenda->title;
         $agenda->delete();
+
+        \App\Services\ActivityLogger::log('AGENDA_KALENDER', 'Kalender', "Menghapus agenda kalender: {$title}", $request->user(), $request);
 
         if ($request->expectsJson()) {
             return response()->json([

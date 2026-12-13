@@ -34,6 +34,12 @@ class User extends Authenticatable
         'password',
         'role_jabatan',
         'is_active',
+        'last_seen_at',
+        'last_login_at',
+        'last_logout_at',
+        'last_ip',
+        'last_isp',
+        'last_device',
     ];
 
     protected $hidden = [
@@ -47,6 +53,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'last_seen_at' => 'datetime',
+            'last_login_at' => 'datetime',
+            'last_logout_at' => 'datetime',
         ];
     }
 
@@ -68,5 +77,10 @@ class User extends Authenticatable
     public function attendances(): HasMany
     {
         return $this->hasMany(Attendance::class);
+    }
+
+    public function activityLogs(): HasMany
+    {
+        return $this->hasMany(UserActivityLog::class);
     }
 }

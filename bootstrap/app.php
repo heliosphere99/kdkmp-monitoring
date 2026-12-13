@@ -5,6 +5,7 @@ use App\Http\Middleware\CheckModulePermission;
 use App\Http\Middleware\EnsureInstalled;
 use App\Http\Middleware\EnsureManager;
 use App\Http\Middleware\RedirectIfInstalled;
+use App\Http\Middleware\TrackUserPresence;
 use App\Http\Middleware\TrackUserSession;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -21,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
             EnsureInstalled::class,
             CheckMaintenanceMode::class,
             TrackUserSession::class,
+            TrackUserPresence::class,
         ]);
 
         $middleware->alias([

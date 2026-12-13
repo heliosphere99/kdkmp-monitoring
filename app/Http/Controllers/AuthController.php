@@ -177,9 +177,12 @@ class AuthController extends Controller
             'jabatan' => $s->user?->role_jabatan ?? '-',
             'page_title' => $s->current_page_title ?: 'Beranda',
             'ip_address' => $s->ip_address,
+            'isp_name' => $s->isp_name ?: ($s->user?->last_isp ?? 'Tidak Terdeteksi'),
+            'connection_type' => $s->connection_type ?: ($s->network_type ?: 'Lokal'),
             'device' => trim("{$s->device_type} · {$s->os_name} / {$s->browser_name}"),
             'network_type' => $s->network_type,
             'last_seen' => $s->last_heartbeat_at?->diffForHumans(),
+            'status_label' => 'Online',
         ]);
 
         return response()->json([

@@ -461,6 +461,11 @@ class SalesController extends Controller
             }
         }
 
+        if ($sale) {
+            $nominal = number_format((float) $sale->total_grand, 0, ',', '.');
+            \App\Services\ActivityLogger::log('TRANSAKSI_POS', 'POS / Penjualan', "Penjualan {$sale->no_nota} senilai Rp {$nominal}", $request->user(), $request);
+        }
+
         $redirect = redirect()->route('penjualan.index', ['tab' => 'penjualan'])
             ->with('success', "Transaksi penjualan {$data['no_nota']} berhasil disimpan.");
 
@@ -780,6 +785,8 @@ class SalesController extends Controller
             $this->recalculateShiftMetricsIfLinked($shiftId);
         });
 
+        \App\Services\ActivityLogger::log('VOID_POS', 'POS / Penjualan', "Hapus / Void transaksi POS {$noNota}", $request->user(), $request);
+
         return back()->with('success', "Transaksi penjualan {$noNota} berhasil dihapus dan stok dikembalikan.");
     }
 
@@ -819,6 +826,8 @@ class SalesController extends Controller
                 ->whereNull('shift_reconciliation_id')
                 ->update(['shift_reconciliation_id' => $shift->id]);
         });
+
+        \App\Services\ActivityLogger::log('OPEN_SHIFT', 'POS / Penjualan', "Membuka {$this->formatDailyShiftName($date)} (Modal Awal Rp " . number_format($modalAwal, 0, ',', '.') . ')', $request->user(), $request);
 
         return redirect()->route('penjualan.index', ['tab' => 'tutup-shift'])
             ->with('success', $this->formatDailyShiftName($date).' berhasil dibuka.');
@@ -900,6 +909,8 @@ class SalesController extends Controller
                     ]);
             }
         });
+
+        \App\Services\ActivityLogger::log('CLOSE_SHIFT', 'POS / Penjualan', "Menutup {$shiftName} (Omzet Sistem Rp " . number_format((float) $metrics['total'], 0, ',', '.') . ', Fisik Rp ' . number_format($fisik, 0, ',', '.') . ')', $request->user(), $request);
 
         return redirect()->route('penjualan.index', ['tab' => 'tutup-shift'])
             ->with('success', "Rekonsiliasi {$shiftName} berhasil disimpan.");

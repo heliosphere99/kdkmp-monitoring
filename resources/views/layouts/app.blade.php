@@ -29,6 +29,7 @@
         ['key' => 'laporan', 'label' => 'Laporan & SHU', 'route' => 'laporan.index', 'pattern' => 'laporan*', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
         ['key' => 'laporan_eksternal', 'label' => 'Laporan Eksternal', 'route' => 'laporan-eksternal.index', 'pattern' => 'laporan-eksternal*', 'icon' => 'M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14'],
         ['key' => 'analisis_tiktok', 'label' => 'Analisis TikTok', 'route' => 'analisis-tiktok.index', 'pattern' => 'analisis-tiktok*', 'icon' => 'M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z'],
+        ['key' => 'log_aktivitas', 'label' => 'Log Aktivitas User', 'route' => 'log-aktivitas.index', 'pattern' => 'log-aktivitas*', 'manager_only' => true, 'icon' => 'M9 12h6m-6 4h6m-7 5h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z'],
         ['key' => 'pengaturan', 'label' => 'Master Pengaturan', 'route' => 'pengaturan.index', 'pattern' => 'pengaturan*', 'icon' => 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z'],
     ];
 @endphp
@@ -175,36 +176,46 @@
                         x-show="onlineOpen"
                         x-cloak
                         @click.outside="onlineOpen = false"
-                        class="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50"
+                        class="fixed inset-x-3 top-16 w-auto max-w-none z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:left-auto sm:top-full sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4"
                     >
                         <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
                             <h4 class="text-sm font-bold text-slate-800">Pengguna Aktif Online</h4>
                             <span class="text-[11px] text-emerald-600 font-semibold">Real-time</span>
                         </div>
-                        <div class="mt-2.5 max-h-72 overflow-y-auto space-y-2">
+                        <div class="mt-2.5 max-h-[70vh] overflow-y-auto space-y-2.5 pr-0.5">
                             <template x-for="s in sessions" :key="s.session_id">
-                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <div>
-                                            <span class="font-bold text-slate-800" x-text="s.user_name"></span>
-                                            <span class="ml-1 px-1.5 py-0.5 rounded bg-[#134E5E]/10 text-[#134E5E] text-[10px] font-semibold" x-text="s.jabatan"></span>
+                                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1.5">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="font-bold text-slate-900 truncate" x-text="s.user_name"></span>
+                                                <span class="px-1.5 py-0.5 rounded bg-[#134E5E]/10 text-[#134E5E] text-[10px] font-semibold" x-text="s.jabatan"></span>
+                                            </div>
+                                            <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-emerald-700 font-semibold">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                                <span>Online • <span class="text-slate-500 font-normal" x-text="s.last_seen || 'Baru saja'"></span></span>
+                                            </div>
                                         </div>
                                         @if($user?->isManager())
                                             <form x-show="!s.is_current" :action="window.appUrl(`/session/${s.id}/force-logout`)" method="POST" data-confirm="Putus paksa sesi perangkat ini?">
                                                 @csrf
-                                                <button type="submit" class="px-2 py-0.5 rounded bg-rose-100 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-semibold transition">
+                                                <button type="submit" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-semibold transition shrink-0">
                                                     Force Logout
                                                 </button>
                                             </form>
                                         @endif
                                     </div>
-                                    <div class="text-slate-600 mt-1">Halaman: <strong x-text="s.page_title"></strong></div>
-                                    <div class="text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
-                                        <span x-text="s.device"></span>
-                                        <span>•</span>
-                                        <span x-text="'IP: ' + s.ip_address"></span>
-                                        <span>•</span>
-                                        <span x-text="s.network_type"></span>
+                                    <div class="text-slate-600 text-[11px]">Halaman: <strong class="text-slate-800" x-text="s.page_title"></strong></div>
+                                    <div class="pt-1 border-t border-slate-200/70 space-y-0.5 text-[11px] text-slate-600">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="text-slate-400">IP:</span>
+                                            <span class="font-mono font-semibold text-slate-800" x-text="s.ip_address || '-'"></span>
+                                        </div>
+                                        <div class="flex items-start justify-between gap-2">
+                                            <span class="text-slate-400 shrink-0">ISP:</span>
+                                            <span class="font-semibold text-sky-700 text-right break-words" x-text="s.isp_name || s.network_type || '-'"></span>
+                                        </div>
+                                        <div class="text-[10px] text-slate-400 truncate" x-text="s.device"></div>
                                     </div>
                                 </div>
                             </template>
@@ -286,7 +297,12 @@
 
                 <nav class="space-y-1">
                     @foreach($navItems as $item)
-                        @if(kdkmp_can($item['key'], 'can_view'))
+                        @php
+                            $canSeeNav = !empty($item['manager_only'])
+                                ? ($user?->isManager() ?? false)
+                                : kdkmp_can($item['key'], 'can_view');
+                        @endphp
+                        @if($canSeeNav)
                             @php $active = request()->is($item['pattern']); @endphp
                             <a
                                 href="{{ route($item['route']) }}"

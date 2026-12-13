@@ -4466,4 +4466,147 @@ TXT;
             ->assertJsonPath('ok', true);
         $this->assertDatabaseMissing('operational_agendas', ['id' => $agendaId]);
     }
+
+    public function test_activity_log_presence_isp_detection_pdf_and_manager_only(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Audit Test',
+            'username' => 'manajeraudit1',
+            'email' => 'manajeraudit1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Manajer123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $kasir = User::create([
+            'name' => 'Kasir Audit Test',
+            'username' => 'kasiraudit1',
+            'email' => 'kasiraudit1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Kasir123!'),
+            'role_jabatan' => 'Kasir',
+            'is_active' => true,
+        ]);
+
+        // 1. Verifikasi NetworkAuditService: proxy IP, lokal short-circuit, & pemetaan ISP Indonesia
+        $audit = app(\App\Services\NetworkAuditService::class);
+        $localInfo = $audit->lookupIpInfo('127.0.0.1');
+        $this->assertSame('Localhost / Jaringan Lokal', $localInfo['isp_name']);
+        $this->assertSame('Lokal', $localInfo['connection_type']);
+
+        \Illuminate\Support\Facades\Cache::forget('ip_isp_114.122.10.5');
+        \Illuminate\Support\Facades\Cache::forget('ip_isp_36.85.10.2');
+        \Illuminate\Support\Facades\Http::fake([
+            'http://ip-api.com/json/114.122.10.5*' => \Illuminate\Support\Facades\Http::response([
+                'status' => 'success',
+                'isp' => 'PT Telekomunikasi Selular',
+                'org' => 'Telkomsel',
+                'city' => 'Tegal',
+                'mobile' => true,
+            ], 200),
+            'http://ip-api.com/json/36.85.10.2*' => \Illuminate\Support\Facades\Http::response([
+                'status' => 'success',
+                'isp' => 'PT Telkom Indonesia',
+                'org' => 'Telkom',
+                'city' => 'Slawi',
+                'mobile' => false,
+            ], 200),
+        ]);
+
+        $telkomsel = $audit->lookupIpInfo('114.122.10.5');
+        $this->assertSame('Telkomsel (Seluler) — Tegal', $telkomsel['isp_name']);
+        $this->assertSame('Seluler', $telkomsel['connection_type']);
+
+        $indihome = $audit->lookupIpInfo('36.85.10.2');
+        $this->assertSame('Telkom / IndiHome — Slawi', $indihome['isp_name']);
+        $this->assertSame('Broadband Wi-Fi', $indihome['connection_type']);
+
+        // 2. Simulasi Login & Logout nyata via route web untuk memicu event Login & Logout
+        $this->withServerVariables([
+            'HTTP_CF_CONNECTING_IP' => '114.122.10.5',
+            'HTTP_USER_AGENT' => 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36',
+        ])->post('/login', [
+            'login' => $kasir->username,
+            'password' => 'Kasir123!',
+        ])->assertRedirect();
+
+        $kasir->refresh();
+        $this->assertNotNull($kasir->last_login_at);
+        $this->assertNotNull($kasir->last_seen_at);
+        $this->assertSame('114.122.10.5', $kasir->last_ip);
+        $this->assertSame('Telkomsel (Seluler) — Tegal', $kasir->last_isp);
+        $this->assertDatabaseHas('user_activity_logs', [
+            'user_id' => $kasir->id,
+            'action' => 'LOGIN',
+            'module' => 'Autentikasi',
+            'ip_address' => '114.122.10.5',
+            'isp_name' => 'Telkomsel (Seluler) — Tegal',
+            'connection_type' => 'Seluler',
+        ]);
+
+        // Heartbeat mengembalikan isp_name & connection_type
+        $this->actingAs($kasir)
+            ->withServerVariables(['HTTP_CF_CONNECTING_IP' => '114.122.10.5'])
+            ->postJson(route('session.heartbeat'), ['page_title' => 'Kasir POS'])
+            ->assertOk()
+            ->assertJsonPath('sessions.0.isp_name', 'Telkomsel (Seluler) — Tegal')
+            ->assertJsonPath('sessions.0.connection_type', 'Seluler');
+
+        // 3. Pembatasan Ketat Role Manajer untuk /log-aktivitas & PDF
+        $this->actingAs($kasir)
+            ->get(route('log-aktivitas.index'))
+            ->assertStatus(403);
+        $this->actingAs($kasir)
+            ->get(route('log-aktivitas.pdf'))
+            ->assertStatus(403);
+        $this->actingAs($kasir)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee(route('log-aktivitas.index'), false);
+
+        // Logout kasir mencatat last_logout_at + LOGOUT
+        $this->actingAs($kasir)
+            ->post(route('logout'))
+            ->assertRedirect();
+        $kasir->refresh();
+        $this->assertNotNull($kasir->last_logout_at);
+        $this->assertDatabaseHas('user_activity_logs', [
+            'user_id' => $kasir->id,
+            'action' => 'LOGOUT',
+            'module' => 'Autentikasi',
+        ]);
+
+        // 4. Manajer dapat membuka /log-aktivitas dengan filter, tab scope (auth vs operasional), sinkronisasi log historis, & melihat sidebar menu
+        $this->actingAs($manager)
+            ->withServerVariables(['HTTP_CF_CONNECTING_IP' => '36.85.10.2'])
+            ->get(route('log-aktivitas.index', ['user_id' => $kasir->id]))
+            ->assertOk()
+            ->assertSee('Log Aktivitas User')
+            ->assertSee('Telkomsel (Seluler) — Tegal')
+            ->assertSee('Online Sekarang')
+            ->assertSee('Riwayat Login / Logout')
+            ->assertSee('Riwayat Operasional &amp; Modul', false)
+            ->assertSee($kasir->name);
+
+        // Uji filter tab scope=auth & sinkronisasi historis
+        $this->actingAs($manager)
+            ->get(route('log-aktivitas.index', ['scope' => 'auth']))
+            ->assertOk()
+            ->assertSee('LOGIN');
+
+        \App\Services\ActivityLogger::log('INPUT_STB', 'STB', 'STB Masuk STB-TEST-SYNC dari PT. Agrinas Pangan Nusantara', $manager);
+        $this->actingAs($manager)
+            ->get(route('log-aktivitas.index', ['scope' => 'operasional']))
+            ->assertOk()
+            ->assertSee('STB-TEST-SYNC');
+
+        $this->actingAs($manager)
+            ->post(route('log-aktivitas.sync'))
+            ->assertRedirect();
+
+        // 5. Manajer mencetak PDF /log-aktivitas/cetak-pdf
+        $pdfResp = $this->actingAs($manager)
+            ->get(route('log-aktivitas.pdf', ['user_id' => $kasir->id, 'scope' => 'all']));
+        $pdfResp->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF', (string) $pdfResp->getContent());
+    }
 }

@@ -385,6 +385,14 @@ class AttendanceController extends Controller
             'catatan' => $data['catatan'] ?? null,
         ]);
 
+        \App\Services\ActivityLogger::log(
+            'PRESENSI',
+            'Presensi',
+            'Presensi ' . strtoupper((string) $data['tipe']) . " ({$data['lokasi_absen']}) • {$statusKetepatan}",
+            $user,
+            $request
+        );
+
         return redirect()->route('absensi.index')
             ->with('success', "Absen {$data['tipe']} tercatat ({$statusArea}, {$statusKetepatan}).");
     }

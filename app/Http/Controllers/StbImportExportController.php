@@ -108,6 +108,8 @@ class StbImportExportController extends Controller
             );
             @unlink($path);
 
+            \App\Services\ActivityLogger::log('INPUT_STB', 'STB', "Import Excel STB: {$result['created_stbs']} STB ({$result['created_items']} item)", $request->user(), $request);
+
             return response()->json([
                 'ok' => true,
                 'message' => "Import STB selesai: {$result['created_stbs']} STB ({$result['created_items']} item) berhasil ditambahkan.",

@@ -171,6 +171,10 @@ class StbController extends Controller
             $config->set('stb_last_conversions', $updatedPresets, 'json', 'stb');
         }
 
+        if ($stbCreated) {
+            \App\Services\ActivityLogger::log('INPUT_STB', 'STB', "Menyimpan STB {$stbCreated->no_stb} ({$stbCreated->sumber_barang})", $request->user(), $request);
+        }
+
         return redirect()->route('stb.index')->with('success', 'Penerimaan Barang (STB) berhasil dicatat. Silakan lanjutkan ke QC Droping.');
     }
 
