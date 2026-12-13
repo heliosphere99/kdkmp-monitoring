@@ -1,6 +1,7 @@
 # KDKMP Monitoring — Sistem Operasional Gerai Koperasi
 
 Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelurahan Merah Putih (KDKMP)** berbasis **Laravel 12, Blade, Tailwind CSS, dan Alpine.js**. Dirancang ringan agar berjalan mulus di **Shared Hosting cPanel** tanpa terminal SSH, lengkap dengan wizard instalasi web (`/install`), penyimpanan dokumen/foto ke **Telegram Cloud Storage**, serta pembaruan aplikasi otomatis melalui paket `.zip`.
+<img width="2256" height="1288" alt="screenshot-2026-12-07-12-58-24" src="https://github.com/user-attachments/assets/76c28227-9470-4821-9095-79debc97e6e6" />
 
 ---
 
@@ -62,6 +63,7 @@ Untuk memperbarui sistem yang sudah berjalan di cPanel tanpa terminal SSH:
 3. Pilih file `update_vX.X.X.zip`, masukkan **Password Konfirmasi Manajer**, dan klik **Mulai Pembaruan Aplikasi**.
 4. Sistem secara otomatis akan mencadangkan database `.sql` ke Telegram, mengekstrak pembaruan (file `.env`, `.htaccess`, `storage/`, `public/uploads/`, dan `installed.lock` tetap dilindungi dari penimpaan), menjalankan `migrate --force`, dan membersihkan cache aplikasi.
 
+Panduan Lengkap: https://docs.google.com/document/d/1LcOkbTzOzpGNlFQNMdE2jItnri8cMP0egS_sBJkRPK4/edit?usp=sharing
 ---
 
 ## Keamanan & Hak Cipta
