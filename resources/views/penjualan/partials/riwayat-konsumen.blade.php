@@ -5,6 +5,13 @@
         basePrintUrl: '{{ route('penjualan.konsumen.print') }}',
         startDate: '{{ $startDate }}',
         endDate: '{{ $endDate }}',
+        activeFilterParams: @js(array_filter([
+            'status_konsumen' => $statusKonsumen ?? request('status_konsumen', ''),
+            'asal_wilayah' => $asalWilayah ?? request('asal_wilayah', ''),
+            'rt' => $rtFilter ?? request('rt', ''),
+            'rw' => $rwFilter ?? request('rw', ''),
+            'sumber_barang' => $sumberBarang ?? request('sumber_barang', ''),
+        ], fn ($v) => $v !== null && $v !== '')),
         proofOverrides: {},
         modalSearch: '',
         modalDateFrom: '',
@@ -115,6 +122,7 @@
                 start_date: this.startDate,
                 end_date: this.endDate,
                 key: row.key,
+                ...(this.activeFilterParams || {}),
             });
             return this.basePrintUrl + '?' + params.toString();
         }
@@ -161,6 +169,35 @@
         </div>
 
         <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">RT</label>
+            <select name="rt" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-semibold">
+                <option value="">Semua RT</option>
+                @foreach($rtOptions ?? [] as $rtOpt)
+                    <option value="{{ $rtOpt }}" @selected(($rtFilter ?? request('rt')) === $rtOpt)>RT {{ $rtOpt }}</option>
+                @endforeach
+            </select>
+        </div>
+
+        <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">RW</label>
+            <select name="rw" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-semibold">
+                <option value="">Semua RW</option>
+                @foreach($rwOptions ?? [] as $rwOpt)
+                    <option value="{{ $rwOpt }}" @selected(($rwFilter ?? request('rw')) === $rwOpt)>RW {{ $rwOpt }}</option>
+                @endforeach
+            </select>
+        </div>
+
+        <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">Sumber Barang</label>
+            <select name="sumber_barang" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                <option value="">Semua Sumber</option>
+                <option value="AGRINAS" @selected(($sumberBarang ?? request('sumber_barang')) === 'AGRINAS')>Agrinas</option>
+                <option value="UMKM" @selected(($sumberBarang ?? request('sumber_barang')) === 'UMKM')>UMKM</option>
+            </select>
+        </div>
+
+        <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Status Arsip Bukti</label>
             <select name="proof_status" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Transaksi</option>
@@ -190,6 +227,285 @@
             <div class="text-emerald-800 font-semibold">Total Nilai Pembelian</div>
             <div class="text-lg font-black text-[#16A34A] mt-0.5">{{ $customerHistorySummary['total_belanja_rp'] ?? rupiah(0) }}</div>
         </div>
+    </div>
+
+    <!-- Grafik Tren Omzet Customer (Sumbu Y = Omzet Rp, Sumbu X = Tanggal / Bulan) -->
+    @php
+        $custTrendData = $customerHistoryTrendChart ?? ['granularity' => 'daily', 'axis_title' => 'Hari / Tanggal', 'buckets' => [], 'series' => []];
+        $isCustMonthlyTrend = ($custTrendData['granularity'] ?? 'daily') === 'monthly';
+        $custFilterBadges = array_filter([
+            ($statusKonsumen ?? request('status_konsumen')) ? 'Segmen: ' . ucfirst(str_replace('_', ' ', (string) ($statusKonsumen ?? request('status_konsumen')))) : null,
+            ($asalWilayah ?? request('asal_wilayah')) ? 'Wilayah: ' . ($asalWilayah ?? request('asal_wilayah')) : null,
+            ($rtFilter ?? request('rt')) ? 'RT ' . ($rtFilter ?? request('rt')) : null,
+            ($rwFilter ?? request('rw')) ? 'RW ' . ($rwFilter ?? request('rw')) : null,
+            ($sumberBarang ?? request('sumber_barang')) ? 'Sumber: ' . ($sumberBarang ?? request('sumber_barang')) : null,
+            request('proof_status') ? 'Arsip: ' . (request('proof_status') === 'has_proof' ? 'Sudah Ada Bukti' : 'Belum Ada Bukti') : null,
+            request('q') ? 'Cari: "' . request('q') . '"' : null,
+        ]);
+    @endphp
+    <div
+        id="customer-revenue-trend-card"
+        x-data="kdkmpCustomerRevenueTrendChart()"
+        class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4"
+    >
+        <!-- Header Khusus Cetak Browser -->
+        <div class="hidden kdkmp-print-only border-b-2 border-[#134E5E] pb-3 mb-2">
+            <div class="text-xs font-bold uppercase text-slate-500">{{ kdkmp_setting('gerai_name', 'KDKMP Monitoring') }}</div>
+            <div class="text-base font-black text-[#134E5E]">
+                Laporan Grafik Tren Omzet Customer (<span x-text="activeModeLabel()"></span> &mdash; {{ $isCustMonthlyTrend ? 'Per Bulan' : 'Per Hari / Tanggal' }})
+            </div>
+            <div class="text-[11px] text-slate-600 mt-0.5">
+                Periode: <strong>{{ format_tanggal_id($startDate) }}</strong> s/d <strong>{{ format_tanggal_id($endDate) }}</strong>
+                @if(!empty($custFilterBadges))
+                    &bull; {{ implode(' • ', $custFilterBadges) }}
+                @endif
+                &bull; Dicetak: {{ format_tanggal_id(now(kdkmp_setting('timezone', 'Asia/Jakarta')), true) }}
+            </div>
+        </div>
+
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div>
+                <h4 class="text-sm sm:text-base font-extrabold text-[#134E5E] flex flex-wrap items-center gap-2">
+                    <span>📈 Tren Omzet Customer ({{ $isCustMonthlyTrend ? 'Per Bulan' : 'Per Tanggal' }})</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#134E5E] border border-teal-200">
+                        Sumbu X: {{ $custTrendData['axis_title'] ?? 'Hari / Tanggal' }} &bull; Sumbu Y: Omzet (Rp)
+                    </span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200" x-text="activeModeLabel()"></span>
+                </h4>
+                <p class="text-[11px] text-slate-500 mt-0.5" x-text="activeModeSubtitle()"></p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 kdkmp-print-hide shrink-0">
+                <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-bold">
+                    <button type="button" @click="viewMode = 'line'"
+                            :class="viewMode === 'line' ? 'bg-[#134E5E] text-white shadow-2xs' : 'text-slate-600'"
+                            class="px-2.5 py-1.5 rounded-lg transition cursor-pointer">Grafik Garis</button>
+                    <button type="button" @click="viewMode = 'bar'"
+                            :class="viewMode === 'bar' ? 'bg-[#134E5E] text-white shadow-2xs' : 'text-slate-600'"
+                            class="px-2.5 py-1.5 rounded-lg transition cursor-pointer">Grafik Batang</button>
+                    <button type="button" @click="viewMode = 'table'"
+                            :class="viewMode === 'table' ? 'bg-[#134E5E] text-white shadow-2xs' : 'text-slate-600'"
+                            class="px-2.5 py-1.5 rounded-lg transition cursor-pointer">Tabel Rincian</button>
+                </div>
+                <button type="button" @click="printChart()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold transition cursor-pointer">
+                    🖨️ Cetak Grafik
+                </button>
+            </div>
+        </div>
+
+        <!-- Switcher Mode Analisis & Insight Perbandingan Retail -->
+        <div class="space-y-3">
+            <div class="flex flex-wrap items-center gap-2 kdkmp-print-hide">
+                <span class="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide mr-1">Mode Analisis:</span>
+                <button
+                    type="button"
+                    @click="setAnalysisMode('sumber')"
+                    :class="analysisMode === 'sumber' ? 'bg-[#134E5E] text-white border-[#134E5E] shadow-2xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'"
+                    class="px-3 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer"
+                >
+                    📦 Total &bull; Agrinas &bull; UMKM
+                </button>
+                <button
+                    type="button"
+                    @click="setAnalysisMode('wilayah')"
+                    :class="analysisMode === 'wilayah' ? 'bg-[#134E5E] text-white border-[#134E5E] shadow-2xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'"
+                    class="px-3 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer"
+                >
+                    🏘️ Total &bull; Warga Desa &bull; Luar Desa
+                </button>
+                <button
+                    type="button"
+                    @click="setAnalysisMode('subsidi')"
+                    :class="analysisMode === 'subsidi' ? 'bg-[#134E5E] text-white border-[#134E5E] shadow-2xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'"
+                    class="px-3 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer"
+                >
+                    🏪 Total &bull; Subsidi &bull; Non-Subsidi (+UMKM)
+                </button>
+            </div>
+
+            <template x-if="(insights.total_omzet || 0) > 0">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    <!-- Insight 1: Subsidi vs Non-Subsidi (+UMKM) -->
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-500 uppercase">
+                            <span>Bauran Retail vs Subsidi</span>
+                            <span
+                                class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold"
+                                :class="(insights.non_subsidi_pct || 0) >= 50 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'"
+                                x-text="(insights.non_subsidi_pct || 0) >= 50 ? 'Retail Non-Subsidi Kuat' : 'Dominan Barang Subsidi'"
+                            ></span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-rose-100 overflow-hidden flex">
+                            <div class="h-full bg-rose-600 transition-all" :style="'width:' + Math.min(100, Number(insights.subsidi_pct || 0)) + '%'"></div>
+                            <div class="h-full bg-teal-600 transition-all" :style="'width:' + Math.min(100, Number(insights.non_subsidi_pct || 0)) + '%'"></div>
+                        </div>
+                        <div class="flex items-center justify-between text-[11px]">
+                            <span class="text-rose-700 font-bold">Subsidi: <span x-text="insights.subsidi_pct + '%'"></span></span>
+                            <span class="text-teal-700 font-bold">Non-Subsidi+UMKM: <span x-text="insights.non_subsidi_pct + '%'"></span></span>
+                        </div>
+                    </div>
+
+                    <!-- Insight 2: Wilayah & Frekuensi Nota -->
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-500 uppercase">
+                            <span>Dominasi Pembeli (Nota)</span>
+                            <span class="text-[10px] font-bold text-slate-600"
+                                  x-text="((insights.warga_desa_nota || 0) + (insights.luar_desa_nota || 0) + (insights.umum_nota || 0)) + ' Total Nota'"></span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden flex">
+                            <div class="h-full bg-emerald-600 transition-all" :style="'width:' + Math.min(100, Number(insights.warga_desa_pct || 0)) + '%'"></div>
+                            <div class="h-full bg-amber-500 transition-all" :style="'width:' + Math.min(100, Number(insights.luar_desa_pct || 0)) + '%'"></div>
+                            <div class="h-full bg-slate-500 transition-all" :style="'width:' + Math.min(100, Number(insights.umum_pct || 0)) + '%'"></div>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-x-2 text-[11px]">
+                            <span class="text-emerald-700 font-bold">
+                                Warga Desa: <span x-text="insights.warga_desa_pct + '%'"></span>
+                                <span class="text-[10px] font-normal text-slate-500" x-text="'(' + (insights.warga_desa_nota || 0) + ')'"></span>
+                            </span>
+                            <span class="text-amber-700 font-bold">
+                                Luar Desa: <span x-text="insights.luar_desa_pct + '%'"></span>
+                                <span class="text-[10px] font-normal text-slate-500" x-text="'(' + (insights.luar_desa_nota || 0) + ')'"></span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Insight 3: Agrinas vs UMKM -->
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-500 uppercase">
+                            <span>Sumber Stok (Agrinas vs UMKM)</span>
+                            <span class="text-[10px] font-bold text-[#134E5E]" x-text="formatRp(insights.total_omzet || 0)"></span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden flex">
+                            <div class="h-full bg-sky-600 transition-all" :style="'width:' + Math.min(100, Number(insights.agrinas_pct || 0)) + '%'"></div>
+                            <div class="h-full bg-violet-600 transition-all" :style="'width:' + Math.min(100, Number(insights.umkm_pct || 0)) + '%'"></div>
+                        </div>
+                        <div class="flex items-center justify-between text-[11px]">
+                            <span class="text-sky-700 font-bold">Agrinas: <span x-text="insights.agrinas_pct + '%'"></span></span>
+                            <span class="text-violet-700 font-bold">UMKM: <span x-text="insights.umkm_pct + '%'"></span></span>
+                        </div>
+                    </div>
+                </div>
+            </template>
+        </div>
+
+        <template x-if="seriesList.length > 0 && buckets.length > 0">
+            <div class="space-y-3">
+                <!-- Toggle ON/OFF Per Seri Omzet -->
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span class="font-bold text-slate-700">
+                            Seri Omzet Ditampilkan (<span x-text="activeSeries.length"></span>/<span x-text="seriesList.length"></span> aktif):
+                        </span>
+                        <div class="flex items-center gap-2 kdkmp-print-hide">
+                            <button type="button" @click="setAllSeries(true)" class="text-[#134E5E] font-bold hover:underline cursor-pointer">Nyalakan Semua</button>
+                            <span class="text-slate-300">|</span>
+                            <button type="button" @click="setAllSeries(false)" class="text-slate-500 font-semibold hover:underline cursor-pointer">Matikan Semua</button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-1.5">
+                        <template x-for="s in seriesList" :key="s.key">
+                            <button
+                                type="button"
+                                @click="toggleSeries(s.key)"
+                                :class="isSeriesOn(s.key) ? 'bg-white border-slate-300 text-slate-800 shadow-2xs' : 'bg-slate-100/80 border-slate-200 text-slate-400 opacity-70'"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer"
+                            >
+                                <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="'background:' + (isSeriesOn(s.key) ? s.color : '#94A3B8')"></span>
+                                <span x-text="s.nama"></span>
+                                <span class="text-[10px] font-semibold" :class="isSeriesOn(s.key) ? 'text-slate-500' : 'text-slate-400'"
+                                      x-text="'(' + s.total_omzet_rp + ')'"></span>
+                                <span class="text-[9px] px-1.5 py-0.2 rounded-full font-extrabold"
+                                      :class="isSeriesOn(s.key) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'"
+                                      x-text="isSeriesOn(s.key) ? 'ON' : 'OFF'"></span>
+                            </button>
+                        </template>
+                    </div>
+                </div>
+
+                <template x-if="activeSeries.length === 0">
+                    <div class="py-8 text-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">
+                        Semua seri grafik sedang <strong>OFF</strong>. Klik salah satu chip di atas untuk menyalakan kembali.
+                    </div>
+                </template>
+
+                <template x-if="activeSeries.length > 0">
+                    <div class="space-y-3">
+                        <!-- Hover Info Strip (untuk Garis & Batang) -->
+                        <div x-show="viewMode !== 'table'" class="rounded-xl bg-teal-50/60 border border-teal-200/80 px-3.5 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="font-bold text-slate-500">Periode:</span>
+                                <strong class="text-[#134E5E]" x-text="activeBucket ? activeBucket.full_label : '-'"></strong>
+                                <span class="px-2 py-0.5 rounded-full bg-white border border-teal-200 text-[10px] font-bold text-[#134E5E]"
+                                      x-text="(activeBucket ? activeBucket.nota_count : 0) + ' Nota'"></span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-3">
+                                <template x-for="s in activeSeries" :key="'tip-' + s.key">
+                                    <div class="inline-flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full" :style="'background:' + s.color"></span>
+                                        <span class="text-slate-600" x-text="s.nama + ':'"></span>
+                                        <strong class="text-slate-900" x-text="formatRp(s.points[activeBucketIdx] || 0)"></strong>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+
+                        <!-- Mode 1 & 2: SVG Grafik Garis / Grafik Batang (dirender via x-html tanpa tag template di dalam elemen SVG) -->
+                        <div
+                            x-show="viewMode !== 'table'"
+                            class="overflow-x-auto"
+                            @mousemove="onChartHover($event)"
+                            @click="onChartHover($event)"
+                            x-html="svgChartMarkup()"
+                        ></div>
+
+                        <!-- Mode 3: Tabel Rincian Matriks (Sumbu X vs Seri Omzet ON) -->
+                        <div x-show="viewMode === 'table'" x-cloak class="overflow-x-auto rounded-xl border border-slate-200">
+                            <table class="w-full text-xs simkop-table">
+                                <thead>
+                                    <tr>
+                                        <th class="px-3 py-2 text-left">{{ $custTrendData['axis_title'] ?? 'Periode' }}</th>
+                                        <th class="px-3 py-2 text-center">Nota</th>
+                                        <template x-for="s in activeSeries" :key="'th-' + s.key">
+                                            <th class="px-3 py-2 text-right" x-text="s.nama"></th>
+                                        </template>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 bg-white">
+                                    <template x-for="(b, idx) in buckets" :key="'tr-' + b.key">
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="px-3 py-1.5 font-semibold text-slate-800 whitespace-nowrap" x-text="b.full_label"></td>
+                                            <td class="px-3 py-1.5 text-center font-mono text-slate-600" x-text="(b.nota_count || 0) + 'x'"></td>
+                                            <template x-for="s in activeSeries" :key="'td-' + s.key + '-' + idx">
+                                                <td class="px-3 py-1.5 text-right font-mono"
+                                                    :class="(s.points[idx] || 0) > 0 ? 'font-bold text-slate-900' : 'text-slate-300'"
+                                                    x-text="formatRp(s.points[idx] || 0)"></td>
+                                            </template>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                                <tfoot class="bg-slate-50 font-extrabold text-[#134E5E]">
+                                    <tr>
+                                        <td class="px-3 py-2">TOTAL PERIODE</td>
+                                        <td class="px-3 py-2 text-center font-mono" x-text="grandNotaCount() + 'x'"></td>
+                                        <template x-for="s in activeSeries" :key="'ft-' + s.key">
+                                            <td class="px-3 py-2 text-right font-mono" x-text="s.total_omzet_rp"></td>
+                                        </template>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </template>
+
+        <template x-if="seriesList.length === 0 || buckets.length === 0">
+            <div class="py-8 text-center text-xs text-slate-400">
+                Belum ada transaksi customer pada periode dan filter ini untuk ditampilkan di grafik tren.
+            </div>
+        </template>
     </div>
 
     <!-- Header Paginasi & Rows per Page -->
@@ -245,6 +561,9 @@
                                 @endif
                                 @if(!empty($row['is_petani']))
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-100 text-teal-800">Petani</span>
+                                @endif
+                                @if(!empty($row['rt_rw']) && $row['rt_rw'] !== '-')
+                                    <span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold bg-sky-50 text-sky-900 border border-sky-200">{{ $row['rt_rw'] }}</span>
                                 @endif
                             </div>
                             <div class="text-[10px] text-slate-500 mt-0.5">
@@ -508,3 +827,247 @@
 
     @include('penjualan.partials.proof-modal')
 </div>
+
+@push('scripts')
+<script>
+window.KDKMP_CUST_REVENUE_TREND = @js($customerHistoryTrendChart ?? ['granularity' => 'daily', 'axis_title' => 'Hari / Tanggal', 'buckets' => [], 'series' => [], 'modes' => [], 'insights' => []]);
+
+window.kdkmpCustomerRevenueTrendChart = function () {
+    const payload = window.KDKMP_CUST_REVENUE_TREND || {};
+    const buckets = Array.isArray(payload.buckets) ? payload.buckets : [];
+    const fallbackSeries = Array.isArray(payload.series) ? payload.series : [];
+    const modes = (payload.modes && typeof payload.modes === 'object') ? payload.modes : {
+        sumber: {
+            label: 'Sumber Barang (Total, Agrinas & UMKM)',
+            subtitle: 'Klik chip untuk ON / OFF Total Omzet, Omzet Agrinas, atau Omzet UMKM, ganti tampilan Garis / Batang / Tabel, atau cetak via browser.',
+            series: fallbackSeries,
+        },
+    };
+    const insights = (payload.insights && typeof payload.insights === 'object') ? payload.insights : {};
+
+    const initialEnabled = {};
+    Object.values(modes).forEach(modeObj => {
+        const list = Array.isArray(modeObj?.series) ? modeObj.series : [];
+        list.forEach(s => {
+            initialEnabled[String(s.key)] = Boolean(s.active_default);
+        });
+    });
+
+    const primarySeries = Array.isArray(modes.sumber?.series) ? modes.sumber.series : fallbackSeries;
+    let defaultIdx = Math.max(0, buckets.length - 1);
+    for (let i = buckets.length - 1; i >= 0; i--) {
+        if (primarySeries.some(s => (s.points[i] || 0) > 0)) {
+            defaultIdx = i;
+            break;
+        }
+    }
+
+    return {
+        viewMode: 'line',
+        analysisMode: 'sumber',
+        buckets,
+        modes,
+        fallbackSeries,
+        insights,
+        enabledMap: initialEnabled,
+        hoverIdx: defaultIdx,
+        get seriesList() {
+            const m = this.modes[this.analysisMode];
+            return Array.isArray(m?.series) ? m.series : this.fallbackSeries;
+        },
+        setAnalysisMode(mode) {
+            if (this.modes[mode]) {
+                this.analysisMode = mode;
+            }
+        },
+        activeModeLabel() {
+            return this.modes[this.analysisMode]?.label || 'Sumber Barang (Total, Agrinas & UMKM)';
+        },
+        activeModeSubtitle() {
+            return this.modes[this.analysisMode]?.subtitle || 'Klik chip di bawah untuk ON / OFF seri grafik atau cetak via browser.';
+        },
+        isSeriesOn(key) {
+            return Boolean(this.enabledMap[String(key)]);
+        },
+        toggleSeries(key) {
+            const k = String(key);
+            this.enabledMap[k] = !this.enabledMap[k];
+        },
+        setAllSeries(flag) {
+            this.seriesList.forEach(s => {
+                this.enabledMap[String(s.key)] = Boolean(flag);
+            });
+        },
+        get activeSeries() {
+            return this.seriesList.filter(s => this.isSeriesOn(s.key));
+        },
+        get activeBucketIdx() {
+            if (!this.buckets.length) return 0;
+            return Math.min(Math.max(0, this.hoverIdx), this.buckets.length - 1);
+        },
+        get activeBucket() {
+            return this.buckets[this.activeBucketIdx] || null;
+        },
+        get maxY() {
+            let maxVal = 0;
+            this.activeSeries.forEach(s => {
+                (s.points || []).forEach(v => {
+                    if (Number(v) > maxVal) maxVal = Number(v);
+                });
+            });
+            return maxVal > 0 ? maxVal : 100000;
+        },
+        get yTicks() {
+            const m = this.maxY;
+            const steps = 4;
+            const ticks = [];
+            for (let i = 0; i <= steps; i++) {
+                const val = (m / steps) * i;
+                ticks.push({
+                    y: Math.round(254 - (i / steps) * 228),
+                    label: this.formatCompactRp(val),
+                });
+            }
+            return ticks;
+        },
+        slotW() {
+            const n = Math.max(1, this.buckets.length);
+            return 864 / n;
+        },
+        slotX(idx) {
+            return 78 + idx * this.slotW();
+        },
+        centerX(idx) {
+            return Math.round((this.slotX(idx) + this.slotW() / 2) * 10) / 10;
+        },
+        yCoord(val) {
+            const v = Math.max(0, Number(val || 0));
+            return Math.round((254 - (v / this.maxY) * 228) * 10) / 10;
+        },
+        linePoints(s) {
+            return (s.points || []).map((v, idx) => this.centerX(idx) + ',' + this.yCoord(v)).join(' ');
+        },
+        groupedBarW() {
+            const seriesCount = Math.max(1, this.activeSeries.length);
+            const innerW = Math.max(6, this.slotW() * 0.78);
+            return Math.max(2.5, Math.min(22, (innerW / seriesCount) - 1.2));
+        },
+        groupedBarX(idx, sIdx) {
+            const count = Math.max(1, this.activeSeries.length);
+            const bw = this.groupedBarW();
+            const groupW = count * bw + (count - 1) * 1.2;
+            return Math.round((this.centerX(idx) - groupW / 2 + sIdx * (bw + 1.2)) * 10) / 10;
+        },
+        shouldShowXLabel(idx) {
+            const n = this.buckets.length;
+            if (n <= 15) return true;
+            return idx === 0 || idx === n - 1 || idx % 2 === 0;
+        },
+        grandNotaCount() {
+            return this.buckets.reduce((acc, b) => acc + Number(b.nota_count || 0), 0);
+        },
+        formatCompactRp(v) {
+            const num = Math.round(Number(v || 0));
+            if (num <= 0) return 'Rp 0';
+            if (num >= 1000000000) return 'Rp ' + (num / 1000000000).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' M';
+            if (num >= 1000000) return 'Rp ' + (num / 1000000).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt';
+            if (num >= 1000) return 'Rp ' + Math.round(num / 1000).toLocaleString('id-ID') + ' rb';
+            return 'Rp ' + num.toLocaleString('id-ID');
+        },
+        formatRp(v) {
+            const num = Math.round(Number(v || 0));
+            return 'Rp ' + num.toLocaleString('id-ID');
+        },
+        escHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        },
+        onChartHover(ev) {
+            const target = ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('[data-bidx]') : null;
+            if (!target) return;
+            const idx = parseInt(target.getAttribute('data-bidx'), 10);
+            if (!Number.isNaN(idx) && idx >= 0 && idx < this.buckets.length && idx !== this.hoverIdx) {
+                this.hoverIdx = idx;
+            }
+        },
+        svgChartMarkup() {
+            const ticksHtml = this.yTicks.map(tick => (
+                `<g>` +
+                `<line x1="78" y1="${tick.y}" x2="942" y2="${tick.y}" stroke="#E2E8F0" stroke-dasharray="3 3" />` +
+                `<text x="70" y="${tick.y + 4}" text-anchor="end" font-size="10" fill="#64748B" font-weight="600">${this.escHtml(tick.label)}</text>` +
+                `</g>`
+            )).join('');
+
+            const activeIdx = this.activeBucketIdx;
+            const isBar = this.viewMode === 'bar';
+            const isLine = this.viewMode === 'line';
+            const activeList = this.activeSeries;
+
+            const slotsHtml = this.buckets.map((b, idx) => {
+                const slotFill = activeIdx === idx ? 'rgba(19, 78, 94, 0.06)' : 'transparent';
+                const barsHtml = isBar ? activeList.map((s, sIdx) => {
+                    const y = this.yCoord((s.points || [])[idx] || 0);
+                    const h = Math.max(2, 254 - y);
+                    return `<rect data-bidx="${idx}" x="${this.groupedBarX(idx, sIdx)}" y="${y}" width="${this.groupedBarW()}" height="${h}" fill="${this.escHtml(s.color)}" rx="2" class="cursor-pointer" />`;
+                }).join('') : '';
+
+                const labelHtml = this.shouldShowXLabel(idx)
+                    ? `<text data-bidx="${idx}" x="${this.centerX(idx)}" y="274" text-anchor="middle" font-size="10" font-weight="${activeIdx === idx ? '800' : '600'}" fill="${activeIdx === idx ? '#134E5E' : '#64748B'}" class="cursor-pointer">${this.escHtml(b.label)}</text>`
+                    : '';
+
+                return `<g>` +
+                    `<rect data-bidx="${idx}" x="${this.slotX(idx)}" y="18" width="${this.slotW()}" height="236" fill="${slotFill}" class="cursor-pointer" />` +
+                    barsHtml +
+                    labelHtml +
+                    `</g>`;
+            }).join('');
+
+            const linesHtml = isLine ? activeList.map(s => {
+                const col = this.escHtml(s.color);
+                const dotsHtml = (s.points || []).map((val, idx) => {
+                    const isFocused = activeIdx === idx;
+                    return `<circle data-bidx="${idx}" cx="${this.centerX(idx)}" cy="${this.yCoord(val)}" r="${isFocused ? 5 : 3}" fill="${isFocused ? '#ffffff' : col}" stroke="${col}" stroke-width="2" class="cursor-pointer" />`;
+                }).join('');
+                return `<g>` +
+                    `<polyline fill="none" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="${this.linePoints(s)}" />` +
+                    dotsHtml +
+                    `</g>`;
+            }).join('') : '';
+
+            return `<svg viewBox="0 0 960 300" class="w-full min-w-[660px] h-auto select-none">${ticksHtml}${slotsHtml}${linesHtml}</svg>`;
+        },
+        printChart() {
+            const card = document.getElementById('customer-revenue-trend-card');
+            if (!card) { window.print(); return; }
+            const hiddenEls = [];
+            let cur = card;
+            while (cur && cur !== document.body) {
+                const parent = cur.parentElement;
+                if (parent) {
+                    Array.from(parent.children).forEach(child => {
+                        if (child !== cur && !child.classList.contains('kdkmp-print-hidden')) {
+                            child.classList.add('kdkmp-print-hidden');
+                            hiddenEls.push(child);
+                        }
+                    });
+                }
+                cur = parent;
+            }
+            document.body.classList.add('kdkmp-print-chart-mode');
+            const cleanup = () => {
+                document.body.classList.remove('kdkmp-print-chart-mode');
+                hiddenEls.forEach(el => el.classList.remove('kdkmp-print-hidden'));
+                window.removeEventListener('afterprint', cleanup);
+            };
+            window.addEventListener('afterprint', cleanup);
+            setTimeout(() => window.print(), 60);
+            setTimeout(cleanup, 3000);
+        }
+    };
+};
+</script>
+@endpush

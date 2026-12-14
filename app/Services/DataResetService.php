@@ -13,6 +13,7 @@ use App\Models\GasCirculationLog;
 use App\Models\GasCylinderBalance;
 use App\Models\GuestBook;
 use App\Models\Letter;
+use App\Models\NoteAccount;
 use App\Models\OperationalAgenda;
 use App\Models\OperationalExpense;
 use App\Models\Product;
@@ -25,6 +26,10 @@ use App\Models\Stb;
 use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\TiktokContent;
+use App\Models\Umkm;
+use App\Models\UmkmChallenge;
+use App\Models\UmkmClassification;
+use App\Models\UmkmPartnershipType;
 use App\Models\User;
 use App\Models\VisitLog;
 use Illuminate\Support\Facades\Cache;
@@ -45,7 +50,8 @@ class DataResetService
      * Tabel yang dikosongkan total untuk instalasi koperasi baru.
      * Mempertahankan: users, employees, units, payment_methods, expense_categories,
      * module_permissions, wa_templates, store_schedules, app_settings,
-     * database_backups, app_updates, user_sessions, user_activity_logs.
+     * database_backups, app_updates, user_sessions, user_activity_logs,
+     * umkm_classifications, umkm_partnership_types, umkm_challenges.
      */
     private const FRESH_TRUNCATE_TABLES = [
         'sale_items',
@@ -66,6 +72,7 @@ class DataResetService
         'products',
         'suppliers',
         'customers',
+        'umkms',
         'operational_expenses',
         'visit_logs',
         'guest_books',
@@ -76,6 +83,7 @@ class DataResetService
         'coop_documents',
         'letters',
         'external_reports',
+        'notes_accounts',
         'store_holidays',
         'employee_day_offs',
         'audit_logs',
@@ -126,6 +134,7 @@ class DataResetService
         $productsCount = Schema::hasTable('products') ? Product::count() : 0;
         $suppliersCount = Schema::hasTable('suppliers') ? Supplier::count() : 0;
         $customersCount = Schema::hasTable('customers') ? Customer::count() : 0;
+        $umkmsCount = Schema::hasTable('umkms') ? Umkm::count() : 0;
         $racksCount = Schema::hasTable('racks') ? Rack::count() : 0;
         $batchesCount = Schema::hasTable('product_batches') ? ProductBatch::count() : 0;
         $movementsCount = Schema::hasTable('stock_movements') ? StockMovement::count() : 0;
@@ -140,12 +149,13 @@ class DataResetService
             + (Schema::hasTable('coop_documents') ? CoopDocument::count() : 0)
             + (Schema::hasTable('letters') ? Letter::count() : 0)
             + (Schema::hasTable('external_reports') ? ExternalReport::count() : 0);
+        $notesAccountsCount = Schema::hasTable('notes_accounts') ? NoteAccount::count() : 0;
 
         $trxCardTotal = $totalSales + $totalStb + $totalGas + $shiftsCount + $batchesCount
             + $movementsCount + $expensesCount + $visitsCount + $guestBooksCount
             + $attendancesCount + $agendasCount;
 
-        $freshCardTotal = $trxCardTotal + $productsCount + $suppliersCount + $customersCount + $racksCount + $portalCount;
+        $freshCardTotal = $trxCardTotal + $productsCount + $suppliersCount + $customersCount + $umkmsCount + $racksCount + $portalCount + $notesAccountsCount;
 
         $settings = $this->configService->all();
         $configuredIdentityCount = collect([
@@ -161,6 +171,9 @@ class DataResetService
         $usersCount = Schema::hasTable('users') ? User::count() : 0;
         $employeesCount = Schema::hasTable('employees') ? Employee::count() : 0;
         $categoriesCount = count(Product::CATEGORIES);
+        $umkmRefCount = (Schema::hasTable('umkm_classifications') ? UmkmClassification::count() : 0)
+            + (Schema::hasTable('umkm_partnership_types') ? UmkmPartnershipType::count() : 0)
+            + (Schema::hasTable('umkm_challenges') ? UmkmChallenge::count() : 0);
 
         return [
             'total_sales' => $totalSales,
@@ -175,16 +188,19 @@ class DataResetService
                 'products' => $productsCount,
                 'suppliers' => $suppliersCount,
                 'customers' => $customersCount,
+                'umkms' => $umkmsCount,
                 'racks' => $racksCount,
                 'movements' => $movementsCount,
                 'guest_books' => $guestBooksCount,
                 'attendances' => $attendancesCount,
                 'agendas' => $agendasCount,
                 'portal' => $portalCount,
+                'notes_accounts' => $notesAccountsCount,
                 'settings_filled' => $configuredIdentityCount,
                 'users' => $usersCount,
                 'employees' => $employeesCount,
                 'categories' => $categoriesCount,
+                'umkm_references' => $umkmRefCount,
             ],
             'settings_preview' => [
                 'gerai_name' => trim((string) ($settings['gerai_name'] ?? '')) ?: '(Kosong)',
@@ -206,7 +222,7 @@ class DataResetService
         ActivityLogger::log(
             'RESET_DATA',
             'Pengaturan',
-            "Menjalankan Reset Total Koperasi Baru ({$summary['deleted_rows']} baris dibersihkan dari {$summary['cleared_tables']} tabel; SDM, Kategori Barang & Pengaturan dipertahankan)",
+            "Menjalankan Reset Total Koperasi Baru ({$summary['deleted_rows']} baris dibersihkan dari {$summary['cleared_tables']} tabel termasuk Data UMKM Desa; SDM, Kategori Barang, Referensi UMKM & Pengaturan dipertahankan)",
             $actor
         );
 

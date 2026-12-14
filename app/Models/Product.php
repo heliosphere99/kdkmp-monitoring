@@ -29,6 +29,7 @@ class Product extends Model
         'qr_payload',
         'nama',
         'sumber_barang',
+        'supplier_id',
         'kategori',
         'is_subsidi',
         'tanpa_kadaluarsa',
@@ -69,6 +70,11 @@ class Product extends Model
     public function unit(): BelongsTo
     {
         return $this->belongsTo(Unit::class);
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class, 'supplier_id');
     }
 
     public function priceHistories(): HasMany

@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\ProductPriceHistory;
 use App\Models\StockMovement;
 use App\Models\Supplier;
+use App\Models\Umkm;
 use App\Models\Unit;
 use App\Services\Barcode1DService;
 use App\Services\DynamicConfigService;
@@ -36,20 +37,41 @@ class MasterDataController extends Controller
         $unitRows = null;
         $suppliers = null;
         $customers = null;
+        $rtOptions = collect();
+        $rwOptions = collect();
         $paymentMethods = null;
         $expenseCategories = null;
+        $umkmsForSupplier = collect();
+        $suppliersForProduct = collect();
 
         if ($tab === 'produk') {
-            $query = Product::with(['unit', 'priceHistories.user']);
+            $suppliersForProduct = Supplier::with('umkm')
+                ->where('is_active', true)
+                ->orderBy('nama')
+                ->get()
+                ->map(fn (Supplier $s) => [
+                    'code' => (string) $s->id,
+                    'name' => $s->nama,
+                    'subtitle' => $s->kode.' • '.($s->umkm ? 'UMKM: '.$s->umkm->owner_name : $s->kategori),
+                    'kategori' => $s->kategori,
+                    'is_umkm' => $s->kategori === 'UMKM' || $s->umkm_id !== null,
+                ])
+                ->values();
+
+            $query = Product::with(['unit', 'supplier.umkm', 'priceHistories.user']);
             if ($q !== '') {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('nama', 'like', "%{$q}%")
                         ->orWhere('sku', 'like', "%{$q}%")
-                        ->orWhere('barcode', 'like', "%{$q}%");
+                        ->orWhere('barcode', 'like', "%{$q}%")
+                        ->orWhereHas('supplier', fn ($sq) => $sq->where('nama', 'like', "%{$q}%"));
                 });
             }
             if ($sumber = $request->query('sumber_barang')) {
                 $query->where('sumber_barang', $sumber);
+            }
+            if ($supId = $request->query('supplier_id')) {
+                $query->where('supplier_id', (int) $supId);
             }
             if ($segmenBarang = $request->query('segmen_barang')) {
                 $query->filterSegment($segmenBarang);
@@ -89,9 +111,28 @@ class MasterDataController extends Controller
             }
             $unitRows = $query->paginate($perPage)->withQueryString();
         } elseif ($tab === 'penyalur') {
-            $query = Supplier::query();
+            $umkmsForSupplier = Umkm::query()
+                ->where('is_active', true)
+                ->orderBy('business_name')
+                ->get()
+                ->map(fn (Umkm $u) => [
+                    'code' => (string) $u->id,
+                    'name' => $u->business_name,
+                    'subtitle' => implode(' • ', array_filter([$u->owner_name, $u->short_region_label !== '-' ? $u->short_region_label : null])),
+                    'owner_name' => $u->owner_name,
+                    'whatsapp' => $u->whatsapp ?? '',
+                    'alamat' => implode(', ', array_filter([$u->address_detail, $u->full_region_label !== '-' ? $u->full_region_label : null])),
+                    'suggested_kode' => 'UMKM-'.str_pad((string) $u->id, 3, '0', STR_PAD_LEFT),
+                ])
+                ->values();
+
+            $query = Supplier::with('umkm')->withCount('products');
             if ($q !== '') {
-                $query->where(fn ($sub) => $sub->where('nama', 'like', "%{$q}%")->orWhere('kode', 'like', "%{$q}%")->orWhere('pic_nama', 'like', "%{$q}%"));
+                $query->where(fn ($sub) => $sub
+                    ->where('nama', 'like', "%{$q}%")
+                    ->orWhere('kode', 'like', "%{$q}%")
+                    ->orWhere('pic_nama', 'like', "%{$q}%")
+                    ->orWhereHas('umkm', fn ($uq) => $uq->where('business_name', 'like', "%{$q}%")->orWhere('owner_name', 'like', "%{$q}%")));
             }
             if ($kat = $request->query('kategori')) {
                 $query->where('kategori', $kat);
@@ -111,11 +152,20 @@ class MasterDataController extends Controller
                         ->orWhere('no_whatsapp', 'like', "%{$q}%")
                         ->orWhere('nomor_anggota', 'like', "%{$q}%")
                         ->orWhere('nama_poktan', 'like', "%{$q}%")
+                        ->orWhere('alamat_singkat', 'like', "%{$q}%")
+                        ->orWhere('rt', 'like', "%{$q}%")
+                        ->orWhere('rw', 'like', "%{$q}%")
                         ->orWhere('nik_hash', $hash);
                 });
             }
             if ($wilayah = $request->query('asal_wilayah')) {
                 $query->where('asal_wilayah', $wilayah);
+            }
+            if ($rtFilter = Customer::normalizeRtRw((string) $request->query('rt', ''))) {
+                $query->where('rt', $rtFilter);
+            }
+            if ($rwFilter = Customer::normalizeRtRw((string) $request->query('rw', ''))) {
+                $query->where('rw', $rwFilter);
             }
             if ($status = $request->query('status_khusus')) {
                 if ($status === 'anggota') {
@@ -124,12 +174,14 @@ class MasterDataController extends Controller
                     $query->where('is_petani_erdkk', true);
                 }
             }
-            if (in_array($sort, ['nama_lengkap', 'asal_wilayah', 'tanggal_bergabung'], true)) {
+            if (in_array($sort, ['nama_lengkap', 'asal_wilayah', 'rt', 'rw', 'tanggal_bergabung'], true)) {
                 $query->orderBy($sort, $dir);
             } else {
                 $query->latest('id');
             }
             $customers = $query->paginate($perPage)->withQueryString();
+            $rtOptions = Customer::whereNotNull('rt')->where('rt', '!=', '')->distinct()->orderBy('rt')->pluck('rt');
+            $rwOptions = Customer::whereNotNull('rw')->where('rw', '!=', '')->distinct()->orderBy('rw')->pluck('rw');
         } elseif ($tab === 'pembayaran') {
             $pmQuery = PaymentMethod::query();
             if ($q !== '') {
@@ -151,8 +203,12 @@ class MasterDataController extends Controller
             'unitRows',
             'suppliers',
             'customers',
+            'rtOptions',
+            'rwOptions',
             'paymentMethods',
-            'expenseCategories'
+            'expenseCategories',
+            'umkmsForSupplier',
+            'suppliersForProduct'
         ));
     }
 
@@ -164,6 +220,7 @@ class MasterDataController extends Controller
             'barcode' => 'nullable|string|max:80',
             'nama' => 'required|string|max:200',
             'sumber_barang' => 'required|in:AGRINAS,UMKM',
+            'supplier_id' => 'nullable|exists:suppliers,id',
             'kategori' => 'nullable|string|max:80',
             'is_subsidi' => 'nullable|boolean',
             'tanpa_kadaluarsa' => 'nullable|boolean',
@@ -193,6 +250,7 @@ class MasterDataController extends Controller
             'qr_payload' => 'KDKMP|'.strtoupper(trim($data['sku'])),
             'nama' => $data['nama'],
             'sumber_barang' => $data['sumber_barang'],
+            'supplier_id' => ! empty($data['supplier_id']) ? (int) $data['supplier_id'] : null,
             'kategori' => ($data['kategori'] ?? null) ?: 'Sembako',
             'is_subsidi' => $request->boolean('is_subsidi'),
             'tanpa_kadaluarsa' => $request->boolean('tanpa_kadaluarsa'),
@@ -250,6 +308,7 @@ class MasterDataController extends Controller
             'barcode' => 'nullable|string|max:80',
             'nama' => 'required|string|max:200',
             'sumber_barang' => 'required|in:AGRINAS,UMKM',
+            'supplier_id' => 'nullable|exists:suppliers,id',
             'kategori' => 'nullable|string|max:80',
             'is_subsidi' => 'nullable|boolean',
             'tanpa_kadaluarsa' => 'nullable|boolean',
@@ -300,6 +359,7 @@ class MasterDataController extends Controller
                 'qr_payload' => 'KDKMP|'.strtoupper(trim($data['sku'])),
                 'nama' => $data['nama'],
                 'sumber_barang' => $data['sumber_barang'],
+                'supplier_id' => ! empty($data['supplier_id']) ? (int) $data['supplier_id'] : null,
                 'kategori' => ($data['kategori'] ?? null) ?: ($product->kategori ?: 'Sembako'),
                 'is_subsidi' => $request->boolean('is_subsidi'),
                 'tanpa_kadaluarsa' => $request->boolean('tanpa_kadaluarsa'),
@@ -521,6 +581,7 @@ class MasterDataController extends Controller
     public function storeSupplier(Request $request)
     {
         $data = $request->validate([
+            'umkm_id' => 'nullable|exists:umkms,id',
             'kode' => 'required|string|max:40|unique:suppliers,kode',
             'nama' => 'required|string|max:150',
             'kategori' => 'required|in:AGRINAS,PERTAMINA_LPG,UMKM,LAINNYA',
@@ -529,13 +590,18 @@ class MasterDataController extends Controller
             'alamat' => 'nullable|string|max:500',
             'catatan' => 'nullable|string|max:500',
         ]);
-        Supplier::create(array_merge($data, ['kode' => strtoupper($data['kode']), 'is_active' => true]));
+        Supplier::create(array_merge($data, [
+            'umkm_id' => ! empty($data['umkm_id']) ? (int) $data['umkm_id'] : null,
+            'kode' => strtoupper($data['kode']),
+            'is_active' => true,
+        ]));
         return redirect()->route('master.index', ['tab' => 'penyalur'])->with('success', 'Penyalur berhasil ditambahkan.');
     }
 
     public function updateSupplier(Request $request, Supplier $supplier)
     {
         $data = $request->validate([
+            'umkm_id' => 'nullable|exists:umkms,id',
             'kode' => 'required|string|max:40|unique:suppliers,kode,'.$supplier->id,
             'nama' => 'required|string|max:150',
             'kategori' => 'required|in:AGRINAS,PERTAMINA_LPG,UMKM,LAINNYA',
@@ -545,7 +611,11 @@ class MasterDataController extends Controller
             'catatan' => 'nullable|string|max:500',
             'is_active' => 'nullable|boolean',
         ]);
-        $supplier->update(array_merge($data, ['kode' => strtoupper($data['kode']), 'is_active' => $request->boolean('is_active', true)]));
+        $supplier->update(array_merge($data, [
+            'umkm_id' => ! empty($data['umkm_id']) ? (int) $data['umkm_id'] : null,
+            'kode' => strtoupper($data['kode']),
+            'is_active' => $request->boolean('is_active', true),
+        ]));
         return redirect()->route('master.index', ['tab' => 'penyalur'])->with('success', 'Penyalur berhasil diperbarui.');
     }
 
@@ -605,11 +675,95 @@ class MasterDataController extends Controller
         ]);
     }
 
+    public function printCustomersA4(Request $request, DynamicConfigService $configService)
+    {
+        $q = trim((string) $request->query('q', ''));
+        $wilayah = trim((string) $request->query('asal_wilayah', ''));
+        $status = trim((string) $request->query('status_khusus', ''));
+        $rtFilter = Customer::normalizeRtRw((string) $request->query('rt', ''));
+        $rwFilter = Customer::normalizeRtRw((string) $request->query('rw', ''));
+
+        $query = Customer::query();
+        if ($q !== '') {
+            $hash = app(SecurityCryptoService::class)->hash($q);
+            $query->where(function ($sub) use ($q, $hash) {
+                $sub->where('nama_lengkap', 'like', "%{$q}%")
+                    ->orWhere('no_whatsapp', 'like', "%{$q}%")
+                    ->orWhere('nomor_anggota', 'like', "%{$q}%")
+                    ->orWhere('nama_poktan', 'like', "%{$q}%")
+                    ->orWhere('alamat_singkat', 'like', "%{$q}%")
+                    ->orWhere('rt', 'like', "%{$q}%")
+                    ->orWhere('rw', 'like', "%{$q}%")
+                    ->orWhere('nik_hash', $hash);
+            });
+        }
+        if ($wilayah !== '') {
+            $query->where('asal_wilayah', $wilayah);
+        }
+        if ($rtFilter !== null) {
+            $query->where('rt', $rtFilter);
+        }
+        if ($rwFilter !== null) {
+            $query->where('rw', $rwFilter);
+        }
+        if ($status === 'anggota') {
+            $query->where('is_anggota_koperasi', true);
+        } elseif ($status === 'petani') {
+            $query->where('is_petani_erdkk', true);
+        }
+
+        $customers = $query
+            ->orderByRaw('CASE WHEN rw IS NULL OR rw = "" THEN 1 ELSE 0 END ASC')
+            ->orderBy('rw')
+            ->orderByRaw('CASE WHEN rt IS NULL OR rt = "" THEN 1 ELSE 0 END ASC')
+            ->orderBy('rt')
+            ->orderBy('nama_lengkap')
+            ->get();
+
+        $rtRwRecap = $customers
+            ->groupBy(fn (Customer $c) => ($c->rw ?: 'ZZZ') . '|' . ($c->rt ?: 'ZZZ'))
+            ->sortKeys()
+            ->map(function ($group) {
+                /** @var Customer $first */
+                $first = $group->first();
+                $rt = $first->rt;
+                $rw = $first->rw;
+
+                return [
+                    'rt' => $rt ?: '-',
+                    'rw' => $rw ?: '-',
+                    'label' => ($rt || $rw) ? Customer::formatRtRwLabel($rt, $rw) : 'Belum Ada RT/RW',
+                    'total' => $group->count(),
+                    'warga_desa' => $group->where('asal_wilayah', 'Warga Desa')->count(),
+                    'luar_desa' => $group->where('asal_wilayah', 'Luar Desa')->count(),
+                    'anggota' => $group->where('is_anggota_koperasi', true)->count(),
+                    'petani' => $group->where('is_petani_erdkk', true)->count(),
+                ];
+            })
+            ->values();
+
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $printedAt = now($tz)->format('d/m/Y H:i') . ' WIB';
+
+        return view('master.konsumen-print', array_merge($configService->kopSuratWebData(), compact(
+            'customers',
+            'rtRwRecap',
+            'q',
+            'wilayah',
+            'status',
+            'rtFilter',
+            'rwFilter',
+            'printedAt'
+        )));
+    }
+
     private function validateCustomer(Request $request): array
     {
         return $request->validate([
             'nama_lengkap' => 'required|string|max:150',
             'asal_wilayah' => 'required|in:Warga Desa,Luar Desa',
+            'rt' => ['required_if:asal_wilayah,Warga Desa', 'nullable', 'regex:' . Customer::RT_RW_REGEX],
+            'rw' => ['required_if:asal_wilayah,Warga Desa', 'nullable', 'regex:' . Customer::RT_RW_REGEX],
             'no_whatsapp' => 'nullable|string|max:30',
             'nik' => 'nullable|digits:16',
             'kk' => 'nullable|digits:16',
@@ -623,6 +777,11 @@ class MasterDataController extends Controller
             'luas_lahan_ha' => 'nullable|numeric|min:0',
             'kuota_pupuk_kg' => 'nullable|numeric|min:0',
             'dokumen_petani' => 'nullable|array|max:2',
+        ], [
+            'rt.required_if' => 'RT wajib diisi untuk Warga Desa (format 3 digit standar KTP/Dukcapil, contoh: 001).',
+            'rw.required_if' => 'RW wajib diisi untuk Warga Desa (format 3 digit standar KTP/Dukcapil, contoh: 005).',
+            'rt.regex' => 'Format RT wajib 3 digit angka standar KTP/Dukcapil (001–999, contoh: 001).',
+            'rw.regex' => 'Format RW wajib 3 digit angka standar KTP/Dukcapil (001–999, contoh: 005).',
         ]);
     }
 
@@ -630,6 +789,13 @@ class MasterDataController extends Controller
     {
         $isAnggota = $request->boolean('is_anggota_koperasi');
         $isPetani = $request->boolean('is_petani_erdkk');
+        $rt = Customer::normalizeRtRw($data['rt'] ?? null);
+        $rw = Customer::normalizeRtRw($data['rw'] ?? null);
+        $rawAlamat = trim((string) ($data['alamat_singkat'] ?? ''));
+        if ($rt !== null || $rw !== null) {
+            [, , $cleanAlamat] = Customer::extractRtRwFromText($rawAlamat);
+            $rawAlamat = $cleanAlamat;
+        }
 
         if (! empty($data['nik'])) {
             $customer->nik_encrypted = $crypto->encrypt($data['nik']);
@@ -648,8 +814,10 @@ class MasterDataController extends Controller
         $customer->fill([
             'nama_lengkap' => $data['nama_lengkap'],
             'asal_wilayah' => $data['asal_wilayah'],
+            'rt' => $rt,
+            'rw' => $rw,
             'no_whatsapp' => $data['no_whatsapp'] ?? null,
-            'alamat_singkat' => $data['alamat_singkat'] ?? null,
+            'alamat_singkat' => $rawAlamat !== '' ? $rawAlamat : null,
             'is_anggota_koperasi' => $isAnggota,
             'tanggal_bergabung' => $isAnggota ? ($data['tanggal_bergabung'] ?? null) : null,
             'nomor_anggota' => $isAnggota ? ($data['nomor_anggota'] ?? null) : null,

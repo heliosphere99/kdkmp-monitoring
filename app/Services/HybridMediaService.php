@@ -840,21 +840,138 @@ class HybridMediaService
         ];
     }
 
-    public function deleteTelegramMessage(?string $chatId, ?int $messageId): void
+    /**
+     * Validasi & kompres foto UMKM menggunakan PHP GD (maks. 1280px, ukuran akhir <= 1 MB),
+     * lalu unggah ke Telegram Cloud tanpa menyimpan permanen di disk lokal.
+     *
+     * @param  UploadedFile[]  $uploadedFiles
+     * @return array{photos: array<int, array<string, mixed>>, added_count: int, total_size: int}
+     */
+    public function processUmkmPhotoUploads(
+        array $existingPhotos,
+        array $uploadedFiles,
+        string $caption,
+        int $maxFiles = 5
+    ): array {
+        $existingPhotos = array_values(array_filter($existingPhotos, fn ($f) => is_array($f) && ! empty($f['file_id'])));
+        $incoming = array_values(array_filter($uploadedFiles, fn ($f) => $f instanceof UploadedFile && $f->isValid()));
+
+        if (empty($incoming)) {
+            return [
+                'photos' => $existingPhotos,
+                'added_count' => 0,
+                'total_size' => (int) array_sum(array_map(fn ($f) => (int) ($f['file_size'] ?? 0), $existingPhotos)),
+            ];
+        }
+
+        $remainingSlots = $maxFiles - count($existingPhotos);
+        if ($remainingSlots <= 0 || count($incoming) > $remainingSlots) {
+            throw ValidationException::withMessages([
+                'photos' => "Maksimal {$maxFiles} foto per UMKM. Sisa kuota unggah: ".max(0, $remainingSlots).' foto.',
+            ]);
+        }
+
+        $maxPreBytes = 10 * 1024 * 1024;
+        $maxFinalBytes = 1048576; // <= 1 MB
+        $allowedImages = ['jpg', 'jpeg', 'png', 'webp'];
+        $merged = $existingPhotos;
+        $addedCount = 0;
+
+        foreach ($incoming as $index => $file) {
+            $ext = strtolower((string) ($file->getClientOriginalExtension() ?: $file->guessExtension() ?: ''));
+            $origName = $file->getClientOriginalName() ?: ('umkm_'.($index + 1).'.'.$ext);
+            $rawSize = (int) ($file->getSize() ?: 0);
+
+            if (! in_array($ext, $allowedImages, true)) {
+                throw ValidationException::withMessages([
+                    'photos' => "Format file \"{$origName}\" tidak didukung. Gunakan JPG, JPEG, PNG, atau WEBP.",
+                ]);
+            }
+
+            if ($rawSize > $maxPreBytes) {
+                throw ValidationException::withMessages([
+                    'photos' => "Ukuran foto mentah \"{$origName}\" melebihi batas 10 MB sebelum kompresi.",
+                ]);
+            }
+
+            $rawBinary = @file_get_contents($file->getRealPath());
+            if ($rawBinary === false || $rawBinary === '') {
+                throw new RuntimeException("Gagal membaca berkas foto \"{$origName}\".");
+            }
+
+            $compressed = $this->compressImageToMaxBytes($rawBinary, $maxFinalBytes, 1280);
+            if (strlen($compressed) > $maxFinalBytes) {
+                throw ValidationException::withMessages([
+                    'photos' => "Foto \"{$origName}\" tetap melebihi 1 MB setelah kompresi.",
+                ]);
+            }
+
+            $safeName = (preg_replace('/[^A-Za-z0-9._-]/', '_', pathinfo($origName, PATHINFO_FILENAME)) ?: 'umkm').'.jpg';
+            $tg = $this->uploadBinaryPhotoToTelegram($compressed, $safeName, $caption);
+            @unlink($file->getRealPath());
+
+            $merged[] = [
+                'id' => (string) Str::uuid(),
+                'original_name' => $origName,
+                'mime_type' => 'image/jpeg',
+                'file_id' => $tg['file_id'],
+                'message_id' => $tg['message_id'],
+                'chat_id' => $tg['chat_id'],
+                'file_size' => (int) $tg['file_size'],
+                'uploaded_at' => now('Asia/Jakarta')->toIso8601String(),
+            ];
+            $addedCount++;
+        }
+
+        $totalSize = (int) array_sum(array_map(fn ($f) => (int) ($f['file_size'] ?? 0), $merged));
+
+        return [
+            'photos' => $merged,
+            'added_count' => $addedCount,
+            'total_size' => $totalSize,
+        ];
+    }
+
+    public function deleteTelegramMessage(?string $chatId, ?int $messageId): bool
     {
         $token = trim((string) $this->configService->get('telegram_bot_token', ''));
         $targetChat = trim((string) ($chatId ?: $this->configService->get('telegram_chat_id', '')));
 
         if ($token === '' || $targetChat === '' || ! $messageId) {
-            return;
+            return false;
         }
 
         try {
-            Http::timeout(8)->post("https://api.telegram.org/bot{$token}/deleteMessage", [
+            $resp = Http::timeout(8)->post("https://api.telegram.org/bot{$token}/deleteMessage", [
                 'chat_id' => $targetChat,
                 'message_id' => $messageId,
             ]);
-        } catch (Throwable) {
+
+            if (! $resp->successful() || ! ($resp->json('ok') ?? false)) {
+                try {
+                    \Illuminate\Support\Facades\Log::warning('Gagal menghapus pesan media di Telegram Cloud (mungkin sudah terhapus atau melewati batas 48 jam).', [
+                        'chat_id' => $targetChat,
+                        'message_id' => $messageId,
+                        'status' => $resp->status(),
+                        'description' => $resp->json('description'),
+                    ]);
+                } catch (Throwable) {
+                }
+
+                return false;
+            }
+
+            return true;
+        } catch (Throwable $e) {
+            try {
+                \Illuminate\Support\Facades\Log::warning('Exception saat menghapus pesan media Telegram Cloud: '.$e->getMessage(), [
+                    'chat_id' => $targetChat,
+                    'message_id' => $messageId,
+                ]);
+            } catch (Throwable) {
+            }
+
+            return false;
         }
     }
 

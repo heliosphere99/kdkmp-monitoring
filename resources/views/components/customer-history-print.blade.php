@@ -32,7 +32,12 @@
                 <tr>
                     <td class="py-0.5 text-slate-500">Asal Wilayah</td>
                     <td class="py-0.5">:</td>
-                    <td class="py-0.5 font-semibold">{{ $customerRow['wilayah'] ?? '-' }}</td>
+                    <td class="py-0.5 font-semibold">
+                        {{ $customerRow['wilayah'] ?? '-' }}
+                        @if(!empty($customerRow['rt_rw']) && $customerRow['rt_rw'] !== '-')
+                            <span class="ml-1 font-mono text-sky-900 font-bold">({{ $customerRow['rt_rw'] }})</span>
+                        @endif
+                    </td>
                     <td class="py-0.5 text-slate-500">Total Qty Barang</td>
                     <td class="py-0.5">:</td>
                     <td class="py-0.5 font-bold">{{ $customerRow['total_qty_fmt'] ?? '0' }} unit</td>

@@ -18,6 +18,7 @@
         'id' => (string) $c->id,
         'nama' => $c->nama_lengkap,
         'wilayah' => $c->asal_wilayah,
+        'rt_rw' => $c->rt_rw_label,
         'no_wa' => $c->no_whatsapp ?: '',
         'nik_masked' => $c->nik_masked ?: '-',
         'is_petani' => (bool) $c->is_petani_erdkk,
@@ -58,7 +59,7 @@
         tanggalTransaksi: '{{ now($tz)->format('Y-m-d\TH:i') }}',
         customerId: '',
         paymentMethodId: '{{ $paymentMethods->first()?->id ?? '' }}',
-        uangDiterima: 0,
+        uangDiterima: '',
         musimTanam: 'MT 1',
         statusPengambilanPupuk: 'Diambil Langsung',
         namaPengambil: '',
@@ -72,7 +73,14 @@
             prodOpen: false,
             prodSearch: ''
         }],
-        quickCust: { nama_lengkap: '', asal_wilayah: 'Warga Desa', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' },
+        quickCust: { nama_lengkap: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' },
+        padRtRw(val) {
+            const digits = String(val || '').replace(/\D/g, '').slice(0, 3);
+            if (!digits) return '';
+            const num = parseInt(digits, 10);
+            if (!num || num < 1) return '';
+            return String(num).padStart(3, '0');
+        },
 
         openCreateSale() {
             if (!this.hasOpenShift) {
@@ -85,7 +93,7 @@
             this.tanggalTransaksi = '{{ now($tz)->format('Y-m-d\TH:i') }}';
             this.customerId = '';
             this.paymentMethodId = '{{ $paymentMethods->first()?->id ?? '' }}';
-            this.uangDiterima = 0;
+            this.uangDiterima = '';
             this.musimTanam = 'MT 1';
             this.statusPengambilanPupuk = 'Diambil Langsung';
             this.namaPengambil = '';
@@ -237,12 +245,18 @@
                     body: JSON.stringify(this.quickCust)
                 });
                 const json = await res.json();
-                if (!res.ok) { window.showToast('error', json.message || 'Gagal menambah konsumen.'); return; }
+                if (!res.ok) {
+                    const firstErr = json.errors ? Object.values(json.errors).flat()[0] : null;
+                    window.showToast('error', firstErr || json.message || 'Gagal menambah konsumen.');
+                    return;
+                }
                 const c = json.customer;
+                const rtRwStr = (c.rt || c.rw) ? ('RT ' + (c.rt || '-') + ' / RW ' + (c.rw || '-')) : '-';
                 const entry = {
                     id: String(c.id),
                     nama: c.nama_lengkap,
                     wilayah: c.asal_wilayah,
+                    rt_rw: rtRwStr,
                     no_wa: c.no_whatsapp || '',
                     nik_masked: c.nik_masked || '-',
                     is_petani: !!c.is_petani_erdkk,
@@ -254,7 +268,7 @@
                 this.customersList.unshift(entry);
                 this.customerId = entry.id;
                 this.quickCustModal = false;
-                this.quickCust = { nama_lengkap: '', asal_wilayah: 'Warga Desa', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' };
+                this.quickCust = { nama_lengkap: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' };
                 window.showToast('success', `Konsumen ${c.nama_lengkap} ditambahkan.`);
             } catch (e) { window.showToast('error', 'Terjadi kesalahan jaringan.'); }
         }
@@ -890,12 +904,18 @@
                         </select>
                     </div>
                     <div x-show="isTunai">
-                        <label class="block text-xs font-bold mb-1">Uang Tunai Diterima (Rp)</label>
-                        <input type="number" name="uang_diterima" x-model="uangDiterima" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-xs font-bold">Uang Tunai Diterima (Rp)</label>
+                            <button type="button" @click="uangDiterima = totalGrand" class="text-[10px] font-bold text-[#134E5E] hover:underline cursor-pointer">Uang Pas</button>
+                        </div>
+                        <input type="number" name="uang_diterima" x-model="uangDiterima" min="0" placeholder="Kosong = otomatis uang pas" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                        <p x-show="uangDiterima !== '' && Number(uangDiterima) < totalGrand" class="text-[11px] font-bold text-rose-600 mt-1">
+                            Nominal tunai kurang dari total tagihan!
+                        </p>
                     </div>
                     <div x-show="isTunai">
                         <label class="block text-xs font-bold mb-1">Kembalian</label>
-                        <div class="px-3 py-2 rounded-xl bg-slate-100 text-sm font-bold text-slate-700" x-text="formatRp(Math.max(0, (uangDiterima || 0) - totalGrand))"></div>
+                        <div class="px-3 py-2 rounded-xl bg-slate-100 text-sm font-bold text-slate-700" x-text="formatRp(uangDiterima === '' ? 0 : Math.max(0, Number(uangDiterima || 0) - totalGrand))"></div>
                     </div>
                 </div>
 
@@ -974,7 +994,9 @@
 
                 <div class="pt-3 flex justify-end gap-2">
                     <button type="button" @click="saleModal=false" class="px-4 py-2 rounded-xl border text-xs cursor-pointer">Batal</button>
-                    <button type="submit" class="px-6 py-2.5 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                    <button type="submit"
+                            :disabled="!editMode && isTunai && uangDiterima !== '' && Number(uangDiterima) < totalGrand"
+                            class="px-6 py-2.5 rounded-xl bg-[#16A34A] hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
                             x-text="editMode ? 'Simpan Koreksi Transaksi' : 'Simpan Transaksi Penjualan'"></button>
                 </div>
             </form>
@@ -1000,6 +1022,28 @@
                 <div>
                     <label class="block text-xs font-bold mb-1">No. WhatsApp</label>
                     <input type="text" x-model="quickCust.no_whatsapp" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block text-xs font-bold mb-1">
+                        RT (3 Digit) <span x-show="quickCust.asal_wilayah === 'Warga Desa'" class="text-rose-600">*</span>
+                    </label>
+                    <input type="text" maxlength="3" inputmode="numeric"
+                           x-model="quickCust.rt"
+                           @blur="quickCust.rt = padRtRw(quickCust.rt)"
+                           placeholder="001"
+                           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">
+                        RW (3 Digit) <span x-show="quickCust.asal_wilayah === 'Warga Desa'" class="text-rose-600">*</span>
+                    </label>
+                    <input type="text" maxlength="3" inputmode="numeric"
+                           x-model="quickCust.rw"
+                           @blur="quickCust.rw = padRtRw(quickCust.rw)"
+                           placeholder="005"
+                           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
                 </div>
             </div>
             <div class="flex gap-4 text-xs">

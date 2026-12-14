@@ -6,7 +6,6 @@ use App\Models\User;
 use App\Models\UserActivityLog;
 use App\Services\ActivityBackfillService;
 use App\Services\DynamicConfigService;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -107,26 +106,25 @@ class ActivityLogController extends Controller
             ->get();
 
         $kopData = $configService->kopSuratWebData();
-        $logoKiriDataUri = $this->toPdfImageDataUri($kopData['logos']['kiri_url'] ?? null);
-        $logoKananDataUri = $this->toPdfImageDataUri($kopData['logos']['kanan_url'] ?? null);
-        $printedAt = now('Asia/Jakarta')->format('d/m/Y H:i:s') . ' WIB';
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $nowTz = now($tz);
+        $printedAt = format_tanggal_id($nowTz, true);
+        $printedDateOnly = $nowTz->format('d/m/Y');
         $printedBy = $request->user()->name;
+        $kabupatenKota = $kopData['identitas']['kabupaten_kota'] ?? (trim((string) $configService->get('gerai_kabupaten_nama', '')) ?: 'Indonesia');
         $onlineCutoff = now()->subMinutes(5);
 
-        $pdf = Pdf::loadView('log-aktivitas.pdf', array_merge($kopData, compact(
+        return view('log-aktivitas.pdf', array_merge($kopData, compact(
             'users',
             'logs',
             'filters',
             'printedAt',
+            'printedDateOnly',
             'printedBy',
+            'kabupatenKota',
             'onlineCutoff',
-            'logoKiriDataUri',
-            'logoKananDataUri'
-        )))->setPaper('a4', 'landscape');
-
-        $filename = 'Log_Aktivitas_User_' . now('Asia/Jakarta')->format('Ymd_His') . '.pdf';
-
-        return $pdf->download($filename);
+            'tz'
+        )));
     }
 
     /**
@@ -188,35 +186,5 @@ class ActivityLogController extends Controller
         }
 
         return $query;
-    }
-
-    private function toPdfImageDataUri(?string $assetUrl): ?string
-    {
-        if (! $assetUrl) {
-            return null;
-        }
-
-        $path = parse_url($assetUrl, PHP_URL_PATH);
-        if (! is_string($path) || $path === '') {
-            return null;
-        }
-
-        $relative = ltrim($path, '/');
-        $candidates = [
-            public_path($relative),
-            public_path(preg_replace('#^public/#', '', $relative)),
-        ];
-
-        foreach ($candidates as $candidate) {
-            if ($candidate && is_file($candidate)) {
-                $mime = mime_content_type($candidate) ?: 'image/png';
-                $raw = @file_get_contents($candidate);
-                if ($raw !== false) {
-                    return 'data:' . $mime . ';base64,' . base64_encode($raw);
-                }
-            }
-        }
-
-        return null;
     }
 }

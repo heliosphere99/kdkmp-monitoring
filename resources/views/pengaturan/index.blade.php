@@ -768,31 +768,119 @@
 
 @elseif($tab === 'akses')
     <div class="space-y-5">
-        <form action="{{ route('pengaturan.permissions') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+        <form
+            action="{{ route('pengaturan.permissions') }}"
+            method="POST"
+            x-data="{
+                getCheckboxes(selector = 'input[data-perm-box]') {
+                    return Array.from(this.$refs.roleMatrixTable?.querySelectorAll(selector) || []);
+                },
+                toggleAll(checked) {
+                    this.getCheckboxes().forEach(cb => { cb.checked = checked; });
+                    this.syncHeaders();
+                },
+                toggleRoleColumn(role, checked) {
+                    this.getCheckboxes().filter(cb => cb.dataset.role === role).forEach(cb => { cb.checked = checked; });
+                    this.syncHeaders();
+                },
+                toggleRoleAbility(role, ability, checked) {
+                    this.getCheckboxes().filter(cb => cb.dataset.role === role && cb.dataset.ability === ability).forEach(cb => { cb.checked = checked; });
+                    this.syncHeaders();
+                },
+                toggleModuleRow(modKey, checked) {
+                    this.getCheckboxes().filter(cb => cb.dataset.module === modKey).forEach(cb => { cb.checked = checked; });
+                    this.syncHeaders();
+                },
+                syncHeaderBox(headerEl, boxes) {
+                    if (!headerEl || boxes.length === 0) return;
+                    const checkedCount = boxes.filter(b => b.checked).length;
+                    headerEl.checked = checkedCount === boxes.length;
+                    headerEl.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+                },
+                syncHeaders() {
+                    const allBoxes = this.getCheckboxes();
+                    const rootEl = this.$refs.roleMatrixWrap;
+                    if (!rootEl) return;
+                    rootEl.querySelectorAll('input[data-role-master]').forEach(h => {
+                        const role = h.dataset.roleMaster;
+                        this.syncHeaderBox(h, allBoxes.filter(b => b.dataset.role === role));
+                    });
+                    rootEl.querySelectorAll('input[data-role-ability-master]').forEach(h => {
+                        const [role, ab] = (h.dataset.roleAbilityMaster || '').split('|');
+                        this.syncHeaderBox(h, allBoxes.filter(b => b.dataset.role === role && b.dataset.ability === ab));
+                    });
+                    rootEl.querySelectorAll('input[data-module-row-master]').forEach(h => {
+                        const mod = h.dataset.moduleRowMaster;
+                        this.syncHeaderBox(h, allBoxes.filter(b => b.dataset.module === mod));
+                    });
+                    this.syncHeaderBox(this.$refs.roleGlobalMaster, allBoxes);
+                },
+                init() {
+                    this.$nextTick(() => this.syncHeaders());
+                }
+            }"
+            x-ref="roleMatrixWrap"
+            class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4"
+        >
             @csrf
             <input type="hidden" name="scope_type" value="role">
-            <div class="flex items-center justify-between">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                     <h1 class="text-lg font-extrabold text-[#134E5E]">Matriks Hak Akses per Jabatan (Khusus Manajer)</h1>
-                    <p class="text-xs text-slate-500">Jabatan Manajer selalu memiliki akses penuh ke seluruh modul.</p>
+                    <p class="text-xs text-slate-500">Jabatan Manajer selalu memiliki akses penuh ke seluruh modul. Centang di header kolom untuk pilih/hapus semua izin pada jabatan tersebut.</p>
                 </div>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Matriks Jabatan</button>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="button" @click="toggleAll(true)" class="px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition cursor-pointer">
+                        ☑ Centang Semua
+                    </button>
+                    <button type="button" @click="toggleAll(false)" class="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition cursor-pointer">
+                        ☐ Hapus Semua
+                    </button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer">Simpan Matriks Jabatan</button>
+                </div>
             </div>
 
-            <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <div class="overflow-x-auto rounded-xl border border-slate-200" x-ref="roleMatrixTable">
                 <table class="w-full text-xs simkop-table">
                     <thead>
                         <tr>
-                            <th class="px-3 py-2.5 text-left">Modul Aplikasi</th>
+                            <th class="px-3 py-2.5 text-left align-top">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span>Modul Aplikasi</span>
+                                    <label class="inline-flex items-center gap-1 text-[10px] font-semibold cursor-pointer opacity-90 hover:opacity-100" title="Centang / Hapus Semua Matriks Jabatan">
+                                        <input type="checkbox" x-ref="roleGlobalMaster" @change="toggleAll($event.target.checked)" class="rounded border-slate-300 text-[#16A34A]">
+                                        <span>Semua</span>
+                                    </label>
+                                </div>
+                            </th>
                             @foreach($roles as $role)
-                                <th class="px-3 py-2.5 text-center">{{ $role }}<br><span class="text-[9px] font-normal opacity-80">Lihat | Buat | Edit | Hapus | Ekspor</span></th>
+                                <th class="px-2.5 py-2 text-center align-top">
+                                    <div class="font-extrabold text-xs">{{ $role }}</div>
+                                    <label class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer transition" title="Centang / Hapus Semua Akses untuk {{ $role }}">
+                                        <input type="checkbox" data-role-master="{{ $role }}" @change="toggleRoleColumn(@js($role), $event.target.checked)" class="rounded border-white/50 text-[#16A34A]">
+                                        <span>Pilih Semua</span>
+                                    </label>
+                                    <div class="mt-1.5 inline-flex items-center gap-1.5 pt-1 border-t border-white/15">
+                                        @foreach(['can_view' => 'V', 'can_create' => 'C', 'can_edit' => 'E', 'can_delete' => 'D', 'can_export' => 'X'] as $ab => $lbl)
+                                            <label class="inline-flex flex-col items-center text-[9px] font-bold cursor-pointer opacity-90 hover:opacity-100" title="Centang / Hapus semua {{ $lbl }} untuk {{ $role }}">
+                                                <input type="checkbox" data-role-ability-master="{{ $role }}|{{ $ab }}" @change="toggleRoleAbility(@js($role), @js($ab), $event.target.checked)" class="rounded border-white/50 text-[#16A34A]">
+                                                <span>{{ $lbl }}</span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                </th>
                             @endforeach
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         @foreach($modules as $modKey => $modLabel)
                             <tr>
-                                <td class="px-3 py-2.5 font-bold text-slate-700">{{ $modLabel }}</td>
+                                <td class="px-3 py-2.5 font-bold text-slate-700">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span>{{ $modLabel }}</span>
+                                        <input type="checkbox" data-module-row-master="{{ $modKey }}" @change="toggleModuleRow(@js($modKey), $event.target.checked)" title="Centang / Hapus semua jabatan untuk modul {{ $modLabel }}" class="rounded border-slate-300 text-[#134E5E] cursor-pointer">
+                                    </div>
+                                </td>
                                 @foreach($roles as $role)
                                     @php
                                         $perm = ($rolePermissions[$role] ?? collect())->firstWhere('module_key', $modKey);
@@ -801,7 +889,18 @@
                                         <div class="inline-flex items-center gap-1.5">
                                             @foreach(['can_view' => 'V', 'can_create' => 'C', 'can_edit' => 'E', 'can_delete' => 'D', 'can_export' => 'X'] as $ab => $lbl)
                                                 <label class="inline-flex flex-col items-center text-[9px] cursor-pointer">
-                                                    <input type="checkbox" name="perms[{{ $role }}][{{ $modKey }}][{{ $ab }}]" value="1" @checked($perm && $perm->{$ab}) class="rounded border-slate-300 text-[#134E5E]">
+                                                    <input
+                                                        type="checkbox"
+                                                        name="perms[{{ $role }}][{{ $modKey }}][{{ $ab }}]"
+                                                        value="1"
+                                                        data-perm-box
+                                                        data-role="{{ $role }}"
+                                                        data-module="{{ $modKey }}"
+                                                        data-ability="{{ $ab }}"
+                                                        @change="syncHeaders()"
+                                                        @checked($perm && $perm->{$ab})
+                                                        class="rounded border-slate-300 text-[#134E5E]"
+                                                    >
                                                     <span>{{ $lbl }}</span>
                                                 </label>
                                             @endforeach
@@ -817,38 +916,113 @@
 
         <!-- Override Per Individu -->
         @if($employeesUsers->isNotEmpty())
-            <form action="{{ route('pengaturan.permissions') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+            <form
+                action="{{ route('pengaturan.permissions') }}"
+                method="POST"
+                x-data="{
+                    getBoxes() {
+                        return Array.from(this.$refs.userMatrixTable?.querySelectorAll('input[data-user-perm-box]') || []);
+                    },
+                    toggleAll(checked) {
+                        this.getBoxes().forEach(cb => { cb.checked = checked; });
+                        this.syncHeaders();
+                    },
+                    toggleModuleColumn(modKey, checked) {
+                        this.getBoxes().filter(cb => cb.dataset.module === modKey).forEach(cb => { cb.checked = checked; });
+                        this.syncHeaders();
+                    },
+                    toggleUserRow(userId, checked) {
+                        this.getBoxes().filter(cb => cb.dataset.userId === String(userId)).forEach(cb => { cb.checked = checked; });
+                        this.syncHeaders();
+                    },
+                    syncBox(headerEl, boxes) {
+                        if (!headerEl || boxes.length === 0) return;
+                        const cnt = boxes.filter(b => b.checked).length;
+                        headerEl.checked = cnt === boxes.length;
+                        headerEl.indeterminate = cnt > 0 && cnt < boxes.length;
+                    },
+                    syncHeaders() {
+                        const boxes = this.getBoxes();
+                        const wrap = this.$refs.userMatrixWrap;
+                        if (!wrap) return;
+                        wrap.querySelectorAll('input[data-user-mod-master]').forEach(h => {
+                            const mod = h.dataset.userModMaster;
+                            this.syncBox(h, boxes.filter(b => b.dataset.module === mod));
+                        });
+                        wrap.querySelectorAll('input[data-user-row-master]').forEach(h => {
+                            const uid = h.dataset.userRowMaster;
+                            this.syncBox(h, boxes.filter(b => b.dataset.userId === String(uid)));
+                        });
+                        this.syncBox(this.$refs.userGlobalMaster, boxes);
+                    },
+                    init() {
+                        this.$nextTick(() => this.syncHeaders());
+                    }
+                }"
+                x-ref="userMatrixWrap"
+                class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4"
+            >
                 @csrf
                 <input type="hidden" name="scope_type" value="user">
-                <div class="flex items-center justify-between">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
                         <h2 class="text-base font-extrabold text-slate-800">Override Hak Akses Spesifik Per Individu Karyawan</h2>
-                        <p class="text-xs text-slate-500">Jika dicentang di sini, izin individu menimpa preset jabatannya.</p>
+                        <p class="text-xs text-slate-500">Jika dicentang di sini, izin individu menimpa preset jabatannya. Gunakan kotak centang di header kolom modul untuk pilih/hapus semua.</p>
                     </div>
-                    <button type="submit" class="px-5 py-2 rounded-xl bg-[#16A34A] text-white text-xs font-bold">Simpan Override Individu</button>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" @click="toggleAll(true)" class="px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition cursor-pointer">
+                            ☑ Centang Semua
+                        </button>
+                        <button type="button" @click="toggleAll(false)" class="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition cursor-pointer">
+                            ☐ Hapus Semua
+                        </button>
+                        <button type="submit" class="px-5 py-2 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">Simpan Override Individu</button>
+                    </div>
                 </div>
-                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <div class="overflow-x-auto rounded-xl border border-slate-200" x-ref="userMatrixTable">
                     <table class="w-full text-xs simkop-table">
                         <thead>
                             <tr>
-                                <th class="px-3 py-2.5 text-left">Karyawan</th>
+                                <th class="px-3 py-2.5 text-left align-top">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span>Karyawan</span>
+                                        <label class="inline-flex items-center gap-1 text-[10px] font-semibold cursor-pointer opacity-90 hover:opacity-100" title="Centang / Hapus Semua Override">
+                                            <input type="checkbox" x-ref="userGlobalMaster" @change="toggleAll($event.target.checked)" class="rounded border-slate-300 text-[#16A34A]">
+                                            <span>Semua</span>
+                                        </label>
+                                    </div>
+                                </th>
                                 @foreach($modules as $modKey => $modLabel)
-                                    <th class="px-2 py-2.5 text-center">{{ $modLabel }}</th>
+                                    <th class="px-2 py-2 text-center align-top">
+                                        <div>{{ $modLabel }}</div>
+                                        <label class="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[9px] font-bold cursor-pointer transition" title="Centang / Hapus semua karyawan pada modul {{ $modLabel }}">
+                                            <input type="checkbox" data-user-mod-master="{{ $modKey }}" @change="toggleModuleColumn(@js($modKey), $event.target.checked)" class="rounded border-white/50 text-[#16A34A]">
+                                            <span>Semua</span>
+                                        </label>
+                                    </th>
                                 @endforeach
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             @foreach($employeesUsers as $eu)
                                 <tr>
-                                    <td class="px-3 py-2 font-bold">{{ $eu->name }} <div class="text-[10px] font-normal text-slate-500">{{ $eu->role_jabatan }}</div></td>
+                                    <td class="px-3 py-2 font-bold">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <div>
+                                                <div>{{ $eu->name }}</div>
+                                                <div class="text-[10px] font-normal text-slate-500">{{ $eu->role_jabatan }}</div>
+                                            </div>
+                                            <input type="checkbox" data-user-row-master="{{ $eu->id }}" @change="toggleUserRow({{ $eu->id }}, $event.target.checked)" title="Centang / Hapus semua modul untuk {{ $eu->name }}" class="rounded border-slate-300 text-[#16A34A] cursor-pointer">
+                                        </div>
+                                    </td>
                                     @foreach($modules as $modKey => $modLabel)
                                         @php $up = ($userPermissions[(string)$eu->id] ?? collect())->firstWhere('module_key', $modKey); @endphp
                                         <td class="px-2 py-2 text-center">
-                                            <label class="inline-flex items-center gap-1 text-[10px]" title="Akses Lihat">
-                                                <input type="checkbox" name="perms[{{ $eu->id }}][{{ $modKey }}][can_view]" value="1" @checked($up ? $up->can_view : app(\App\Services\AccessControlService::class)->can($eu, $modKey, 'can_view'))> V
+                                            <label class="inline-flex items-center gap-1 text-[10px] cursor-pointer" title="Akses Lihat">
+                                                <input type="checkbox" name="perms[{{ $eu->id }}][{{ $modKey }}][can_view]" value="1" data-user-perm-box data-user-id="{{ $eu->id }}" data-module="{{ $modKey }}" @change="syncHeaders()" @checked($up ? $up->can_view : app(\App\Services\AccessControlService::class)->can($eu, $modKey, 'can_view'))> V
                                             </label>
-                                            <label class="inline-flex items-center gap-1 text-[10px]" title="Buat/Edit">
-                                                <input type="checkbox" name="perms[{{ $eu->id }}][{{ $modKey }}][can_create]" value="1" @checked($up ? $up->can_create : app(\App\Services\AccessControlService::class)->can($eu, $modKey, 'can_create'))> C
+                                            <label class="inline-flex items-center gap-1 text-[10px] cursor-pointer" title="Buat/Edit">
+                                                <input type="checkbox" name="perms[{{ $eu->id }}][{{ $modKey }}][can_create]" value="1" data-user-perm-box data-user-id="{{ $eu->id }}" data-module="{{ $modKey }}" @change="syncHeaders()" @checked($up ? $up->can_create : app(\App\Services\AccessControlService::class)->can($eu, $modKey, 'can_create'))> C
                                             </label>
                                         </td>
                                     @endforeach

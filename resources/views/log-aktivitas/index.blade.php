@@ -27,9 +27,10 @@
                 </button>
             </form>
             <a href="{{ route('log-aktivitas.pdf', request()->query()) }}"
-               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
-                <i class="fa-solid fa-file-pdf"></i>
-                <span>Cetak / Download PDF</span>
+               target="_blank"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs sm:text-sm font-bold shadow-sm transition">
+                <i class="fa-solid fa-print"></i>
+                <span>Preview &amp; Cetak A4 (PDF)</span>
             </a>
         </div>
     </div>

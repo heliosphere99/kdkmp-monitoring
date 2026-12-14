@@ -377,7 +377,7 @@ class KdkmpWorkflowTest extends TestCase
             'no_nota' => 'INV-KOREKSI-01',
             'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
             'payment_method_id' => $tunai->id,
-            'uang_diterima' => 70000,
+            'uang_diterima' => 150000,
             'items' => [['product_id' => $beras->id, 'qty' => 2]],
         ])->assertRedirect();
 
@@ -1476,8 +1476,9 @@ class KdkmpWorkflowTest extends TestCase
             ->assertSee('Agrinas Non-Tunai (Otomatis)')
             ->assertSee('Kewajiban Tunai Lunas (Non-Tunai Otomatis)');
 
-        // Tambah data tgl 14 & 15 bulan ini + tgl 10, 11 & 15 bulan lalu untuk uji % hari-ke-hari per kolom (2 desimal, naik hijau / turun merah)
-        $currM = now()->startOfMonth();
+        // Tambah data tgl 14 & 15 bulan uji + tgl 10, 11 & 15 bulan sebelumnya (tahun lalu agar bebas bentrok tanggal hari ini) untuk uji % hari-ke-hari per kolom
+        $statYear = now()->subYear()->year;
+        $currM = \Carbon\Carbon::create($statYear, 6, 1)->startOfMonth();
         $prevM = $currM->copy()->subMonthNoOverflow()->startOfMonth();
         Sale::create([
             'no_nota' => 'INV-STAT-CURR-14',
@@ -1529,8 +1530,8 @@ class KdkmpWorkflowTest extends TestCase
         $this->get(route('penjualan.index', [
             'tab' => 'statistik',
             'periode' => 'bulanan',
-            'tahun' => now()->year,
-            'bulan' => now()->month,
+            'tahun' => $statYear,
+            'bulan' => 6,
             'per_page' => 50,
         ]))
             ->assertOk()
@@ -1549,7 +1550,7 @@ class KdkmpWorkflowTest extends TestCase
         $this->get(route('penjualan.index', [
             'tab' => 'statistik',
             'periode' => 'tahunan',
-            'tahun' => now()->year,
+            'tahun' => $statYear,
         ]))
             ->assertOk()
             ->assertSee('Bulan (Jan s/d Des)');
@@ -1557,8 +1558,8 @@ class KdkmpWorkflowTest extends TestCase
         // Export PDF Front-End A4 & Excel Statistik Penjualan (Bulanan & Tahunan)
         $this->get(route('penjualan.statistik.print', [
             'periode' => 'bulanan',
-            'tahun' => now()->year,
-            'bulan' => now()->month,
+            'tahun' => $statYear,
+            'bulan' => 6,
         ]))
             ->assertOk()
             ->assertSee('LAPORAN STATISTIK & PERBANDINGAN PENJUALAN (BULANAN)')
@@ -1566,7 +1567,7 @@ class KdkmpWorkflowTest extends TestCase
 
         $this->get(route('penjualan.statistik.print', [
             'periode' => 'tahunan',
-            'tahun' => now()->year,
+            'tahun' => $statYear,
         ]))
             ->assertOk()
             ->assertSee('LAPORAN STATISTIK & PERBANDINGAN PENJUALAN (TAHUNAN)')
@@ -1574,13 +1575,13 @@ class KdkmpWorkflowTest extends TestCase
 
         $this->get(route('penjualan.statistik.excel', [
             'periode' => 'bulanan',
-            'tahun' => now()->year,
-            'bulan' => now()->month,
+            'tahun' => $statYear,
+            'bulan' => 6,
         ]))->assertStatus(200);
 
         $this->get(route('penjualan.statistik.excel', [
             'periode' => 'tahunan',
-            'tahun' => now()->year,
+            'tahun' => $statYear,
         ]))->assertStatus(200);
 
         // Verifikasi paginasi independen FEFO batch pada /qc-gudang?tab=stok dan paginasi /absensi
@@ -4602,12 +4603,14 @@ TXT;
             ->post(route('log-aktivitas.sync'))
             ->assertRedirect();
 
-        // 5. Manajer mencetak PDF /log-aktivitas/cetak-pdf
+        // 5. Manajer mencetak Print A4 Kop Surat Otomatis /log-aktivitas/cetak-pdf
+        app(\App\Services\DynamicConfigService::class)->set('gerai_kabupaten_nama', 'Kabupaten Brebes', 'text', 'general');
         $pdfResp = $this->actingAs($manager)
             ->get(route('log-aktivitas.pdf', ['user_id' => $kasir->id, 'scope' => 'all']));
-        $pdfResp->assertOk();
-        $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('content-type'));
-        $this->assertStringStartsWith('%PDF', (string) $pdfResp->getContent());
+        $pdfResp->assertOk()
+            ->assertSee('LAPORAN AUDIT SESI &amp; LOG AKTIVITAS USER', false)
+            ->assertSee('Kabupaten Brebes')
+            ->assertSee('window.print()', false);
     }
 
     public function test_reset_data_manager_only_safety_lock_three_modes_and_backup_download(): void
@@ -4839,5 +4842,1443 @@ TXT;
         $this->actingAs($manager)
             ->get(route('pengaturan.reset-data.index'))
             ->assertOk();
+    }
+
+    public function test_customer_rt_rw_dukcapil_validation_filters_export_import_scan_and_reports(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer RTRW Test',
+            'username' => 'manajerrtrw1',
+            'email' => 'manajerrtrw1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $this->actingAs($manager);
+
+        // 1. Validasi ketat RT & RW 3 digit standar KTP/Dukcapil pada form Master Konsumen
+        $this->post(route('master.konsumen.store'), [
+            'nama_lengkap' => 'Warga Tanpa RTRW',
+            'asal_wilayah' => 'Warga Desa',
+        ])->assertSessionHasErrors(['rt', 'rw']);
+
+        $this->post(route('master.konsumen.store'), [
+            'nama_lengkap' => 'Warga Format Salah',
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => '01',
+            'rw' => '000',
+        ])->assertSessionHasErrors(['rt', 'rw']);
+
+        $this->post(route('master.konsumen.store'), [
+            'nama_lengkap' => 'Warga RT 001 RW 005',
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => '001',
+            'rw' => '005',
+            'alamat_singkat' => 'Dusun Krajan',
+        ])->assertRedirect();
+
+        $this->post(route('master.konsumen.store'), [
+            'nama_lengkap' => 'Warga RT 004 RW 012',
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => '004',
+            'rw' => '012',
+            'alamat_singkat' => 'Dusun Kidul',
+        ])->assertRedirect();
+
+        $w1 = Customer::where('nama_lengkap', 'Warga RT 001 RW 005')->firstOrFail();
+        $w2 = Customer::where('nama_lengkap', 'Warga RT 004 RW 012')->firstOrFail();
+        $this->assertSame('001', $w1->rt);
+        $this->assertSame('005', $w1->rw);
+        $this->assertSame('RT 001/RW 005', $w1->rt_rw_label);
+
+        // 2. Filter RT/RW & Cetak Rekap A4 per RT/RW pada Master Konsumen (consume flash toast dulu)
+        $this->get(route('master.index', ['tab' => 'konsumen']))->assertOk();
+        $this->get(route('master.index', ['tab' => 'konsumen', 'rt' => '001', 'rw' => '005']))
+            ->assertOk()
+            ->assertSee('Warga RT 001 RW 005')
+            ->assertSee('RT 001/RW 005')
+            ->assertDontSee('Warga RT 004 RW 012');
+
+        $this->get(route('master.konsumen.print', ['rw' => '005']))
+            ->assertOk()
+            ->assertSee('REKAP DATA WARGA, ANGGOTA &amp; PETANI PER RT / RW', false)
+            ->assertSee('RT 001/RW 005')
+            ->assertSee('Warga RT 001 RW 005')
+            ->assertDontSee('Warga RT 004 RW 012');
+
+        // 3. Export Excel Warga mempertahankan format Text 3 digit (001, 005) & filter RT/RW
+        $expResp = $this->get(route('master.export', ['type' => 'warga', 'rt' => '001', 'rw' => '005']));
+        $expResp->assertOk();
+        $expSheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($expResp->baseResponse->getFile()->getPathname())->getActiveSheet();
+        $this->assertSame('Warga RT 001 RW 005', (string) $expSheet->getCell('A2')->getValue());
+        $this->assertSame('001', (string) $expSheet->getCell('F2')->getValue());
+        $this->assertSame('005', (string) $expSheet->getCell('G2')->getValue());
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT, $expSheet->getStyle('F2')->getNumberFormat()->getFormatCode());
+
+        // 4. Template & Import Excel Warga: normalisasi ke 3 digit dan menolak 000 / kosong untuk Warga Desa
+        $tplResp = $this->get(route('master.template', ['type' => 'warga']));
+        $tplSheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($tplResp->baseResponse->getFile()->getPathname())->getSheet(0);
+        $this->assertSame('001', (string) $tplSheet->getCell('F2')->getValue());
+        $this->assertSame('005', (string) $tplSheet->getCell('G2')->getValue());
+
+        $impSpread = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $is = $impSpread->getActiveSheet();
+        $is->fromArray([
+            ['nama_lengkap *', 'jenis_warga *', 'nik *', 'no_kk', 'no_hp', 'rt *', 'rw *', 'alamat', 'kategori_penerima', 'status_aktif'],
+            ['Warga Valid Import', 'Warga Desa', '3328105501990001', '', '081234560001', '007', '003', 'Dusun Kulon', 'Umum', 'Aktif'],
+            ['Warga Invalid Nol', 'Warga Desa', '3328105501990002', '', '081234560002', '000', '003', 'Dusun Kulon', 'Umum', 'Aktif'],
+        ]);
+        $is->setCellValueExplicit('C2', '3328105501990001', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $is->setCellValueExplicit('C3', '3328105501990002', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $impPath = tempnam(sys_get_temp_dir(), 'imp_rtrw') . '.xlsx';
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($impSpread))->save($impPath);
+        $uploadedImp = new \Illuminate\Http\UploadedFile($impPath, 'rtrw.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+        $prev = $this->post(route('master.import.preview', ['type' => 'warga']), [
+            'file' => $uploadedImp,
+            'mode' => 'upsert',
+        ], ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('summary.new', 1)
+            ->assertJsonPath('summary.error', 1)
+            ->assertJsonPath('rows.0.display.rt_rw', 'RT 007/RW 003');
+
+        $commit = $this->postJson(route('master.import.commit', ['type' => 'warga']), [
+            'token' => $prev->json('token'),
+            'ignore_errors' => true,
+        ])->assertOk();
+        $this->assertDatabaseHas('customers', [
+            'nama_lengkap' => 'Warga Valid Import',
+            'rt' => '007',
+            'rw' => '003',
+        ]);
+        @unlink(\App\Services\MasterExcelService::logDirectory() . '/' . $commit->json('result.log_filename'));
+        @unlink($impPath);
+
+        // 5. Scan KTP/KK mengekstrak RT & RW terpisah dalam format 3 digit + menolak RT tidak valid di saveSingle
+        $scanResp = $this->postJson(route('master.konsumen.scan.parse'), [
+            'doc_type' => 'ktp',
+            'raw_text' => "NIK : 3328105501990077\nNama : HARTONO\nAlamat : DUSUN WETAN\nRT/RW : 04/012\nKel/Desa : LAWATAN\nKecamatan : DUKUHTURI",
+        ])->assertOk()
+            ->assertJsonPath('data.rt', '004')
+            ->assertJsonPath('data.rw', '012')
+            ->assertJsonPath('data.candidates.0.rt', '004')
+            ->assertJsonPath('data.candidates.0.rw', '012');
+
+        $this->postJson(route('master.konsumen.scan.save'), [
+            'save_mode' => 'create',
+            'nama_lengkap' => 'Hartono',
+            'asal_wilayah' => 'Warga Desa',
+            'nik' => '3328105501990077',
+            'rt' => '04',
+            'rw' => '012',
+        ])->assertStatus(422);
+
+        $this->postJson(route('master.konsumen.scan.save'), [
+            'save_mode' => 'create',
+            'nama_lengkap' => 'Hartono',
+            'asal_wilayah' => 'Warga Desa',
+            'nik' => '3328105501990077',
+            'rt' => '004',
+            'rw' => '012',
+            'alamat_singkat' => 'Dusun Wetan',
+        ])->assertOk();
+
+        // 6. Laporan Sebaran Barang Subsidi, Riwayat Konsumen & Peringkat dikelompokkan & difilter per RT/RW
+        $unit = Unit::firstOrFail();
+        $pm = PaymentMethod::firstOrFail();
+        $subProd = Product::create([
+            'sku' => 'PUPUK-RTRW-01',
+            'nama' => 'Pupuk Urea Subsidi',
+            'sumber_barang' => 'agrinas_subsidi',
+            'kategori' => 'Pupuk',
+            'is_subsidi' => true,
+            'is_pupuk_subsidi' => true,
+            'unit_id' => $unit->id,
+            'harga_beli' => 110000,
+            'harga_jual' => 120000,
+            'stok_jual' => 50,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        $sale1 = Sale::create([
+            'no_nota' => 'INV-RTRW-01',
+            'tanggal_transaksi' => now(),
+            'customer_id' => $w1->id,
+            'user_id' => $manager->id,
+            'payment_method_id' => $pm->id,
+            'tipe_pembayaran' => 'tunai',
+            'total_agrinas' => 240000,
+            'total_umkm' => 0,
+            'total_grand' => 240000,
+            'uang_diterima' => 240000,
+            'kembalian' => 0,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sale1->id,
+            'product_id' => $subProd->id,
+            'sumber_barang' => 'agrinas_subsidi',
+            'qty' => 2,
+            'harga_satuan' => 120000,
+            'subtotal' => 240000,
+        ]);
+
+        $this->get(route('penjualan.index', ['tab' => 'riwayat-konsumen', 'rt' => '001', 'rw' => '005']))
+            ->assertOk()
+            ->assertSee('RT 001/RW 005')
+            ->assertSee('Warga RT 001 RW 005');
+
+        $this->get(route('laporan.index', ['tab' => 'subsidi', 'rt' => '001', 'rw' => '005']))
+            ->assertOk()
+            ->assertSee('Rekap Penyaluran Barang Subsidi per RT / RW')
+            ->assertSee('RT 001/RW 005');
+
+        $this->get(route('laporan.index', ['tab' => 'peringkat', 'rt' => '001', 'rw' => '005']))
+            ->assertOk()
+            ->assertSee('Rekap Belanja &amp; Kunjungan per RT / RW', false)
+            ->assertSee('RT 001/RW 005');
+    }
+
+    public function test_subsidi_trend_chart_daily_monthly_year_preset_and_toggle_series(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Trend Subsidi',
+            'username' => 'mgrtrend1',
+            'email' => 'mgrtrend1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $this->actingAs($manager);
+
+        $unit = Unit::firstOrFail();
+        $pm = PaymentMethod::firstOrFail();
+        $warga = Customer::create([
+            'nama_lengkap' => 'Warga Trend Test',
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => '002',
+            'rw' => '004',
+        ]);
+
+        $prodA = Product::create([
+            'sku' => 'SUB-TRD-A',
+            'nama' => 'Beras SPHP 5kg',
+            'sumber_barang' => 'agrinas_subsidi',
+            'kategori' => 'Sembako',
+            'is_subsidi' => true,
+            'unit_id' => $unit->id,
+            'harga_beli' => 55000,
+            'harga_jual' => 62500,
+            'stok_jual' => 100,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+        $prodB = Product::create([
+            'sku' => 'SUB-TRD-B',
+            'nama' => 'LPG 3kg Trend',
+            'sumber_barang' => 'agrinas_subsidi',
+            'kategori' => 'Gas LPG',
+            'is_subsidi' => true,
+            'is_gas_lpg' => true,
+            'unit_id' => $unit->id,
+            'harga_beli' => 16000,
+            'harga_jual' => 18000,
+            'stok_jual' => 100,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        // Transaksi bulan Februari 2026 & Desember 2026
+        $sFeb = Sale::create([
+            'no_nota' => 'INV-TRD-FEB',
+            'tanggal_transaksi' => '2026-02-15 10:00:00',
+            'customer_id' => $warga->id,
+            'user_id' => $manager->id,
+            'payment_method_id' => $pm->id,
+            'tipe_pembayaran' => 'tunai',
+            'total_agrinas' => 312500,
+            'total_umkm' => 0,
+            'total_grand' => 312500,
+            'uang_diterima' => 312500,
+            'kembalian' => 0,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sFeb->id,
+            'product_id' => $prodA->id,
+            'sumber_barang' => 'agrinas_subsidi',
+            'qty' => 5,
+            'harga_satuan' => 62500,
+            'subtotal' => 312500,
+        ]);
+
+        $sDec = Sale::create([
+            'no_nota' => 'INV-TRD-DEC',
+            'tanggal_transaksi' => '2026-12-10 09:30:00',
+            'customer_id' => $warga->id,
+            'user_id' => $manager->id,
+            'payment_method_id' => $pm->id,
+            'tipe_pembayaran' => 'tunai',
+            'total_agrinas' => 197000,
+            'total_umkm' => 0,
+            'total_grand' => 197000,
+            'uang_diterima' => 197000,
+            'kembalian' => 0,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sDec->id,
+            'product_id' => $prodA->id,
+            'sumber_barang' => 'agrinas_subsidi',
+            'qty' => 2,
+            'harga_satuan' => 62500,
+            'subtotal' => 125000,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sDec->id,
+            'product_id' => $prodB->id,
+            'sumber_barang' => 'agrinas_subsidi',
+            'qty' => 4,
+            'harga_satuan' => 18000,
+            'subtotal' => 72000,
+        ]);
+
+        $analytics = app(\App\Services\SalesAnalyticsService::class);
+
+        // 1. Rentang 1 bulan (Desember) + pilih product_id=$prodA -> granularity daily (31 hari), prodA ON, prodB OFF
+        $decRes = $analytics->buildSubsidiDistribution('2026-12-01', '2026-12-31', $prodA->id, '', 'Warga Desa');
+        $this->assertSame('daily', $decRes['trendChart']['granularity']);
+        $this->assertCount(31, $decRes['trendChart']['buckets']);
+        $serA = collect($decRes['trendChart']['series'])->firstWhere('product_id', $prodA->id);
+        $serB = collect($decRes['trendChart']['series'])->firstWhere('product_id', $prodB->id);
+        $this->assertTrue($serA['active_default']);
+        $this->assertFalse($serB['active_default']);
+        $this->assertSame(2.0, (float) $serA['points'][9]); // tgl 10 = index 9
+        $this->assertSame(4.0, (float) $serB['points'][9]);
+        // Pastikan tabel/summary tetap terkunci hanya pada prodA
+        $this->assertSame(2.0, (float) $decRes['summary']['total_qty']);
+
+        // 2. Rentang Tahun Ini (1 Jan - 31 Des) -> granularity monthly (12 bulan Jan-Des)
+        $yrRes = $analytics->buildSubsidiDistribution('2026-01-01', '2026-12-31', null, '', 'Warga Desa');
+        $this->assertSame('monthly', $yrRes['trendChart']['granularity']);
+        $this->assertCount(12, $yrRes['trendChart']['buckets']);
+        $yrSerA = collect($yrRes['trendChart']['series'])->firstWhere('product_id', $prodA->id);
+        $this->assertTrue($yrSerA['active_default']);
+        $this->assertSame(5.0, (float) $yrSerA['points'][1]);  // Februari = index 1
+        $this->assertSame(2.0, (float) $yrSerA['points'][11]); // Desember = index 11
+
+        // 3. Halaman /laporan?tab=subsidi merender DateRangePicker Tahun Ini, switcher Garis/Batang/Tabel & Cetak Grafik
+        $this->get(route('laporan.index', [
+            'tab' => 'subsidi',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-31',
+            'product_id' => $prodA->id,
+            'asal_wilayah' => 'Warga Desa',
+        ]))
+            ->assertOk()
+            ->assertSee('Tahun Ini')
+            ->assertSee('Grafik Garis')
+            ->assertSee('Grafik Batang')
+            ->assertSee('Tabel Rincian')
+            ->assertSee('Cetak Grafik')
+            ->assertSee('Tren Penjualan Barang Subsidi (Per Hari / Tanggal)');
+    }
+
+    public function test_customer_history_revenue_trend_chart_daily_monthly_filters_and_svg(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Trend Konsumen',
+            'username' => 'mgrcusttrend1',
+            'email' => 'mgrcusttrend1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $this->actingAs($manager);
+
+        $unit = Unit::firstOrFail();
+        $pm = PaymentMethod::firstOrFail();
+
+        $prodAgrinas = Product::create([
+            'sku' => 'AGR-TREND-01',
+            'nama' => 'Beras Agrinas Trend',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako',
+            'is_subsidi' => true,
+            'is_pupuk_subsidi' => false,
+            'unit_id' => $unit->id,
+            'harga_beli' => 60000,
+            'harga_jual' => 65000,
+            'stok_gudang' => 100,
+            'stok_jual' => 100,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        $prodUmkm = Product::create([
+            'sku' => 'UMK-TREND-01',
+            'nama' => 'Kerupuk UMKM Trend',
+            'sumber_barang' => 'UMKM',
+            'kategori' => 'Makanan',
+            'is_subsidi' => false,
+            'is_pupuk_subsidi' => false,
+            'unit_id' => $unit->id,
+            'harga_beli' => 12000,
+            'harga_jual' => 15000,
+            'stok_gudang' => 100,
+            'stok_jual' => 100,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        $custDesaAnggota = \App\Models\Customer::create([
+            'nama_lengkap' => 'Siti Anggota Petani',
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => '001',
+            'rw' => '002',
+            'is_anggota_koperasi' => true,
+            'is_petani_erdkk' => true,
+            'is_active' => true,
+        ]);
+
+        $custLuar = \App\Models\Customer::create([
+            'nama_lengkap' => 'Budi Luar Desa',
+            'asal_wilayah' => 'Luar Desa',
+            'rt' => '003',
+            'rw' => '004',
+            'is_anggota_koperasi' => false,
+            'is_petani_erdkk' => false,
+            'is_active' => true,
+        ]);
+
+        // Transaksi Februari (untuk verifikasi Sumbu X Bulanan dalam 1 tahun)
+        $sFeb = \App\Models\Sale::create([
+            'no_nota' => 'INV-CUST-TREND-FEB',
+            'tanggal_transaksi' => '2026-02-14 10:00:00',
+            'customer_id' => $custDesaAnggota->id,
+            'user_id' => $manager->id,
+            'payment_method_id' => $pm->id,
+            'tipe_pembayaran' => 'tunai',
+            'total_agrinas' => 130000,
+            'total_umkm' => 0,
+            'total_grand' => 130000,
+            'uang_diterima' => 130000,
+            'kembalian' => 0,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sFeb->id,
+            'product_id' => $prodAgrinas->id,
+            'sumber_barang' => 'AGRINAS',
+            'qty' => 2,
+            'harga_satuan' => 65000,
+            'subtotal' => 130000,
+        ]);
+
+        // Transaksi Desember (untuk verifikasi Sumbu X Tanggal harian & campuran Agrinas + UMKM)
+        $sDec1 = \App\Models\Sale::create([
+            'no_nota' => 'INV-CUST-TREND-DEC1',
+            'tanggal_transaksi' => '2026-12-10 09:30:00',
+            'customer_id' => $custDesaAnggota->id,
+            'user_id' => $manager->id,
+            'payment_method_id' => $pm->id,
+            'tipe_pembayaran' => 'tunai',
+            'total_agrinas' => 65000,
+            'total_umkm' => 30000,
+            'total_grand' => 95000,
+            'uang_diterima' => 95000,
+            'kembalian' => 0,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sDec1->id,
+            'product_id' => $prodAgrinas->id,
+            'sumber_barang' => 'AGRINAS',
+            'qty' => 1,
+            'harga_satuan' => 65000,
+            'subtotal' => 65000,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sDec1->id,
+            'product_id' => $prodUmkm->id,
+            'sumber_barang' => 'UMKM',
+            'qty' => 2,
+            'harga_satuan' => 15000,
+            'subtotal' => 30000,
+        ]);
+
+        $sDec2 = \App\Models\Sale::create([
+            'no_nota' => 'INV-CUST-TREND-DEC2',
+            'tanggal_transaksi' => '2026-12-12 11:00:00',
+            'customer_id' => $custLuar->id,
+            'user_id' => $manager->id,
+            'payment_method_id' => $pm->id,
+            'tipe_pembayaran' => 'tunai',
+            'total_agrinas' => 0,
+            'total_umkm' => 45000,
+            'total_grand' => 45000,
+            'uang_diterima' => 45000,
+            'kembalian' => 0,
+        ]);
+        \App\Models\SaleItem::create([
+            'sale_id' => $sDec2->id,
+            'product_id' => $prodUmkm->id,
+            'sumber_barang' => 'UMKM',
+            'qty' => 3,
+            'harga_satuan' => 15000,
+            'subtotal' => 45000,
+        ]);
+
+        $analytics = app(\App\Services\SalesAnalyticsService::class);
+
+        // 1. Rentang 1 bulan (Desember) -> Sumbu X Tanggal (31 hari), hanya 3 seri (total, agrinas, umkm) & langsung aktif (active_default=true)
+        $decRes = $analytics->buildCustomerPurchaseHistory('2026-12-01', '2026-12-31');
+        $this->assertSame('daily', $decRes['trendChart']['granularity']);
+        $this->assertCount(31, $decRes['trendChart']['buckets']);
+        $serCollection = collect($decRes['trendChart']['series']);
+        $this->assertSame(['total', 'agrinas', 'umkm'], $serCollection->pluck('key')->all());
+        foreach (['total', 'agrinas', 'umkm'] as $sKey) {
+            $item = $serCollection->firstWhere('key', $sKey);
+            $this->assertNotNull($item, "Series {$sKey} missing");
+            $this->assertTrue($item['active_default'], "Series {$sKey} should default ON");
+        }
+        $this->assertSame(95000.0, (float) $serCollection->firstWhere('key', 'total')['points'][9]);   // 10 Des
+        $this->assertSame(45000.0, (float) $serCollection->firstWhere('key', 'total')['points'][11]);  // 12 Des
+        $this->assertSame(65000.0, (float) $serCollection->firstWhere('key', 'agrinas')['points'][9]);
+        $this->assertSame(75000.0, (float) $serCollection->firstWhere('key', 'umkm')['total_omzet']); // 30k + 45k
+
+        // Verifikasi 3 mode analisis (sumber, wilayah, subsidi) & insight bauran retail
+        $modes = $decRes['trendChart']['modes'];
+        $this->assertArrayHasKey('sumber', $modes);
+        $this->assertArrayHasKey('wilayah', $modes);
+        $this->assertArrayHasKey('subsidi', $modes);
+
+        $wilayahSeries = collect($modes['wilayah']['series']);
+        $this->assertSame(['total', 'warga_desa', 'luar_desa'], $wilayahSeries->pluck('key')->all());
+        $this->assertSame(95000.0, (float) $wilayahSeries->firstWhere('key', 'warga_desa')['total_omzet']);
+        $this->assertSame(95000.0, (float) $wilayahSeries->firstWhere('key', 'warga_desa')['points'][9]);
+        $this->assertSame(45000.0, (float) $wilayahSeries->firstWhere('key', 'luar_desa')['total_omzet']);
+        $this->assertSame(45000.0, (float) $wilayahSeries->firstWhere('key', 'luar_desa')['points'][11]);
+
+        $subsidiSeries = collect($modes['subsidi']['series']);
+        $this->assertSame(['total', 'subsidi', 'non_subsidi'], $subsidiSeries->pluck('key')->all());
+        $this->assertSame(65000.0, (float) $subsidiSeries->firstWhere('key', 'subsidi')['total_omzet']);
+        $this->assertSame(65000.0, (float) $subsidiSeries->firstWhere('key', 'subsidi')['points'][9]);
+        // Non-subsidi mencakup seluruh barang UMKM (30k di tgl 10 + 45k di tgl 12 = 75k)
+        $this->assertSame(75000.0, (float) $subsidiSeries->firstWhere('key', 'non_subsidi')['total_omzet']);
+        $this->assertSame(30000.0, (float) $subsidiSeries->firstWhere('key', 'non_subsidi')['points'][9]);
+        $this->assertSame(45000.0, (float) $subsidiSeries->firstWhere('key', 'non_subsidi')['points'][11]);
+
+        $insights = $decRes['trendChart']['insights'];
+        $this->assertSame(140000.0, (float) $insights['total_omzet']);
+        $this->assertSame(1, $insights['warga_desa_nota']);
+        $this->assertSame(1, $insights['luar_desa_nota']);
+        $this->assertSame(46.4, (float) $insights['subsidi_pct']);
+        $this->assertSame(53.6, (float) $insights['non_subsidi_pct']);
+
+        // 2. Rentang 1 tahun -> Sumbu X Bulan (12 bulan Jan-Des), Sumbu Y Omzet
+        $yrRes = $analytics->buildCustomerPurchaseHistory('2026-01-01', '2026-12-31');
+        $this->assertSame('monthly', $yrRes['trendChart']['granularity']);
+        $this->assertCount(12, $yrRes['trendChart']['buckets']);
+        $yrTotal = collect($yrRes['trendChart']['series'])->firstWhere('key', 'total');
+        $this->assertSame(130000.0, (float) $yrTotal['points'][1]);  // Feb
+        $this->assertSame(140000.0, (float) $yrTotal['points'][11]); // Des (95k + 45k)
+
+        // 3. Filter kombinasi Warga Desa + Petani + Sumber AGRINAS
+        $filteredRes = $analytics->buildCustomerPurchaseHistory(
+            startDate: '2026-12-01',
+            endDate: '2026-12-31',
+            segmen: 'petani',
+            wilayah: 'Warga Desa',
+            sumberBarang: 'AGRINAS'
+        );
+        $filtSer = collect($filteredRes['trendChart']['series']);
+        $this->assertSame(65000.0, (float) $filtSer->firstWhere('key', 'total')['total_omzet']);
+        $this->assertSame(65000.0, (float) $filtSer->firstWhere('key', 'agrinas')['total_omzet']);
+        $this->assertSame(0.0, (float) $filtSer->firstWhere('key', 'umkm')['total_omzet']);
+
+        // 4. Verifikasi render HTTP halaman /penjualan?tab=riwayat-konsumen bebas dari <template> di dalam <svg>
+        $resp = $this->get(route('penjualan.index', [
+            'tab' => 'riwayat-konsumen',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-31',
+            'sumber_barang' => 'AGRINAS',
+        ]))
+            ->assertOk()
+            ->assertSee('customer-revenue-trend-card', false)
+            ->assertSee('KDKMP_CUST_REVENUE_TREND', false)
+            ->assertSee('svgChartMarkup()', false)
+            ->assertSee('setAnalysisMode(', false)
+            ->assertSee('Bauran Retail vs Subsidi')
+            ->assertSee('Tren Omzet Customer (Per Tanggal)')
+            ->assertSee('Semua Sumber')
+            ->assertSee('Grafik Garis')
+            ->assertSee('Grafik Batang')
+            ->assertSee('Tabel Rincian')
+            ->assertSee('Cetak Grafik');
+
+        $html = $resp->getContent();
+        $this->assertDoesNotMatchRegularExpression('/<svg\b[^>]*>(?:(?!<\/svg>).)*<template\b/is', $html);
+    }
+
+    public function test_umkm_module_crud_references_telegram_photos_excel_pdf_and_reset_sync(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer UMKM Test',
+            'username' => 'mgrumkm1',
+            'email' => 'mgrumkm1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+
+        $supir = User::create([
+            'name' => 'Supir Non-UMKM',
+            'username' => 'supirumkm1',
+            'email' => 'supirumkm1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Supir',
+            'is_active' => true,
+        ]);
+
+        // 1. Default referensi tersedia hasil migrasi & Supir terkunci 403
+        $this->assertCount(6, \App\Models\UmkmClassification::all());
+        $this->assertCount(4, \App\Models\UmkmPartnershipType::all());
+        $this->assertCount(5, \App\Models\UmkmChallenge::all());
+
+        $this->actingAs($supir)->get(route('umkm.index'))->assertStatus(403);
+        $this->actingAs($manager)->get(route('umkm.index'))
+            ->assertOk()
+            ->assertSee('Pendataan &amp; Kemitraan UMKM Desa', false)
+            ->assertSee('select2Search', false);
+        $this->actingAs($manager)->get(route('umkm.index', ['tab' => 'referensi']))
+            ->assertOk()
+            ->assertSee('Kelola Master Klasifikasi &amp; Referensi UMKM', false)
+            ->assertSee('kdkmpUmkmRefPage', false)
+            ->assertDontSee("if (r.isConfirmed) formEl.submit(); }); } else if (confirm('Hapus referensi");
+
+        // 2. Tab 2 CRUD Referensi UMKM (Tambah, Edit, Hapus)
+        $this->post(route('umkm.referensi.store', ['type' => 'classifications']), [
+            'name' => 'Perikanan & Olahan Laut',
+            'description' => 'Produk ikan asap dan bandeng presto',
+        ])->assertRedirect(route('umkm.index', ['tab' => 'referensi']));
+        $customCls = \App\Models\UmkmClassification::where('name', 'Perikanan & Olahan Laut')->firstOrFail();
+
+        $this->put(route('umkm.referensi.update', ['type' => 'classifications', 'id' => $customCls->id]), [
+            'name' => 'Perikanan & Olahan Laut Desa',
+            'description' => 'Update deskripsi',
+            'is_active' => '1',
+        ])->assertRedirect(route('umkm.index', ['tab' => 'referensi']));
+        $this->assertDatabaseHas('umkm_classifications', ['id' => $customCls->id, 'name' => 'Perikanan & Olahan Laut Desa']);
+
+        // 3. Configure Telegram & upload UMKM dengan kompresi foto <= 1 MB ke Telegram Cloud
+        app(\App\Services\DynamicConfigService::class)->setMany([
+            'telegram_bot_token' => '123456:TEST_TOKEN_UMKM',
+            'telegram_chat_id' => '-100999888777',
+        ]);
+
+        $tinyImgPath = tempnam(sys_get_temp_dir(), 'umkm_img').'.jpg';
+        $im = imagecreatetruecolor(1800, 1200);
+        imagefill($im, 0, 0, imagecolorallocate($im, 20, 90, 100));
+        imagejpeg($im, $tinyImgPath, 92);
+        imagedestroy($im);
+        $fakePhoto = new \Illuminate\Http\UploadedFile($tinyImgPath, 'produk_umkm.jpg', 'image/jpeg', null, true);
+
+        \Illuminate\Support\Facades\Http::fake([
+            'api.telegram.org/*/sendPhoto' => \Illuminate\Support\Facades\Http::response([
+                'ok' => true,
+                'result' => [
+                    'message_id' => 7711,
+                    'photo' => [
+                        ['file_id' => 'tg_umkm_small', 'file_size' => 12000],
+                        ['file_id' => 'tg_umkm_full_1', 'file_size' => 84500],
+                    ],
+                ],
+            ], 200),
+            'api.telegram.org/*/getFile*' => \Illuminate\Support\Facades\Http::response([
+                'ok' => true,
+                'result' => ['file_path' => 'photos/umkm_1.jpg'],
+            ], 200),
+            'api.telegram.org/file/*' => \Illuminate\Support\Facades\Http::response('FAKEJPEGDATA', 200),
+            'api.telegram.org/*/deleteMessage' => \Illuminate\Support\Facades\Http::response(['ok' => true], 200),
+        ]);
+
+        $customer = Customer::create([
+            'nama_lengkap' => 'Siti Owner UMKM',
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => '002',
+            'rw' => '005',
+            'is_active' => true,
+        ]);
+
+        $partnership = \App\Models\UmkmPartnershipType::firstOrFail();
+        $challenge = \App\Models\UmkmChallenge::firstOrFail();
+
+        $this->post(route('umkm.store'), [
+            'customer_id' => $customer->id,
+            'business_name' => 'Keripik Lawatan Jaya',
+            'owner_name' => 'Siti Owner UMKM',
+            'nik' => '3328014502880001',
+            'whatsapp' => '085612345678',
+            'classification_id' => $customCls->id,
+            'partnership_type_id' => $partnership->id,
+            'challenge_id' => $challenge->id,
+            'main_products' => 'Keripik Tempe 100gr (Rp 10.000)',
+            'production_capacity' => '200 bks / minggu',
+            'established_year' => 2021,
+            'employees_count' => 4,
+            'province_code' => '33',
+            'province_name' => 'Jawa Tengah',
+            'regency_code' => '3328',
+            'regency_name' => 'Kabupaten Tegal',
+            'district_code' => '332811',
+            'district_name' => 'Dukuhturi',
+            'village_code' => '3328112005',
+            'village_name' => 'Lawatan',
+            'address_detail' => 'Jl. Raya Lawatan RT 002/RW 005',
+            'maps_url' => 'https://maps.google.com/?q=-6.89,109.12',
+            'nib_status' => 'punya',
+            'nib_number' => 'NIB-00112233',
+            'halal_status' => 'punya',
+            'halal_number' => 'ID331100001',
+            'pirt_bpom_status' => 'proses',
+            'has_npwp' => '1',
+            'is_active' => '1',
+            'photos' => [$fakePhoto],
+        ])->assertRedirect(route('umkm.index'));
+
+        @unlink($tinyImgPath);
+
+        $umkm = \App\Models\Umkm::where('business_name', 'Keripik Lawatan Jaya')->firstOrFail();
+        $this->assertCount(1, $umkm->photos);
+        $this->assertSame('tg_umkm_full_1', $umkm->photos[0]['file_id']);
+        $this->assertSame(84500, (int) $umkm->total_photo_size);
+
+        // Referensi yang masih dipakai UMKM tidak bisa dihapus
+        $this->delete(route('umkm.referensi.destroy', ['type' => 'classifications', 'id' => $customCls->id]))
+            ->assertRedirect(route('umkm.index', ['tab' => 'referensi']))
+            ->assertSessionHas('error');
+
+        // Sinkron dengan StorageDiagnosticService & proxy stream foto
+        $tgStats = app(\App\Services\StorageDiagnosticService::class)->getTelegramArchiveStats();
+        $this->assertGreaterThanOrEqual(84500, $tgStats['operational_bytes']);
+        $this->get(route('umkm.foto', ['fileId' => 'tg_umkm_full_1']))->assertOk();
+
+        // 4. Export Excel (.xlsx), Template (.xlsx), Cetak PDF A4, dan 2-Stage Import (.xlsx)
+        $expResp = $this->get(route('umkm.export'));
+        $expResp->assertOk();
+        $expSheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($expResp->baseResponse->getFile()->getPathname())->getActiveSheet();
+        $this->assertSame('Keripik Lawatan Jaya', (string) $expSheet->getCell('B2')->getValue());
+        $this->assertSame('3328014502880001', (string) $expSheet->getCell('D2')->getValue());
+
+        $tplResp = $this->get(route('umkm.template'));
+        $tplResp->assertOk();
+        $tplSpread = \PhpOffice\PhpSpreadsheet\IOFactory::load($tplResp->baseResponse->getFile()->getPathname());
+        $this->assertGreaterThanOrEqual(2, $tplSpread->getSheetCount());
+
+        app(\App\Services\DynamicConfigService::class)->set('gerai_kabupaten_nama', 'Kota Tegal', 'text', 'general');
+        $pdfResp = $this->get(route('umkm.pdf'));
+        $pdfResp->assertOk()
+            ->assertSee('REKAPITULASI PROFIL &amp; KEMITRAAN UMKM DESA', false)
+            ->assertSee('Kota Tegal')
+            ->assertDontSee('Slawi')
+            ->assertSee('window.print()', false);
+
+        // Test Import 2-Stage
+        $impSpread = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $is = $impSpread->getActiveSheet();
+        $is->fromArray([
+            ['nama_usaha*', 'nama_pemilik*', 'nik', 'no_whatsapp', 'klasifikasi_usaha*', 'jenis_kemitraan', 'kendala_pembinaan', 'produk_utama*', 'detail_alamat*', 'status_nib', 'npwp'],
+            ['Jamu Tradisional Mbak Yuni', 'Yuniarti', '3328014402900009', '081398765432', 'Minuman & Herbal', 'Titip Jual / Konsinyasi di Gerai', 'Permodalan Usaha', 'Beras Kencur & Kunyit Asam (Rp 8.000/botol)', 'Dusun Tengah RT 001/RW 002', 'punya', 'Ya'],
+            ['Usaha Error Klasifikasi', 'Anonim', '123', '', 'Sektor Tidak Ada', '', '', 'Produk X', 'Alamat X', 'belum', 'Tidak'],
+        ]);
+        $is->setCellValueExplicit('C2', '3328014402900009', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $impPath = tempnam(sys_get_temp_dir(), 'umkm_imp').'.xlsx';
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($impSpread))->save($impPath);
+        $uploadedImp = new \Illuminate\Http\UploadedFile($impPath, 'umkm_import.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+        $prev = $this->post(route('umkm.import.preview'), [
+            'file' => $uploadedImp,
+            'mode' => 'insert_only',
+        ], ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('summary.new', 1)
+            ->assertJsonPath('summary.error', 1);
+
+        $commit = $this->postJson(route('umkm.import.commit'), [
+            'token' => $prev->json('token'),
+            'skip_errors' => true,
+        ])->assertOk()->assertJsonPath('result.inserted', 1);
+
+        $this->assertDatabaseHas('umkms', ['business_name' => 'Jamu Tradisional Mbak Yuni', 'nib_status' => 'punya']);
+        $this->get($commit->json('log_url'))->assertOk();
+        @unlink(storage_path('app/import_logs/'.$commit->json('result.log_filename')));
+        @unlink($impPath);
+
+        // Hapus 1 foto UMKM dari Edit / AJAX
+        $photoId = $umkm->photos[0]['id'];
+        $this->deleteJson(route('umkm.foto.destroy', ['umkm' => $umkm->id, 'photoId' => $photoId]))
+            ->assertOk()
+            ->assertJsonPath('total_photo_size', 0);
+
+        // 4b. Relasi UMKM -> Master Penyalur (/master?tab=penyalur) -> Master Barang (/master?tab=produk)
+        $this->post(route('umkm.sync-supplier', $umkm))->assertRedirect(route('umkm.index'));
+        $linkedSupplier = \App\Models\Supplier::where('umkm_id', $umkm->id)->firstOrFail();
+        $this->assertSame('UMKM', $linkedSupplier->kategori);
+        $this->assertSame('Keripik Lawatan Jaya', $linkedSupplier->nama);
+
+        $this->get(route('master.index', ['tab' => 'penyalur']))
+            ->assertOk()
+            ->assertSee('Tautkan dari Data UMKM Desa', false)
+            ->assertSee('select2Search', false)
+            ->assertSee('Keripik Lawatan Jaya');
+
+        $this->post(route('master.produk.store'), [
+            'sku' => 'UMKM-PROD-01',
+            'nama' => 'Keripik Lawatan 100gr',
+            'sumber_barang' => 'UMKM',
+            'supplier_id' => $linkedSupplier->id,
+            'kategori' => 'Makanan & Minuman',
+            'unit_id' => \App\Models\Unit::firstOrFail()->id,
+            'harga_jual' => 10000,
+        ])->assertRedirect(route('master.index', ['tab' => 'produk']));
+
+        $this->assertDatabaseHas('products', [
+            'sku' => 'UMKM-PROD-01',
+            'supplier_id' => $linkedSupplier->id,
+        ]);
+
+        $this->get(route('master.index', ['tab' => 'produk']))
+            ->assertOk()
+            ->assertSee('Penyalur: Keripik Lawatan Jaya', false);
+
+        // 5. Sinkronisasi Reset Data (/pengaturan/reset-data)
+        $resetService = app(\App\Services\DataResetService::class);
+        $metrics = $resetService->getOverviewMetrics();
+        $this->assertSame(2, $metrics['counts']['umkms']);
+        $this->assertGreaterThanOrEqual(16, $metrics['counts']['umkm_references']);
+
+        // Kartu 2 (Reset Transaksi): Data UMKM & 3 tabel referensi TETAP AMAN
+        $resetService->resetTransactionsAndZeroStocks($manager);
+        $this->assertSame(2, \App\Models\Umkm::count());
+        $this->assertSame(7, \App\Models\UmkmClassification::count()); // 6 default + 1 custom
+
+        // Kartu 1 (Reset Koperasi Baru): Data UMKM (umkms) DIBERSIHKAN, tetapi 3 tabel referensi UMKM TETAP DIPERTAHANKAN!
+        $resetService->resetForFreshCooperative($manager);
+        $this->assertSame(0, \App\Models\Umkm::count());
+        $this->assertSame(7, \App\Models\UmkmClassification::count());
+        $this->assertSame(4, \App\Models\UmkmPartnershipType::count());
+        $this->assertSame(5, \App\Models\UmkmChallenge::count());
+    }
+
+    public function test_penjualan_barang_top7_omzet_qty_freq_and_unit_filter(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Top7 Test',
+            'username' => 'mgrtop7',
+            'email' => 'mgrtop7@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $this->actingAs($manager);
+
+        $pm = PaymentMethod::firstOrFail();
+        $unitKg = \App\Models\Unit::firstOrCreate(['kode' => 'KG-TEST'], ['nama' => 'Kg', 'is_active' => true]);
+        $unitSak = \App\Models\Unit::firstOrCreate(['kode' => 'SAK-TEST'], ['nama' => 'Sak 5kg', 'is_active' => true]);
+        $unitBtl = \App\Models\Unit::firstOrCreate(['kode' => 'BTL-TEST'], ['nama' => 'Botol', 'is_active' => true]);
+
+        // Pupuk (Kg): Qty paling besar (50 Kg) tapi hanya 1x nota & omzet Rp 120.000
+        $pupuk = Product::create([
+            'sku' => 'TOP7-PUPUK',
+            'nama' => 'Pupuk NPK Top7',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Pupuk',
+            'is_subsidi' => true,
+            'is_pupuk_subsidi' => true,
+            'unit_id' => $unitKg->id,
+            'harga_beli' => 2000,
+            'harga_jual' => 2400,
+            'stok_jual' => 500,
+            'stok_kritis' => 10,
+            'is_active' => true,
+        ]);
+
+        // Beras (Sak): Omzet paling tinggi (Rp 450.000 dari 6 Sak di 2x nota)
+        $beras = Product::create([
+            'sku' => 'TOP7-BERAS',
+            'nama' => 'Beras SPHP Top7',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako',
+            'is_subsidi' => true,
+            'unit_id' => $unitSak->id,
+            'harga_beli' => 65000,
+            'harga_jual' => 75000,
+            'stok_jual' => 100,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        // Minyak (Botol): Frekuensi nota paling sering (4x nota, 4 Botol, Rp 72.000)
+        $minyak = Product::create([
+            'sku' => 'TOP7-MINYAK',
+            'nama' => 'Minyak Kita Top7',
+            'sumber_barang' => 'UMKM',
+            'kategori' => 'Sembako',
+            'unit_id' => $unitBtl->id,
+            'harga_beli' => 15000,
+            'harga_jual' => 18000,
+            'stok_jual' => 100,
+            'stok_kritis' => 5,
+            'is_active' => true,
+        ]);
+
+        // 1 nota Pupuk 50 Kg
+        $s1 = \App\Models\Sale::create([
+            'no_nota' => 'INV-TOP7-01',
+            'tanggal_transaksi' => '2026-12-10 09:00:00',
+            'user_id' => $manager->id,
+            'payment_method_id' => $pm->id,
+            'tipe_pembayaran' => 'tunai',
+            'total_agrinas' => 120000,
+            'total_umkm' => 0,
+            'total_grand' => 120000,
+            'uang_diterima' => 120000,
+            'kembalian' => 0,
+        ]);
+        \App\Models\SaleItem::create(['sale_id' => $s1->id, 'product_id' => $pupuk->id, 'sumber_barang' => 'AGRINAS', 'qty' => 50, 'harga_satuan' => 2400, 'subtotal' => 120000]);
+
+        // 2 nota Beras (total 6 Sak = Rp 450.000)
+        foreach ([1, 2] as $i) {
+            $sb = \App\Models\Sale::create([
+                'no_nota' => 'INV-TOP7-B'.$i,
+                'tanggal_transaksi' => '2026-12-11 10:0'.$i.':00',
+                'user_id' => $manager->id,
+                'payment_method_id' => $pm->id,
+                'tipe_pembayaran' => 'tunai',
+                'total_agrinas' => 225000,
+                'total_umkm' => 0,
+                'total_grand' => 225000,
+                'uang_diterima' => 225000,
+                'kembalian' => 0,
+            ]);
+            \App\Models\SaleItem::create(['sale_id' => $sb->id, 'product_id' => $beras->id, 'sumber_barang' => 'AGRINAS', 'qty' => 3, 'harga_satuan' => 75000, 'subtotal' => 225000]);
+        }
+
+        // 4 nota Minyak (masing-masing 1 Botol = Rp 72.000)
+        foreach ([1, 2, 3, 4] as $i) {
+            $sm = \App\Models\Sale::create([
+                'no_nota' => 'INV-TOP7-M'.$i,
+                'tanggal_transaksi' => '2026-12-12 11:0'.$i.':00',
+                'user_id' => $manager->id,
+                'payment_method_id' => $pm->id,
+                'tipe_pembayaran' => 'tunai',
+                'total_agrinas' => 0,
+                'total_umkm' => 18000,
+                'total_grand' => 18000,
+                'uang_diterima' => 18000,
+                'kembalian' => 0,
+            ]);
+            \App\Models\SaleItem::create(['sale_id' => $sm->id, 'product_id' => $minyak->id, 'sumber_barang' => 'UMKM', 'qty' => 1, 'harga_satuan' => 18000, 'subtotal' => 18000]);
+        }
+
+        $analytics = app(\App\Services\SalesAnalyticsService::class);
+        $res = $analytics->buildProductSalesAnalytics('2026-12-01', '2026-12-31');
+
+        $this->assertTrue($res['summary']['has_mixed_units']);
+        $this->assertSame('Beras SPHP Top7', $res['topCharts']['omzet'][0]['nama']);
+        $this->assertSame('Pupuk NPK Top7', $res['topCharts']['qty'][0]['nama']);
+        $this->assertSame('Minyak Kita Top7', $res['topCharts']['freq'][0]['nama']);
+        $this->assertSame('Beras SPHP Top7', $res['summary']['top_product_nama']);
+        $this->assertSame('Minyak Kita Top7', $res['summary']['top_freq_nama']);
+
+        // Filter khusus satuan Kg -> hanya Pupuk, has_mixed_units = false
+        $kgOnly = $analytics->buildProductSalesAnalytics('2026-12-01', '2026-12-31', '', '', '', 'qty_terjual', 'desc', '', null, $unitKg->id);
+        $this->assertFalse($kgOnly['summary']['has_mixed_units']);
+        $this->assertCount(1, $kgOnly['rows']);
+        $this->assertSame('Pupuk NPK Top7', $kgOnly['rows'][0]['nama']);
+
+        // Verifikasi render HTTP tab penjualan-barang
+        $resp = $this->get(route('penjualan.index', [
+            'tab' => 'penjualan-barang',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-31',
+        ]))
+            ->assertOk()
+            ->assertSee('Grafik Top 7 Barang Paling Laku')
+            ->assertSee('KDKMP_TOP7_PRODUCTS', false)
+            ->assertSee('svgColumnMarkup()', false)
+            ->assertSee('Frekuensi Nota')
+            ->assertSee('Satuan (Banding Sejenis)');
+
+        $this->assertDoesNotMatchRegularExpression('/<svg\b[^>]*>(?:(?!<\/svg>).)*<template\b/is', $resp->getContent());
+    }
+
+    public function test_workflow_integrity_guards_and_settings_permissions(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Audit Flow',
+            'username' => 'mgraudit1',
+            'email' => 'mgraudit1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $kasir = User::create([
+            'name' => 'Kasir Audit Flow',
+            'username' => 'kasiraudit1',
+            'email' => 'kasiraudit1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Kasir123!'),
+            'role_jabatan' => 'Kasir',
+            'is_active' => true,
+        ]);
+
+        // Beri izin view-only pengaturan untuk kasir, tetap tidak boleh edit
+        \App\Models\ModulePermission::updateOrCreate(
+            ['scope_type' => 'user', 'scope_value' => (string) $kasir->id, 'module_key' => 'pengaturan'],
+            ['can_view' => true, 'can_create' => false, 'can_edit' => false, 'can_delete' => false, 'can_export' => false]
+        );
+        $this->actingAs($kasir)->post(route('pengaturan.general'), ['settings' => ['gerai_name' => 'Bypass']])->assertStatus(403);
+
+        $this->actingAs($manager);
+        $unit = Unit::firstOrFail();
+        $pmTunai = PaymentMethod::where('tipe', 'tunai')->firstOrFail();
+        $supplier = Supplier::create([
+            'kode' => 'SUP-AUD-01',
+            'nama' => 'PT. Penyalur Audit',
+            'kategori' => 'UMKM',
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'sku' => 'SKU-AUD-01',
+            'nama' => 'Produk Audit Flow',
+            'sumber_barang' => 'UMKM',
+            'supplier_id' => $supplier->id,
+            'kategori' => 'Sembako',
+            'unit_id' => $unit->id,
+            'harga_beli' => 10000,
+            'harga_jual' => 15000,
+            'stok_gudang' => 10,
+            'stok_jual' => 20,
+            'stok_kritis' => 2,
+            'is_active' => true,
+        ]);
+
+        // 1. Buka shift & uji penolakan tunai kurang bayar + anti-bentrok nomor nota setelah void
+        $this->post(route('penjualan.shift.open'), ['tanggal' => now('Asia/Jakarta')->toDateString()])->assertRedirect();
+
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-UNDERPAY-01',
+            'tanggal_transaksi' => now('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            'payment_method_id' => $pmTunai->id,
+            'uang_diterima' => 5000,
+            'items' => [['product_id' => $product->id, 'qty' => 2]],
+        ])->assertSessionHasErrors('uang_diterima');
+        $this->assertDatabaseMissing('sales', ['no_nota' => 'INV-UNDERPAY-01']);
+
+        $todayPart = now('Asia/Jakarta')->format('Ymd');
+        $this->post(route('penjualan.store'), [
+            'no_nota' => "INV-{$todayPart}-001",
+            'tanggal_transaksi' => now('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            'payment_method_id' => $pmTunai->id,
+            'items' => [['product_id' => $product->id, 'qty' => 1]],
+        ])->assertRedirect()->assertSessionHas('success');
+        $this->post(route('penjualan.store'), [
+            'no_nota' => "INV-{$todayPart}-002",
+            'tanggal_transaksi' => now('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            'payment_method_id' => $pmTunai->id,
+            'items' => [['product_id' => $product->id, 'qty' => 1]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $sale1 = \App\Models\Sale::where('no_nota', "INV-{$todayPart}-001")->firstOrFail();
+        $this->delete(route('penjualan.destroy', $sale1))->assertRedirect();
+
+        // Nomor nota berikutnya tidak boleh bentrok dengan INV-...-002 yang masih ada
+        $this->get(route('penjualan.index'))
+            ->assertOk()
+            ->assertSee("INV-{$todayPart}-003");
+
+        // 2. STB ActivityLogger mencatat nama supplier & hapus STB pending membersihkan meta
+        $this->post(route('stb.store'), [
+            'no_stb' => "STB-{$todayPart}-001",
+            'tanggal_terima' => now('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            'supplier_id' => $supplier->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty_diterima' => 12,
+                'catatan_konversi' => 'Konversi: 1 Dus × 12 Pcs = 12 Pcs',
+            ]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $stb = Stb::where('no_stb', "STB-{$todayPart}-001")->firstOrFail();
+        $this->assertDatabaseHas('app_settings', ['key' => "stb_item_meta_{$stb->id}"]);
+        $this->assertDatabaseHas('user_activity_logs', [
+            'action' => 'INPUT_STB',
+            'description' => "Menyimpan STB {$stb->no_stb} (PT. Penyalur Audit)",
+        ]);
+
+        $this->delete(route('stb.destroy', $stb))->assertRedirect()->assertSessionHas('success');
+        $this->assertDatabaseMissing('app_settings', ['key' => "stb_item_meta_{$stb->id}"]);
+
+        // 3. Tab produk mempertahankan filter supplier_id
+        $this->get(route('master.index', ['tab' => 'produk', 'supplier_id' => $supplier->id]))
+            ->assertOk()
+            ->assertSee('name="supplier_id"', false)
+            ->assertSee('PT. Penyalur Audit')
+            ->assertSee('Produk Audit Flow');
+    }
+
+    public function test_panduan_penggunaan_menu_and_print_pdf(): void
+    {
+        $kasir = User::create([
+            'name' => 'Kasir Panduan Test',
+            'username' => 'kasirpanduan1',
+            'email' => 'kasirpanduan1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Kasir123!'),
+            'role_jabatan' => 'Kasir',
+            'is_active' => true,
+        ]);
+
+        app(\App\Services\DynamicConfigService::class)->set('gerai_kabupaten_nama', 'Kabupaten Pemalang', 'text', 'general');
+
+        // Sidebar dashboard menampilkan menu Panduan Penggunaan untuk seluruh pengguna login
+        $this->actingAs($kasir)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Panduan Penggunaan')
+            ->assertSee(route('panduan.index'), false);
+
+        // Halaman Panduan lengkap memuat Aturan Emas POS & Harga Hari Itu serta tombol cetak PDF
+        $this->actingAs($kasir)
+            ->get(route('panduan.index'))
+            ->assertOk()
+            ->assertSee('Cara Penggunaan Aplikasi')
+            ->assertSee('HARUS SESUAI APLIKASI POS UTAMA', false)
+            ->assertSee('Rp 45.000')
+            ->assertSee('Rp 47.000')
+            ->assertSee('Edit / Koreksi Penjualan')
+            ->assertSee('Checklist Harian Anti-Selisih')
+            ->assertSee(route('panduan.pdf'), false);
+
+        // Halaman Cetak Buku Panduan A4 memakai Kop Otomatis & Kabupaten/Kota dari pengaturan
+        $this->actingAs($kasir)
+            ->get(route('panduan.pdf'))
+            ->assertOk()
+            ->assertSee('BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI', false)
+            ->assertSee('Rp 45.000')
+            ->assertSee('Rp 47.000')
+            ->assertSee('Kabupaten Pemalang')
+            ->assertSee('size: A4 portrait', false)
+            ->assertSee('window.print()', false);
+
+        // Matriks Hak Akses (/pengaturan?tab=akses) memuat kontrol centang/hapus semua per kolom & per aksi
+        $manager = User::create([
+            'name' => 'Manajer Akses Matrix',
+            'username' => 'mgrakses1',
+            'email' => 'mgrakses1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager)
+            ->get(route('pengaturan.index', ['tab' => 'akses']))
+            ->assertOk()
+            ->assertSee('data-role-master=', false)
+            ->assertSee('data-role-ability-master=', false)
+            ->assertSee('data-user-mod-master=', false)
+            ->assertSee('toggleRoleColumn(', false);
+    }
+
+    public function test_catatan_akun_module_encrypted_vault_ckeditor_katex_permissions_and_reset(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Catatan Test',
+            'username' => 'mgrcat1',
+            'email' => 'mgrcat1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Rahasia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+        $kasir = User::create([
+            'name' => 'Kasir Non Catatan',
+            'username' => 'kasircat1',
+            'email' => 'kasircat1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('Kasir123!'),
+            'role_jabatan' => 'Kasir',
+            'is_active' => true,
+        ]);
+
+        // Kasir terkunci default (403) demi keamanan kredensial akun portal koperasi
+        $this->actingAs($kasir)->get(route('catatan-akun.index'))->assertStatus(403);
+        $this->actingAs($kasir)->get(route('catatan-akun.create'))->assertStatus(403);
+
+        // Manajer dapat membuka halaman daftar (KaTeX) dan halaman tambah terpisah (CKEditor 5 Superbuild full toolbar + KaTeX)
+        $this->actingAs($manager)
+            ->get(route('catatan-akun.index'))
+            ->assertOk()
+            ->assertSee('Catatan &amp; Akun', false)
+            ->assertSee(route('catatan-akun.create', ['type' => 'catatan']), false)
+            ->assertSee(route('catatan-akun.create', ['type' => 'akun']), false)
+            ->assertSee('auto-render.min.js', false);
+
+        $this->actingAs($manager)
+            ->get(route('catatan-akun.create', ['type' => 'catatan']))
+            ->assertOk()
+            ->assertSee('super-build/ckeditor.js', false)
+            ->assertSee('shouldNotGroupWhenFull', false)
+            ->assertSee('sourceEditing', false)
+            ->assertSee('uploadImage', false)
+            ->assertSee('insertTable', false)
+            ->assertSee('fontColor', false)
+            ->assertSee('auto-render.min.js', false);
+
+        // 1. Tambah tipe Catatan dengan rumus LaTeX ($...$ & $$...$$) + sanitasi XSS
+        $this->post(route('catatan-akun.store'), [
+            'type' => 'catatan',
+            'title' => 'Rumus Hitung SHU & Margin',
+            'short_description' => 'Panduan rumus SHU anggota & margin gerai',
+            'content' => '<p>Rumus inline $E=mc^2$ dan blok:</p><p>$$\\text{Margin} = \\frac{Jual - HPP}{Jual} \\times 100\\%$$</p><script>alert(1)</script>',
+        ])->assertRedirect(route('catatan-akun.index'))->assertSessionHas('success');
+
+        $noteItem = \App\Models\NoteAccount::where('title', 'Rumus Hitung SHU & Margin')->firstOrFail();
+        $this->assertSame('catatan', $noteItem->type);
+        $this->assertStringContainsString('$E=mc^2$', (string) $noteItem->content);
+        $this->assertStringNotContainsString('<script>', (string) $noteItem->content);
+
+        // 2. Tambah tipe Akun dengan password terenkripsi
+        $secretPwd = 'RahasiaSimkopdes!99';
+        $this->post(route('catatan-akun.store'), [
+            'type' => 'akun',
+            'title' => 'Akun Portal SIMKOPDES',
+            'short_description' => 'https://simkopdes.kemenkop.go.id',
+            'username' => 'kdkmp_lawatan_01',
+            'password' => $secretPwd,
+        ])->assertRedirect(route('catatan-akun.index'))->assertSessionHas('success');
+
+        $accItem = \App\Models\NoteAccount::where('title', 'Akun Portal SIMKOPDES')->firstOrFail();
+        $rawDbPassword = (string) \Illuminate\Support\Facades\DB::table('notes_accounts')->where('id', $accItem->id)->value('password');
+        $this->assertNotSame($secretPwd, $rawDbPassword);
+        $this->assertSame($secretPwd, $accItem->password);
+
+        // Halaman daftar tidak membocorkan password plaintext secara langsung
+        $this->get(route('catatan-akun.index', ['type' => 'akun']))
+            ->assertOk()
+            ->assertSee('Akun Portal SIMKOPDES')
+            ->assertSee('kdkmp_lawatan_01')
+            ->assertDontSee($secretPwd);
+
+        // Halaman edit terpisah dapat dibuka untuk Akun maupun Catatan
+        $this->get(route('catatan-akun.edit', $accItem))
+            ->assertOk()
+            ->assertSee('Akun Portal SIMKOPDES')
+            ->assertSee('kdkmp_lawatan_01')
+            ->assertDontSee($secretPwd);
+
+        $this->get(route('catatan-akun.edit', $noteItem))
+            ->assertOk()
+            ->assertSee('Rumus Hitung SHU &amp; Margin', false)
+            ->assertSee('super-build/ckeditor.js', false);
+
+        // Reveal endpoint & Detail endpoint mengembalikan password terdekripsi untuk pengguna berwenang
+        $this->postJson(route('catatan-akun.reveal', $accItem))
+            ->assertOk()
+            ->assertJsonPath('password', $secretPwd);
+
+        $this->getJson(route('catatan-akun.detail', $noteItem))
+            ->assertOk()
+            ->assertJsonPath('item.type', 'catatan');
+
+        // Edit tanpa mengubah password tetap mempertahankan password lama
+        $this->put(route('catatan-akun.update', $accItem), [
+            'type' => 'akun',
+            'title' => 'Akun Portal SIMKOPDES Updated',
+            'short_description' => 'https://simkopdes.kemenkop.go.id',
+            'username' => 'kdkmp_lawatan_02',
+            'password' => '',
+        ])->assertRedirect(route('catatan-akun.index'));
+        $this->assertSame($secretPwd, $accItem->fresh()->password);
+
+        // Log aktivitas mencatat aksi tanpa membocorkan plaintext password
+        $this->assertDatabaseHas('user_activity_logs', [
+            'action' => 'TAMBAH_CATATAN_AKUN',
+            'module' => 'Catatan & Akun',
+        ]);
+        $logText = (string) \App\Models\UserActivityLog::where('module', 'Catatan & Akun')->pluck('description')->implode(' ');
+        $this->assertStringNotContainsString($secretPwd, $logText);
+
+        // Reset Total Koperasi Baru membersihkan notes_accounts agar akun koperasi lama tidak terbawa
+        app(\App\Services\DataResetService::class)->resetForFreshCooperative($manager);
+        $this->assertSame(0, \App\Models\NoteAccount::count());
+    }
+
+    public function test_catatan_akun_telegram_inline_images_realtime_delete_sync_and_a4_print(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Media Catatan',
+            'username' => 'mgrmedia1',
+            'email' => 'mgrmedia1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('RahasiaMedia123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+
+        app(\App\Services\DynamicConfigService::class)->setMany([
+            'telegram_bot_token' => '123456:TEST_TOKEN_CATATAN',
+            'telegram_chat_id' => '-10099887766',
+            'kop_surat_header' => 'KOPERASI DESA MERAH PUTIH LAWATAN',
+            'gerai_kabupaten_nama' => 'Kabupaten Tegal',
+        ], 'telegram');
+
+        $seq = 0;
+        $deletedMessageIds = [];
+
+        \Illuminate\Support\Facades\Http::fake(function (\Illuminate\Http\Client\Request $req) use (&$seq, &$deletedMessageIds) {
+            $url = $req->url();
+            if (str_contains($url, '/sendPhoto')) {
+                $seq++;
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'ok' => true,
+                    'result' => [
+                        'message_id' => 500 + $seq,
+                        'photo' => [
+                            ['file_id' => 'TG_NOTE_IMG_'.$seq, 'file_size' => 12000 + $seq],
+                        ],
+                    ],
+                ], 200);
+            }
+            if (str_contains($url, '/getFile')) {
+                return \Illuminate\Support\Facades\Http::response([
+                    'ok' => true,
+                    'result' => ['file_path' => 'photos/note_chart.jpg'],
+                ], 200);
+            }
+            if (str_contains($url, '/file/bot')) {
+                return \Illuminate\Support\Facades\Http::response('FAKE_JPEG_STREAM_BYTES', 200);
+            }
+            if (str_contains($url, '/deleteMessage')) {
+                $msgId = (int) ($req['message_id'] ?? 0);
+                $deletedMessageIds[] = $msgId;
+                // Simulasikan pesan >48 jam gagal hapus di Telegram untuk msgId 502 (tetap tidak gagalkan app)
+                if ($msgId === 502) {
+                    return \Illuminate\Support\Facades\Http::response([
+                        'ok' => false,
+                        'description' => "Bad Request: message can't be deleted",
+                    ], 400);
+                }
+
+                return \Illuminate\Support\Facades\Http::response(['ok' => true, 'result' => true], 200);
+            }
+
+            return \Illuminate\Support\Facades\Http::response(['ok' => true], 200);
+        });
+
+        $this->actingAs($manager);
+
+        // 1. Upload 2 gambar inline via endpoint Custom Upload Adapter CKEditor
+        $img1 = \Illuminate\Http\UploadedFile::fake()->image('diagram1.jpg', 1800, 1200);
+        $img2 = \Illuminate\Http\UploadedFile::fake()->image('diagram2.png', 1600, 900);
+
+        $up1 = $this->post(route('catatan-akun.upload-image'), ['upload' => $img1])
+            ->assertOk()
+            ->assertJsonPath('file_id', 'TG_NOTE_IMG_1')
+            ->assertJsonPath('message_id', 501);
+        $this->assertLessThanOrEqual(1048576, (int) $up1->json('file_size'));
+
+        $up2 = $this->post(route('catatan-akun.upload-image'), ['upload' => $img2])
+            ->assertOk()
+            ->assertJsonPath('file_id', 'TG_NOTE_IMG_2')
+            ->assertJsonPath('message_id', 502);
+
+        // Proxy /media/telegram/{file_id} langsung bisa memuat gambar pre-save dari Telegram
+        $this->get(route('media.telegram', 'TG_NOTE_IMG_1'))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg');
+
+        // 2. Simpan catatan dengan kedua gambar dan rumus KaTeX
+        $this->post(route('catatan-akun.store'), [
+            'type' => 'catatan',
+            'title' => 'SOP Foto Rak & Margin',
+            'short_description' => 'Panduan visual penataan stok subsidi',
+            'content' => '<p>Rumus $M = J - B$</p><figure class="image"><img src="/media/telegram/TG_NOTE_IMG_1"></figure><figure class="image"><img src="/media/telegram/TG_NOTE_IMG_2"></figure>',
+            'attachments_json' => json_encode([
+                $up1->json(),
+                $up2->json(),
+            ]),
+        ])->assertRedirect(route('catatan-akun.index'));
+
+        $note = \App\Models\NoteAccount::where('title', 'SOP Foto Rak & Margin')->firstOrFail();
+        $this->assertCount(2, $note->attachments);
+        $this->assertSame(12001 + 12002, $note->total_attachment_size);
+
+        // 3. Diagnostik Storage & Telegram mencatat lampiran gambar notes_accounts
+        $diagStats = app(\App\Services\StorageDiagnosticService::class)->getTelegramArchiveStats();
+        $this->assertGreaterThanOrEqual(2, $diagStats['operational_count']);
+        $this->assertGreaterThanOrEqual(24003, $diagStats['operational_bytes']);
+
+        // 4. Real-time delete gambar pertama via endpoint /catatan-akun/delete-image
+        $this->postJson(route('catatan-akun.delete-image'), [
+            'file_id' => 'TG_NOTE_IMG_1',
+            'message_id' => 501,
+            'note_id' => $note->id,
+        ])->assertOk()->assertJsonPath('deleted_count', 1);
+
+        $this->assertContains(501, $deletedMessageIds);
+        $this->assertCount(1, $note->fresh()->attachments);
+        $this->assertSame(12002, $note->fresh()->total_attachment_size);
+
+        // 5. Upload gambar ke-3, edit catatan sehingga TG_NOTE_IMG_2 dibuang dari konten -> pengaman ganda server auto-delete
+        $img3 = \Illuminate\Http\UploadedFile::fake()->image('diagram3.jpg', 900, 600);
+        $up3 = $this->post(route('catatan-akun.upload-image'), ['upload' => $img3])
+            ->assertOk()
+            ->assertJsonPath('file_id', 'TG_NOTE_IMG_3');
+
+        $this->put(route('catatan-akun.update', $note), [
+            'type' => 'catatan',
+            'title' => 'SOP Foto Rak & Margin Final',
+            'short_description' => 'Revisi gambar terbaru',
+            'content' => '<p>Rumus $$M = J - B$$</p><img src="/media/telegram/TG_NOTE_IMG_3">',
+            'attachments_json' => json_encode([$note->fresh()->attachments[0], $up3->json()]),
+        ])->assertRedirect(route('catatan-akun.index'));
+
+        $this->assertContains(502, $deletedMessageIds);
+        $note->refresh();
+        $this->assertCount(1, $note->attachments);
+        $this->assertSame('TG_NOTE_IMG_3', $note->attachments[0]['file_id']);
+        $this->assertSame(12003, $note->total_attachment_size);
+
+        // 6. Cetak A4 Ber-Kop Resmi untuk Catatan (HTML + KaTeX + gambar Telegram) & Akun (password tersensor default)
+        $this->get(route('catatan-akun.print', $note))
+            ->assertOk()
+            ->assertSee('KOPERASI DESA MERAH PUTIH LAWATAN')
+            ->assertSee('SOP Foto Rak &amp; Margin Final', false)
+            ->assertSee('/media/telegram/TG_NOTE_IMG_3')
+            ->assertSee('auto-render.min.js', false);
+
+        $secretPrintPwd = 'SandiPortalPrint!2026';
+        $this->post(route('catatan-akun.store'), [
+            'type' => 'akun',
+            'title' => 'Portal Pertamina Merchant',
+            'short_description' => 'https://merchant.pertamina.co.id',
+            'username' => 'agen_lawatan',
+            'password' => $secretPrintPwd,
+        ])->assertRedirect(route('catatan-akun.index'));
+        $akun = \App\Models\NoteAccount::where('title', 'Portal Pertamina Merchant')->firstOrFail();
+
+        $this->get(route('catatan-akun.print', $akun))
+            ->assertOk()
+            ->assertSee('KOPERASI DESA MERAH PUTIH LAWATAN')
+            ->assertSee('agen_lawatan')
+            ->assertSee('••••••••')
+            ->assertDontSee($secretPrintPwd);
+
+        $this->get(route('catatan-akun.print', ['noteAccount' => $akun, 'show_password' => 1]))
+            ->assertOk()
+            ->assertSee($secretPrintPwd);
+
+        // 7. Hapus Catatan menghapus sisa foto di Telegram Cloud (503) dan menurunkan statistik Diagnostic
+        $this->delete(route('catatan-akun.destroy', $note))
+            ->assertRedirect(route('catatan-akun.index'));
+        $this->assertContains(503, $deletedMessageIds);
+        $this->assertDatabaseMissing('notes_accounts', ['id' => $note->id]);
+
+        $afterStats = app(\App\Services\StorageDiagnosticService::class)->getTelegramArchiveStats();
+        $this->assertLessThan($diagStats['operational_bytes'], $afterStats['operational_bytes']);
     }
 }

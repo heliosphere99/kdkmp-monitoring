@@ -21,8 +21,12 @@
         <label class="block text-xs font-bold text-slate-700 mb-1">{{ $label }}</label>
     @endif
 
-    <input type="hidden" name="{{ $codeInput }}" x-model="{{ $codeModel }}">
-    <input type="hidden" name="{{ $nameInput }}" x-model="{{ $nameModel }}">
+    @if($codeInput)
+        <input type="hidden" name="{{ $codeInput }}" x-model="{{ $codeModel }}">
+    @endif
+    @if($nameInput)
+        <input type="hidden" name="{{ $nameInput }}" x-model="{{ $nameModel }}">
+    @endif
 
     <!-- Select2 Box Trigger -->
     <div
@@ -96,7 +100,7 @@
                         :class="String({{ $codeModel }}) === String(opt.code) ? 'bg-[#134E5E]/10 text-[#134E5E] font-bold' : 'text-slate-700'"
                     >
                         <span x-text="opt.name"></span>
-                        <span class="text-[10px] font-mono opacity-50" x-text="opt.code"></span>
+                        <span class="text-[10px] font-mono opacity-60 shrink-0" x-text="opt.subtitle || opt.code"></span>
                     </button>
                 </template>
                 <div x-show="filterLocal({{ $optionsExpr }}).length === 0" class="px-3 py-3 text-xs text-slate-400 text-center">Tidak ditemukan.</div>

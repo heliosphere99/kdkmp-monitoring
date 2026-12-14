@@ -9,12 +9,14 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\ExternalReportController;
 use App\Http\Controllers\GuestBookController;
+use App\Http\Controllers\GuideController;
 use App\Http\Controllers\InstallController;
 use App\Http\Controllers\KopSuratController;
 use App\Http\Controllers\LetterController;
 use App\Http\Controllers\MasterDataController;
 use App\Http\Controllers\MasterImportExportController;
 use App\Http\Controllers\MasterKtpKkScanController;
+use App\Http\Controllers\NoteAccountController;
 use App\Http\Controllers\OperasionalController;
 use App\Http\Controllers\QcGudangController;
 use App\Http\Controllers\RackController;
@@ -30,6 +32,7 @@ use App\Http\Controllers\StbImportExportController;
 use App\Http\Controllers\StockHistoryController;
 use App\Http\Controllers\TelegramProxyController;
 use App\Http\Controllers\TiktokAnalyticsController;
+use App\Http\Controllers\UmkmController;
 use App\Http\Controllers\WilayahController;
 use Illuminate\Support\Facades\Route;
 
@@ -86,6 +89,12 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('module:dashboard,can_view')->name('dashboard');
 
+    // Panduan & SOP Penggunaan Aplikasi (tersedia untuk seluruh pengguna login + Cetak PDF A4 Kop Surat)
+    Route::prefix('panduan')->group(function () {
+        Route::get('/', [GuideController::class, 'index'])->name('panduan.index');
+        Route::get('/cetak-pdf', [GuideController::class, 'exportPdf'])->name('panduan.pdf');
+    });
+
     // Absensi GPS & Papan Kehadiran
     Route::get('/absensi', [AttendanceController::class, 'index'])->middleware('module:absensi,can_view')->name('absensi.index');
     Route::post('/absensi', [AttendanceController::class, 'store'])->middleware('module:absensi,can_create')->name('absensi.store');
@@ -119,6 +128,7 @@ Route::middleware('auth')->group(function () {
         Route::delete('/penyalur/{supplier}', [MasterDataController::class, 'destroySupplier'])->middleware('module:master,can_delete')->name('master.penyalur.destroy');
 
         Route::post('/konsumen', [MasterDataController::class, 'storeCustomer'])->name('master.konsumen.store');
+        Route::get('/konsumen/cetak', [MasterDataController::class, 'printCustomersA4'])->middleware('module:master,can_export')->name('master.konsumen.print');
         Route::post('/konsumen/scan-parse', [MasterKtpKkScanController::class, 'parseAndMatch'])->middleware('module:master,can_create')->name('master.konsumen.scan.parse');
         Route::post('/konsumen/scan-match', [MasterKtpKkScanController::class, 'matchSingle'])->middleware('module:master,can_create')->name('master.konsumen.scan.match');
         Route::post('/konsumen/scan-save', [MasterKtpKkScanController::class, 'saveSingle'])->middleware('module:master,can_create')->name('master.konsumen.scan.save');
@@ -232,6 +242,28 @@ Route::middleware('auth')->group(function () {
         Route::delete('/kunjungan/{visit}', [OperasionalController::class, 'destroyVisit'])->middleware('module:operasional,can_delete')->name('operasional.kunjungan.destroy');
     });
 
+    // Pendataan & Kemitraan UMKM Desa
+    Route::prefix('umkm')->middleware('module:umkm,can_view')->name('umkm.')->group(function () {
+        Route::get('/', [UmkmController::class, 'index'])->name('index');
+        Route::get('/foto/{fileId}', [UmkmController::class, 'photo'])->name('foto');
+        Route::get('/export', [UmkmController::class, 'exportExcel'])->middleware('module:umkm,can_export')->name('export');
+        Route::get('/template', [UmkmController::class, 'templateExcel'])->name('template');
+        Route::get('/pdf', [UmkmController::class, 'exportPdf'])->middleware('module:umkm,can_export')->name('pdf');
+        Route::post('/import/preview', [UmkmController::class, 'previewImport'])->middleware('module:umkm,can_create')->name('import.preview');
+        Route::post('/import/commit', [UmkmController::class, 'commitImport'])->middleware('module:umkm,can_create')->name('import.commit');
+        Route::get('/import/log/{filename}', [UmkmController::class, 'downloadImportLog'])->name('import.log');
+
+        Route::post('/referensi/{type}', [UmkmController::class, 'storeReference'])->middleware('module:umkm,can_create')->name('referensi.store');
+        Route::put('/referensi/{type}/{id}', [UmkmController::class, 'updateReference'])->middleware('module:umkm,can_edit')->name('referensi.update');
+        Route::delete('/referensi/{type}/{id}', [UmkmController::class, 'destroyReference'])->middleware('module:umkm,can_delete')->name('referensi.destroy');
+
+        Route::post('/', [UmkmController::class, 'store'])->middleware('module:umkm,can_create')->name('store');
+        Route::post('/{umkm}/sync-supplier', [UmkmController::class, 'syncToSupplier'])->middleware('module:umkm,can_create')->name('sync-supplier');
+        Route::put('/{umkm}', [UmkmController::class, 'update'])->middleware('module:umkm,can_edit')->name('update');
+        Route::delete('/{umkm}/foto/{photoId}', [UmkmController::class, 'destroyPhoto'])->middleware('module:umkm,can_edit')->name('foto.destroy');
+        Route::delete('/{umkm}', [UmkmController::class, 'destroy'])->middleware('module:umkm,can_delete')->name('destroy');
+    });
+
     // Kalender Operasional & Agenda Terpadu
     Route::prefix('kalender')->middleware('module:kalender,can_view')->group(function () {
         Route::get('/', [CalendarController::class, 'index'])->name('kalender.index');
@@ -247,6 +279,27 @@ Route::middleware('auth')->group(function () {
         Route::post('/', [DocumentController::class, 'store'])->middleware('module:dokumen,can_create')->name('dokumen.store');
         Route::get('/{document}/download', [DocumentController::class, 'download'])->name('dokumen.download');
         Route::delete('/{document}', [DocumentController::class, 'destroy'])->middleware('module:dokumen,can_delete')->name('dokumen.destroy');
+    });
+
+    // Proxy Media Telegram Umum (Lampiran Gambar Catatan CKEditor)
+    Route::get('/media/telegram/{fileId}', [NoteAccountController::class, 'media'])
+        ->where('fileId', '[A-Za-z0-9_-]+')
+        ->middleware('module:catatan_akun,can_view')
+        ->name('media.telegram');
+
+    // Catatan & Akun Portal Koperasi (CKEditor 5 + KaTeX LaTeX + Password Terenkripsi + Telegram Media + Cetak A4)
+    Route::prefix('catatan-akun')->middleware('module:catatan_akun,can_view')->name('catatan-akun.')->group(function () {
+        Route::get('/', [NoteAccountController::class, 'index'])->name('index');
+        Route::get('/tambah', [NoteAccountController::class, 'create'])->middleware('module:catatan_akun,can_create')->name('create');
+        Route::post('/upload-image', [NoteAccountController::class, 'uploadImage'])->name('upload-image');
+        Route::post('/delete-image', [NoteAccountController::class, 'deleteImage'])->name('delete-image');
+        Route::get('/{noteAccount}/edit', [NoteAccountController::class, 'edit'])->middleware('module:catatan_akun,can_edit')->name('edit');
+        Route::get('/{noteAccount}/cetak', [NoteAccountController::class, 'print'])->name('print');
+        Route::get('/{noteAccount}/detail', [NoteAccountController::class, 'detail'])->name('detail');
+        Route::post('/{noteAccount}/reveal', [NoteAccountController::class, 'revealPassword'])->name('reveal');
+        Route::post('/', [NoteAccountController::class, 'store'])->middleware('module:catatan_akun,can_create')->name('store');
+        Route::put('/{noteAccount}', [NoteAccountController::class, 'update'])->middleware('module:catatan_akun,can_edit')->name('update');
+        Route::delete('/{noteAccount}', [NoteAccountController::class, 'destroy'])->middleware('module:catatan_akun,can_delete')->name('destroy');
     });
 
     // Arsip Surat Masuk & Surat Keluar (Telegram Cloud Storage + Proxy Viewer)
@@ -301,26 +354,26 @@ Route::middleware('auth')->group(function () {
     // Master Pengaturan Lengkap
     Route::prefix('pengaturan')->middleware('module:pengaturan,can_view')->group(function () {
         Route::get('/', [SettingsController::class, 'index'])->name('pengaturan.index');
-        Route::post('/general', [SettingsController::class, 'saveGeneral'])->name('pengaturan.general');
-        Route::post('/jadwal-gerai', [SettingsController::class, 'saveStoreSchedules'])->name('pengaturan.jadwal.save');
-        Route::post('/libur-resmi', [SettingsController::class, 'storeHoliday'])->name('pengaturan.libur.store');
-        Route::delete('/libur-resmi/{holiday}', [SettingsController::class, 'destroyHoliday'])->name('pengaturan.libur.destroy');
-        Route::post('/off-karyawan', [SettingsController::class, 'storeEmployeeOff'])->name('pengaturan.off.store');
-        Route::delete('/off-karyawan/{dayOff}', [SettingsController::class, 'destroyEmployeeOff'])->name('pengaturan.off.destroy');
-        Route::post('/parse-polygon', [SettingsController::class, 'parsePolygon'])->name('pengaturan.parse-polygon');
-        Route::post('/logo-galeri', [SettingsController::class, 'saveLogosAndGallery'])->name('pengaturan.logo-galeri');
-        Route::delete('/logo/{slot}', [SettingsController::class, 'destroyLogo'])->name('pengaturan.logo.destroy');
-        Route::delete('/galeri/{galleryPhoto}', [SettingsController::class, 'destroyGallery'])->name('pengaturan.galeri.destroy');
-        Route::post('/wa-template', [SettingsController::class, 'storeWaTemplate'])->name('pengaturan.wa.store');
-        Route::put('/wa-template/{waTemplate}', [SettingsController::class, 'updateWaTemplate'])->name('pengaturan.wa.update');
-        Route::delete('/wa-template/{waTemplate}', [SettingsController::class, 'destroyWaTemplate'])->name('pengaturan.wa.destroy');
+        Route::post('/general', [SettingsController::class, 'saveGeneral'])->middleware('module:pengaturan,can_edit')->name('pengaturan.general');
+        Route::post('/jadwal-gerai', [SettingsController::class, 'saveStoreSchedules'])->middleware('module:pengaturan,can_edit')->name('pengaturan.jadwal.save');
+        Route::post('/libur-resmi', [SettingsController::class, 'storeHoliday'])->middleware('module:pengaturan,can_create')->name('pengaturan.libur.store');
+        Route::delete('/libur-resmi/{holiday}', [SettingsController::class, 'destroyHoliday'])->middleware('module:pengaturan,can_delete')->name('pengaturan.libur.destroy');
+        Route::post('/off-karyawan', [SettingsController::class, 'storeEmployeeOff'])->middleware('module:pengaturan,can_create')->name('pengaturan.off.store');
+        Route::delete('/off-karyawan/{dayOff}', [SettingsController::class, 'destroyEmployeeOff'])->middleware('module:pengaturan,can_delete')->name('pengaturan.off.destroy');
+        Route::post('/parse-polygon', [SettingsController::class, 'parsePolygon'])->middleware('module:pengaturan,can_edit')->name('pengaturan.parse-polygon');
+        Route::post('/logo-galeri', [SettingsController::class, 'saveLogosAndGallery'])->middleware('module:pengaturan,can_edit')->name('pengaturan.logo-galeri');
+        Route::delete('/logo/{slot}', [SettingsController::class, 'destroyLogo'])->middleware('module:pengaturan,can_delete')->name('pengaturan.logo.destroy');
+        Route::delete('/galeri/{galleryPhoto}', [SettingsController::class, 'destroyGallery'])->middleware('module:pengaturan,can_delete')->name('pengaturan.galeri.destroy');
+        Route::post('/wa-template', [SettingsController::class, 'storeWaTemplate'])->middleware('module:pengaturan,can_create')->name('pengaturan.wa.store');
+        Route::put('/wa-template/{waTemplate}', [SettingsController::class, 'updateWaTemplate'])->middleware('module:pengaturan,can_edit')->name('pengaturan.wa.update');
+        Route::delete('/wa-template/{waTemplate}', [SettingsController::class, 'destroyWaTemplate'])->middleware('module:pengaturan,can_delete')->name('pengaturan.wa.destroy');
         Route::post('/permissions', [SettingsController::class, 'savePermissions'])->middleware('manager')->name('pengaturan.permissions');
-        Route::post('/test-telegram', [SettingsController::class, 'testTelegram'])->name('pengaturan.test-telegram');
-        Route::post('/test-email', [SettingsController::class, 'testEmail'])->name('pengaturan.test-email');
-        Route::get('/backup-json', [SettingsController::class, 'downloadBackupJson'])->name('pengaturan.backup.json');
-        Route::post('/restore-json', [SettingsController::class, 'restoreBackupJson'])->name('pengaturan.restore.json');
-        Route::get('/backup-zip', [SettingsController::class, 'downloadUploadsZip'])->name('pengaturan.backup.zip');
-        Route::post('/resync-telegram', [SettingsController::class, 'resyncFromTelegram'])->name('pengaturan.resync-telegram');
+        Route::post('/test-telegram', [SettingsController::class, 'testTelegram'])->middleware('module:pengaturan,can_edit')->name('pengaturan.test-telegram');
+        Route::post('/test-email', [SettingsController::class, 'testEmail'])->middleware('module:pengaturan,can_edit')->name('pengaturan.test-email');
+        Route::get('/backup-json', [SettingsController::class, 'downloadBackupJson'])->middleware('manager')->name('pengaturan.backup.json');
+        Route::post('/restore-json', [SettingsController::class, 'restoreBackupJson'])->middleware('manager')->name('pengaturan.restore.json');
+        Route::get('/backup-zip', [SettingsController::class, 'downloadUploadsZip'])->middleware('manager')->name('pengaturan.backup.zip');
+        Route::post('/resync-telegram', [SettingsController::class, 'resyncFromTelegram'])->middleware('manager')->name('pengaturan.resync-telegram');
 
         // Eksklusif Manajer: Pembaruan Aplikasi via Paket ZIP & Cek Storage/Telegram
         Route::middleware('manager')->group(function () {

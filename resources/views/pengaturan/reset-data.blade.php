@@ -148,8 +148,8 @@
                 <div class="text-emerald-700 mt-0.5">{{ number_format($c['users']) }} Akun Login (`users`) &amp; {{ number_format($c['employees']) }} Data Pegawai (`employees`)</div>
             </div>
             <div class="rounded-xl bg-white/80 border border-emerald-200 px-3 py-2">
-                <strong>Master Kategori Barang &amp; Satuan POS</strong>
-                <div class="text-emerald-700 mt-0.5">{{ number_format($c['categories']) }} Kategori Barang, Satuan (`units`), Metode Bayar &amp; Hak Akses</div>
+                <strong>Master Kategori Barang, Satuan POS &amp; Referensi UMKM</strong>
+                <div class="text-emerald-700 mt-0.5">{{ number_format($c['categories']) }} Kategori Barang, Satuan (`units`), {{ number_format($c['umkm_references'] ?? 0) }} Referensi Klasifikasi/Kemitraan/Kendala UMKM (`umkm_classifications`, `umkm_partnership_types`, `umkm_challenges`), Metode Bayar &amp; Hak Akses</div>
             </div>
             <div class="rounded-xl bg-white/80 border border-emerald-200 px-3 py-2">
                 <strong>Arsip Media di Telegram Cloud &amp; Log Audit</strong>
@@ -173,15 +173,16 @@
                 </div>
                 <h3 class="text-base font-extrabold text-slate-900">Bersihkan Total untuk Koperasi Baru</h3>
                 <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                    Menghapus seluruh Master Barang (termasuk dummy), Rak, Penyalur/Supplier, Master Warga, Penjualan POS, Shift Kasir, STB, Sirkulasi Tabung Gas, Mutasi Stok, Buku Tamu, Presensi, Agenda Kalender, serta Konten Galeri/Dokumen/Surat/TikTok.
+                    Menghapus seluruh Master Barang (termasuk dummy), Rak, Penyalur/Supplier, Master Warga, <strong>Data UMKM Desa (`umkms`)</strong>, Penjualan POS, Shift Kasir, STB, Sirkulasi Tabung Gas, Mutasi Stok, Buku Tamu, Presensi, Agenda Kalender, <strong>Catatan &amp; Akun (`notes_accounts`)</strong>, serta Konten Galeri/Dokumen/Surat/TikTok.
                 </p>
 
                 <div class="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">
                     <div class="flex justify-between"><span>Produk / Barang:</span><strong>{{ number_format($c['products']) }}</strong></div>
                     <div class="flex justify-between"><span>Penyalur &amp; Warga:</span><strong>{{ number_format($c['suppliers'] + $c['customers']) }}</strong></div>
+                    <div class="flex justify-between"><span>Data UMKM Desa (`umkms`):</span><strong>{{ number_format($c['umkms'] ?? 0) }}</strong></div>
                     <div class="flex justify-between"><span>POS + STB + Gas:</span><strong>{{ number_format($metrics['total_operational_records']) }}</strong></div>
                     <div class="flex justify-between"><span>Tamu, Presensi &amp; Agenda:</span><strong>{{ number_format($c['guest_books'] + $c['attendances'] + $c['agendas']) }}</strong></div>
-                    <div class="flex justify-between"><span>Rak &amp; Portal/Arsip DB:</span><strong>{{ number_format($c['racks'] + $c['portal']) }}</strong></div>
+                    <div class="flex justify-between"><span>Rak, Portal &amp; Catatan/Akun:</span><strong>{{ number_format($c['racks'] + $c['portal'] + ($c['notes_accounts'] ?? 0)) }}</strong></div>
                 </div>
 
                 <div class="mt-3 text-[11px] text-slate-500">
@@ -221,13 +222,14 @@
                 </div>
                 <h3 class="text-base font-extrabold text-slate-900">Reset Transaksi Uji Coba &amp; Nol-kan Stok</h3>
                 <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                    Menghapus riwayat Penjualan POS, Shift Kasir, STB, Sirkulasi Gas, Mutasi Stok, Buku Tamu, Presensi &amp; Agenda Kalender, serta mengubah seluruh saldo stok barang &amp; tabung gas menjadi <strong>0</strong>. Katalog Master Barang, Supplier, Warga &amp; Rak tetap dipertahankan.
+                    Menghapus riwayat Penjualan POS, Shift Kasir, STB, Sirkulasi Gas, Mutasi Stok, Buku Tamu, Presensi &amp; Agenda Kalender, serta mengubah seluruh saldo stok barang &amp; tabung gas menjadi <strong>0</strong>. Katalog Master Barang, Supplier, Warga, <strong>Data UMKM Desa (`umkms`)</strong> &amp; Rak tetap aman dipertahankan.
                 </p>
 
                 <div class="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">
                     <div class="flex justify-between"><span>POS + STB + Gas:</span><strong>{{ number_format($metrics['total_operational_records']) }}</strong></div>
                     <div class="flex justify-between"><span>Mutasi Kartu Stok:</span><strong>{{ number_format($c['movements']) }}</strong></div>
                     <div class="flex justify-between"><span>Tamu, Presensi &amp; Agenda:</span><strong>{{ number_format($c['guest_books'] + $c['attendances'] + $c['agendas']) }}</strong></div>
+                    <div class="flex justify-between text-emerald-700"><span>Data UMKM Desa (Tetap Aman):</span><strong>{{ number_format($c['umkms'] ?? 0) }} UMKM</strong></div>
                     <div class="flex justify-between text-emerald-700"><span>Produk Di-nol-kan (Katalog Aman):</span><strong>{{ number_format($c['products']) }} produk → 0</strong></div>
                 </div>
 

@@ -30,6 +30,16 @@
             'start' => $nowTz->copy()->subMonthNoOverflow()->startOfMonth()->toDateString(),
             'end' => $nowTz->copy()->subMonthNoOverflow()->endOfMonth()->toDateString(),
         ],
+        [
+            'label' => 'Tahun Ini',
+            'start' => $nowTz->copy()->startOfYear()->toDateString(),
+            'end' => $nowTz->copy()->endOfYear()->toDateString(),
+        ],
+        [
+            'label' => 'Tahun Lalu',
+            'start' => $nowTz->copy()->subYearNoOverflow()->startOfYear()->toDateString(),
+            'end' => $nowTz->copy()->subYearNoOverflow()->endOfYear()->toDateString(),
+        ],
     ];
 @endphp
 

@@ -129,6 +129,7 @@
                 <tr class="bg-[#134E5E] text-white">
                     <th class="border border-slate-300 px-2 py-1.5 text-center w-10">Rank</th>
                     <th class="border border-slate-300 px-2 py-1.5 text-left">Nama Konsumen</th>
+                    <th class="border border-slate-300 px-2 py-1.5 text-left">RT / RW</th>
                     <th class="border border-slate-300 px-2 py-1.5 text-left">Wilayah</th>
                     <th class="border border-slate-300 px-2 py-1.5 text-center">Frekuensi</th>
                     <th class="border border-slate-300 px-2 py-1.5 text-right">Total Belanja</th>
@@ -140,13 +141,14 @@
                     <tr>
                         <td class="border border-slate-300 px-2 py-1 text-center font-bold">{{ $i + 1 }}</td>
                         <td class="border border-slate-300 px-2 py-1 font-semibold">{{ $r['nama'] }}</td>
+                        <td class="border border-slate-300 px-2 py-1 font-mono">{{ $r['rt_rw'] ?? '-' }}</td>
                         <td class="border border-slate-300 px-2 py-1">{{ $r['wilayah'] }}</td>
                         <td class="border border-slate-300 px-2 py-1 text-center">{{ $r['frekuensi'] }}x</td>
                         <td class="border border-slate-300 px-2 py-1 text-right font-bold">{{ rupiah($r['total_belanja']) }}</td>
                         <td class="border border-slate-300 px-2 py-1">{{ $r['favorit'] }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="border border-slate-300 px-3 py-4 text-center text-slate-400">Belum ada data peringkat konsumen.</td></tr>
+                    <tr><td colspan="7" class="border border-slate-300 px-3 py-4 text-center text-slate-400">Belum ada data peringkat konsumen.</td></tr>
                 @endforelse
             </tbody>
         </table>

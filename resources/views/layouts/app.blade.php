@@ -22,8 +22,10 @@
         ['key' => 'riwayat_barang', 'label' => 'Riwayat Keluar Masuk', 'route' => 'riwayat-barang.index', 'pattern' => 'riwayat-barang*', 'icon' => 'M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4'],
         ['key' => 'penjualan', 'label' => 'Penjualan & Agrinas', 'route' => 'penjualan.index', 'pattern' => 'penjualan*', 'icon' => 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z'],
         ['key' => 'operasional', 'label' => 'Operasional & Mitra', 'route' => 'operasional.index', 'pattern' => 'operasional*', 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
+        ['key' => 'umkm', 'label' => 'Data UMKM Desa', 'route' => 'umkm.index', 'pattern' => 'umkm*', 'icon' => 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'],
         ['key' => 'kalender', 'label' => 'Kalender Agenda', 'route' => 'kalender.index', 'pattern' => 'kalender*', 'icon' => 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
         ['key' => 'dokumen', 'label' => 'Arsip Dokumen', 'route' => 'dokumen.index', 'pattern' => 'dokumen*', 'icon' => 'M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z'],
+        ['key' => 'catatan_akun', 'label' => 'Catatan & Akun', 'route' => 'catatan-akun.index', 'pattern' => 'catatan-akun*', 'icon' => 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z'],
         ['key' => 'surat', 'label' => 'Surat Masuk & Keluar', 'route' => 'surat.index', 'pattern' => 'surat*', 'icon' => 'M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'],
         ['key' => 'kop_surat', 'label' => 'Kop Surat Otomatis', 'route' => 'kop-surat.index', 'pattern' => 'kop-surat*', 'icon' => 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
         ['key' => 'laporan', 'label' => 'Laporan & SHU', 'route' => 'laporan.index', 'pattern' => 'laporan*', 'icon' => 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
@@ -31,6 +33,7 @@
         ['key' => 'analisis_tiktok', 'label' => 'Analisis TikTok', 'route' => 'analisis-tiktok.index', 'pattern' => 'analisis-tiktok*', 'icon' => 'M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z'],
         ['key' => 'log_aktivitas', 'label' => 'Log Aktivitas User', 'route' => 'log-aktivitas.index', 'pattern' => 'log-aktivitas*', 'manager_only' => true, 'icon' => 'M9 12h6m-6 4h6m-7 5h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z'],
         ['key' => 'pengaturan', 'label' => 'Master Pengaturan', 'route' => 'pengaturan.index', 'pattern' => 'pengaturan*', 'icon' => 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z'],
+        ['key' => 'panduan', 'label' => 'Panduan Penggunaan', 'route' => 'panduan.index', 'pattern' => 'panduan*', 'always_visible' => true, 'icon' => 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253'],
     ];
 @endphp
 <!DOCTYPE html>
@@ -298,9 +301,11 @@
                 <nav class="space-y-1">
                     @foreach($navItems as $item)
                         @php
-                            $canSeeNav = !empty($item['manager_only'])
-                                ? ($user?->isManager() ?? false)
-                                : kdkmp_can($item['key'], 'can_view');
+                            $canSeeNav = !empty($item['always_visible'])
+                                ? true
+                                : (!empty($item['manager_only'])
+                                    ? ($user?->isManager() ?? false)
+                                    : kdkmp_can($item['key'], 'can_view'));
                         @endphp
                         @if($canSeeNav)
                             @php $active = request()->is($item['pattern']); @endphp

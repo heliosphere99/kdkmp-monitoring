@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\ShiftReconciliation;
+use App\Models\Unit;
 use App\Models\WaTemplate;
 use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
@@ -46,10 +47,16 @@ class SalesController extends Controller
 
         $statusKonsumen = (string) $request->query('status_konsumen', '');
         $asalWilayah = (string) $request->query('asal_wilayah', '');
+        $sumberBarang = (string) $request->query('sumber_barang', '');
+        $rtFilter = Customer::normalizeRtRw((string) $request->query('rt', '')) ?? '';
+        $rwFilter = Customer::normalizeRtRw((string) $request->query('rw', '')) ?? '';
 
         $products = Product::with('unit')->where('is_active', true)->orderBy('nama')->get();
         $customers = Customer::where('is_active', true)->orderBy('nama_lengkap')->get();
+        $rtOptions = Customer::whereNotNull('rt')->where('rt', '!=', '')->distinct()->orderBy('rt')->pluck('rt');
+        $rwOptions = Customer::whereNotNull('rw')->where('rw', '!=', '')->distinct()->orderBy('rw')->pluck('rw');
         $paymentMethods = PaymentMethod::where('is_active', true)->orderBy('tipe')->orderBy('nama')->get();
+        $units = Unit::orderBy('nama')->get();
         $nextNoNota = $this->generateNextNoNota();
 
         $sales = null;
@@ -67,8 +74,10 @@ class SalesController extends Controller
         $unclosedAgrinasTotal = 0.0;
         $customerHistoryPaginated = null;
         $customerHistorySummary = null;
+        $customerHistoryTrendChart = [];
         $productSalesPaginated = null;
         $productSalesTopChart = collect();
+        $productSalesTopCharts = [];
         $productSalesSummary = null;
         $salesStatsRows = collect();
         $salesStatsPaginated = null;
@@ -134,27 +143,31 @@ class SalesController extends Controller
             $sales = $query->paginate($perPage)->withQueryString();
         } elseif ($tab === 'riwayat-konsumen') {
             $proofStatus = (string) $request->query('proof_status', '');
-            $res = $analytics->buildCustomerPurchaseHistory($startDate, $endDate, $statusKonsumen, $asalWilayah, $q, $proofStatus);
+            $res = $analytics->buildCustomerPurchaseHistory($startDate, $endDate, $statusKonsumen, $asalWilayah, $q, $proofStatus, $rtFilter, $rwFilter, $sumberBarang);
             $customerHistoryPaginated = $analytics->paginateCollection($res['rows'], $perPage, $request);
             $customerHistorySummary = $res['summary'];
+            $customerHistoryTrendChart = $res['trendChart'] ?? [];
         } elseif ($tab === 'penjualan-barang') {
             $kategori = (string) $request->query('kategori', '');
             $sumber = (string) $request->query('sumber_barang', '');
             $segmenBarang = (string) $request->query('segmen_barang', '');
             $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+            $unitId = $request->filled('unit_id') ? (int) $request->query('unit_id') : null;
             $res = $analytics->buildProductSalesAnalytics(
                 $startDate,
                 $endDate,
                 $kategori,
                 $sumber,
                 $q,
-                $sort ?: 'qty_terjual',
+                $sort ?: 'total_omzet',
                 $request->has('sort') ? $dir : 'desc',
                 $segmenBarang,
-                $pmId
+                $pmId,
+                $unitId
             );
             $productSalesPaginated = $analytics->paginateCollection($res['rows'], $perPage, $request);
             $productSalesTopChart = $res['topChart'];
+            $productSalesTopCharts = $res['topCharts'] ?? [];
             $productSalesSummary = $res['summary'];
         } elseif ($tab === 'statistik') {
             $periode = $request->query('periode', 'bulanan');
@@ -289,6 +302,7 @@ class SalesController extends Controller
             'products',
             'customers',
             'paymentMethods',
+            'units',
             'nextNoNota',
             'sales',
             'shifts',
@@ -305,10 +319,17 @@ class SalesController extends Controller
             'endDate',
             'statusKonsumen',
             'asalWilayah',
+            'sumberBarang',
+            'rtFilter',
+            'rwFilter',
+            'rtOptions',
+            'rwOptions',
             'customerHistoryPaginated',
             'customerHistorySummary',
+            'customerHistoryTrendChart',
             'productSalesPaginated',
             'productSalesTopChart',
+            'productSalesTopCharts',
             'productSalesSummary',
             'salesStatsRows',
             'salesStatsPaginated',
@@ -390,6 +411,11 @@ class SalesController extends Controller
         }
 
         $totalGrand = $totalAgrinas + $totalUmkm;
+        if ($paymentMethod->tipe === 'tunai' && $request->filled('uang_diterima') && (float) $data['uang_diterima'] < $totalGrand) {
+            return back()->withInput()->withErrors([
+                'uang_diterima' => 'Uang tunai diterima tidak boleh kurang dari total tagihan ('.rupiah($totalGrand).').',
+            ]);
+        }
         $uangDiterima = $request->filled('uang_diterima') ? (float) $data['uang_diterima'] : $totalGrand;
         $kembalian = $paymentMethod->tipe === 'tunai' ? max(0, $uangDiterima - $totalGrand) : 0;
 
@@ -704,6 +730,11 @@ class SalesController extends Controller
         }
 
         $totalGrand = $totalAgrinas + $totalUmkm;
+        if ($paymentMethod->tipe === 'tunai' && $request->filled('uang_diterima') && (float) $data['uang_diterima'] < $totalGrand) {
+            return back()->withInput()->withErrors([
+                'uang_diterima' => 'Uang tunai diterima tidak boleh kurang dari total tagihan ('.rupiah($totalGrand).').',
+            ]);
+        }
         $uangDiterima = $request->filled('uang_diterima') ? (float) $data['uang_diterima'] : $totalGrand;
         $kembalian = $paymentMethod->tipe === 'tunai' ? max(0, $uangDiterima - $totalGrand) : 0;
 
@@ -957,8 +988,23 @@ class SalesController extends Controller
         $startDate = $request->query('start_date') ?: now($tz)->startOfMonth()->toDateString();
         $endDate = $request->query('end_date') ?: now($tz)->endOfMonth()->toDateString();
         $key = (string) $request->query('key', '');
+        $statusKonsumen = (string) $request->query('status_konsumen', '');
+        $asalWilayah = (string) $request->query('asal_wilayah', '');
+        $rtFilter = Customer::normalizeRtRw((string) $request->query('rt', '')) ?? '';
+        $rwFilter = Customer::normalizeRtRw((string) $request->query('rw', '')) ?? '';
+        $sumberBarang = (string) $request->query('sumber_barang', '');
 
-        $res = $analytics->buildCustomerPurchaseHistory($startDate, $endDate);
+        $res = $analytics->buildCustomerPurchaseHistory(
+            $startDate,
+            $endDate,
+            $statusKonsumen,
+            $asalWilayah,
+            '',
+            '',
+            $rtFilter,
+            $rwFilter,
+            $sumberBarang
+        );
         $customerRow = $res['rows']->firstWhere('key', $key);
         abort_if(! $customerRow, 404, 'Riwayat pembelian customer tidak ditemukan.');
 
@@ -985,9 +1031,12 @@ class SalesController extends Controller
         $sumber = (string) $request->query('sumber_barang', '');
         $segmenBarang = (string) $request->query('segmen_barang', '');
         $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+        $unitId = $request->filled('unit_id') ? (int) $request->query('unit_id') : null;
+        $sort = (string) $request->query('sort', 'total_omzet');
+        $dir = strtolower((string) $request->query('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
         $q = trim((string) $request->query('q', ''));
 
-        $res = $analytics->buildProductSalesAnalytics($startDate, $endDate, $kategori, $sumber, $q, 'qty_terjual', 'desc', $segmenBarang, $pmId);
+        $res = $analytics->buildProductSalesAnalytics($startDate, $endDate, $kategori, $sumber, $q, $sort, $dir, $segmenBarang, $pmId, $unitId);
 
         return view('penjualan.barang-print', array_merge($configService->kopSuratWebData(), [
             'settings' => $configService->all(),
@@ -1010,9 +1059,12 @@ class SalesController extends Controller
         $sumber = (string) $request->query('sumber_barang', '');
         $segmenBarang = (string) $request->query('segmen_barang', '');
         $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+        $unitId = $request->filled('unit_id') ? (int) $request->query('unit_id') : null;
+        $sort = (string) $request->query('sort', 'total_omzet');
+        $dir = strtolower((string) $request->query('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
         $q = trim((string) $request->query('q', ''));
 
-        $res = $analytics->buildProductSalesAnalytics($startDate, $endDate, $kategori, $sumber, $q, 'qty_terjual', 'desc', $segmenBarang, $pmId);
+        $res = $analytics->buildProductSalesAnalytics($startDate, $endDate, $kategori, $sumber, $q, $sort, $dir, $segmenBarang, $pmId, $unitId);
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -1706,8 +1758,15 @@ class SalesController extends Controller
     private function generateNextNoNota(): string
     {
         $prefix = kdkmp_setting('prefix_penjualan', 'INV-');
-        $datePart = now()->format('Ymd');
-        $count = Sale::whereDate('created_at', now()->toDateString())->count() + 1;
-        return $prefix.$datePart.'-'.str_pad((string) $count, 3, '0', STR_PAD_LEFT);
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $today = now($tz);
+        $datePart = $today->format('Ymd');
+        $seq = Sale::whereDate('created_at', $today->toDateString())->count() + 1;
+        do {
+            $candidate = $prefix.$datePart.'-'.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+            $seq++;
+        } while (Sale::where('no_nota', $candidate)->exists());
+
+        return $candidate;
     }
 }

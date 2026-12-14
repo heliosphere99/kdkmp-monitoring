@@ -38,6 +38,8 @@ class KtpKkScanService
         return [
             'doc_type' => $docType,
             'no_kk' => $parsed['no_kk'],
+            'rt' => $parsed['rt'] ?? '',
+            'rw' => $parsed['rw'] ?? '',
             'alamat_singkat' => $parsed['alamat_singkat'],
             'asal_wilayah' => $parsed['asal_wilayah'],
             'candidates' => array_values($candidates),
@@ -113,6 +115,9 @@ class KtpKkScanService
             'id' => $c->id,
             'nama_lengkap' => $c->nama_lengkap,
             'asal_wilayah' => $c->asal_wilayah,
+            'rt' => $c->rt ?: '',
+            'rw' => $c->rw ?: '',
+            'rt_rw_label' => $c->rt_rw_label,
             'no_whatsapp' => $c->no_whatsapp ?: '',
             'alamat_singkat' => $c->alamat_singkat ?: '',
             'nik_masked' => $c->nik_masked ?: '-',
@@ -174,10 +179,13 @@ class KtpKkScanService
         $kecamatan = $this->extractLabeledValue($lines, ['KECAMATAN']);
 
         $asalWilayah = $this->inferAsalWilayah($kelDesa.' '.$alamat.' '.$text, $homeDesa);
-        $alamatSingkat = $this->buildAlamatSingkat($alamat, $rtRwRaw, $kelDesa, $kecamatan);
+        [$rt, $rw] = $this->extractRtRwPair($rtRwRaw);
+        $alamatSingkat = $this->buildAlamatSingkat($alamat, '', $kelDesa, $kecamatan);
 
         return [
             'no_kk' => '',
+            'rt' => $rt,
+            'rw' => $rw,
             'alamat_singkat' => $alamatSingkat,
             'asal_wilayah' => $asalWilayah,
             'candidates' => [
@@ -188,6 +196,8 @@ class KtpKkScanService
                     'nik' => $nik,
                     'kk' => '',
                     'asal_wilayah' => $asalWilayah,
+                    'rt' => $rt,
+                    'rw' => $rw,
                     'alamat_singkat' => $alamatSingkat,
                     'no_whatsapp' => '',
                 ],
@@ -205,7 +215,8 @@ class KtpKkScanService
         $kelDesa = $this->extractLabeledValue($lines, ['DESA/KELURAHAN', 'KEL/DESA', 'DESA', 'KELURAHAN']);
         $kecamatan = $this->extractLabeledValue($lines, ['KECAMATAN']);
         $asalWilayah = $this->inferAsalWilayah($kelDesa.' '.$alamat.' '.$text, $homeDesa);
-        $alamatSingkat = $this->buildAlamatSingkat($alamat, $rtRwRaw, $kelDesa, $kecamatan);
+        [$rt, $rw] = $this->extractRtRwPair($rtRwRaw);
+        $alamatSingkat = $this->buildAlamatSingkat($alamat, '', $kelDesa, $kecamatan);
 
         $candidates = [];
         $seenNiks = [];
@@ -250,6 +261,8 @@ class KtpKkScanService
                     'nik' => $digit16,
                     'kk' => $noKk,
                     'asal_wilayah' => $asalWilayah,
+                    'rt' => $rt,
+                    'rw' => $rw,
                     'alamat_singkat' => $alamatSingkat,
                     'no_whatsapp' => '',
                 ];
@@ -266,6 +279,8 @@ class KtpKkScanService
                 'nik' => '',
                 'kk' => $noKk,
                 'asal_wilayah' => $asalWilayah,
+                'rt' => $rt,
+                'rw' => $rw,
                 'alamat_singkat' => $alamatSingkat,
                 'no_whatsapp' => '',
             ];
@@ -273,6 +288,8 @@ class KtpKkScanService
 
         return [
             'no_kk' => $noKk,
+            'rt' => $rt,
+            'rw' => $rw,
             'alamat_singkat' => $alamatSingkat,
             'asal_wilayah' => $asalWilayah,
             'candidates' => $candidates,
@@ -397,9 +414,11 @@ class KtpKkScanService
         }
 
         if ($rtRwRaw !== '' && preg_match('/(\d{1,3})\s*[\/\-\s]\s*(\d{1,3})/', $rtRwRaw, $m)) {
-            $rt = str_pad(ltrim($m[1], '0') ?: '0', 2, '0', STR_PAD_LEFT);
-            $rw = str_pad(ltrim($m[2], '0') ?: '0', 2, '0', STR_PAD_LEFT);
-            $parts[] = "RT {$rt} / RW {$rw}";
+            $rt = Customer::normalizeRtRw($m[1]);
+            $rw = Customer::normalizeRtRw($m[2]);
+            if ($rt && $rw) {
+                $parts[] = "RT {$rt}/RW {$rw}";
+            }
         }
 
         if ($kelDesa !== '') {
@@ -417,5 +436,20 @@ class KtpKkScanService
         }
 
         return implode(', ', $parts);
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function extractRtRwPair(string $rtRwRaw): array
+    {
+        if ($rtRwRaw !== '' && preg_match('/(\d{1,3})\s*[\/\-\s]\s*(\d{1,3})/', $rtRwRaw, $m)) {
+            return [
+                Customer::normalizeRtRw($m[1]) ?? '',
+                Customer::normalizeRtRw($m[2]) ?? '',
+            ];
+        }
+
+        return ['', ''];
     }
 }

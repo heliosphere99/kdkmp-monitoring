@@ -62,6 +62,37 @@
         </div>
     @endif
 
+    <!-- Rekapitulasi per RT / RW -->
+    @if(!empty($subsidiRtRwRecap) && count($subsidiRtRwRecap) > 0)
+        <div class="mb-4">
+            <div class="text-[11px] font-extrabold text-[#134E5E] mb-1.5">Rekapitulasi Sebaran Barang Subsidi per RT / RW</div>
+            <table class="w-full border-collapse text-[10px]">
+                <thead>
+                    <tr class="bg-[#134E5E] text-white">
+                        <th class="border border-slate-300 px-2 py-1 text-left">RT / RW</th>
+                        <th class="border border-slate-300 px-2 py-1 text-left">Wilayah</th>
+                        <th class="border border-slate-300 px-2 py-1 text-center">Penerima</th>
+                        <th class="border border-slate-300 px-2 py-1 text-center">Transaksi</th>
+                        <th class="border border-slate-300 px-2 py-1 text-center">Total Qty</th>
+                        <th class="border border-slate-300 px-2 py-1 text-right">Total Nilai</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($subsidiRtRwRecap as $rec)
+                        <tr>
+                            <td class="border border-slate-300 px-2 py-1 font-mono font-bold">{{ $rec['label'] }}</td>
+                            <td class="border border-slate-300 px-2 py-1">{{ $rec['wilayah'] }}</td>
+                            <td class="border border-slate-300 px-2 py-1 text-center">{{ $rec['konsumen_count'] }} org</td>
+                            <td class="border border-slate-300 px-2 py-1 text-center">{{ $rec['transaksi'] }}x</td>
+                            <td class="border border-slate-300 px-2 py-1 text-center">{{ $rec['qty_fmt'] }} unit</td>
+                            <td class="border border-slate-300 px-2 py-1 text-right font-bold">{{ $rec['nilai_rp'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
+
     <!-- Tabel Konsumen Penerima -->
     @php $allRows = $subsidiRows ?? $subsidiPaginated ?? collect(); @endphp
     <table class="w-full border-collapse text-[10px]">
@@ -87,7 +118,12 @@
                             @if(!empty($r['poktan']) && $r['poktan'] !== '-') &bull; {{ $r['poktan'] }} @endif
                         </div>
                     </td>
-                    <td class="border border-slate-300 px-2 py-1.5 text-center font-semibold">{{ $r['wilayah'] }}</td>
+                    <td class="border border-slate-300 px-2 py-1.5 text-center font-semibold">
+                        <div>{{ $r['wilayah'] }}</div>
+                        @if(!empty($r['rt_rw']) && $r['rt_rw'] !== '-')
+                            <div class="font-mono text-[9px] font-bold text-sky-900">{{ $r['rt_rw'] }}</div>
+                        @endif
+                    </td>
                     <td class="border border-slate-300 px-2 py-1.5">{{ $r['items_summary'] }}</td>
                     <td class="border border-slate-300 px-2 py-1.5 text-center font-bold">{{ $r['jumlah_transaksi'] }}x</td>
                     <td class="border border-slate-300 px-2 py-1.5 text-right font-bold">{{ $r['total_belanja_rp'] }}</td>

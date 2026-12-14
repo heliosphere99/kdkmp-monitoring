@@ -299,6 +299,7 @@ Alpine.data('select2Search', (config = {}) => ({
         return arr.filter(it =>
             String(it.name || '').toLowerCase().includes(q) ||
             String(it.code || '').toLowerCase().includes(q) ||
+            String(it.subtitle || '').toLowerCase().includes(q) ||
             String(it.province || '').toLowerCase().includes(q)
         );
     }

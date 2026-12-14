@@ -637,6 +637,8 @@ class StorageDiagnosticService
             'gallery_photos' => ['model' => \App\Models\GalleryPhoto::class, 'list' => [], 'single' => ['photo']],
             'guest_books' => ['model' => \App\Models\GuestBook::class, 'list' => ['photos'], 'single' => []],
             'sales' => ['model' => \App\Models\Sale::class, 'list' => ['proof_files', 'foto_penyerahan_pupuk'], 'single' => []],
+            'umkms' => ['model' => \App\Models\Umkm::class, 'list' => ['photos'], 'single' => []],
+            'notes_accounts' => ['model' => \App\Models\NoteAccount::class, 'list' => ['attachments'], 'single' => []],
         ];
 
         foreach ($mediaSources as $table => $cfg) {

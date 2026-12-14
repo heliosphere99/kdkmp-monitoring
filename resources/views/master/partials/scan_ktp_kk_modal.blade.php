@@ -199,7 +199,7 @@
                                     <span class="font-mono text-slate-500" x-text="`NIK DB: ${activeItem().db_match.matched.nik_masked}`"></span>
                                 </div>
                                 <div class="text-slate-500">
-                                    Alamat DB: <span class="text-slate-700" x-text="activeItem().db_match.matched.alamat_singkat || '-'"></span>
+                                    Alamat DB: <span class="font-mono font-bold text-sky-800" x-text="activeItem().db_match.matched.rt_rw_label || '-'"></span> &bull; <span class="text-slate-700" x-text="activeItem().db_match.matched.alamat_singkat || '-'"></span>
                                     &bull; WA: <span class="text-slate-700" x-text="activeItem().db_match.matched.no_whatsapp || '-'"></span>
                                 </div>
                                 <div class="flex flex-wrap gap-3 pt-1">
@@ -287,8 +287,30 @@
                                 <label class="block text-[11px] font-bold mb-1">No. WhatsApp</label>
                                 <input type="text" x-model="activeItem().no_whatsapp" placeholder="08... (opsional)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
                             </div>
-                            <div>
-                                <label class="block text-[11px] font-bold mb-1">Alamat Singkat (RT/RW/Dusun)</label>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-bold mb-1">
+                                        RT (3 Digit) <span x-show="activeItem().asal_wilayah === 'Warga Desa'" class="text-rose-600">*</span>
+                                    </label>
+                                    <input type="text" maxlength="3" inputmode="numeric"
+                                           x-model="activeItem().rt"
+                                           @blur="activeItem().rt = padRtRw(activeItem().rt)"
+                                           placeholder="001"
+                                           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold mb-1">
+                                        RW (3 Digit) <span x-show="activeItem().asal_wilayah === 'Warga Desa'" class="text-rose-600">*</span>
+                                    </label>
+                                    <input type="text" maxlength="3" inputmode="numeric"
+                                           x-model="activeItem().rw"
+                                           @blur="activeItem().rw = padRtRw(activeItem().rw)"
+                                           placeholder="005"
+                                           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
+                                </div>
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="block text-[11px] font-bold mb-1">Alamat / Dusun / Jalan</label>
                                 <input type="text" x-model="activeItem().alamat_singkat" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
                             </div>
                         </div>
@@ -582,6 +604,8 @@ document.addEventListener('alpine:init', () => {
                         state: 'pending',
                         nama_lengkap: c.nama_lengkap || '',
                         asal_wilayah: c.asal_wilayah || 'Warga Desa',
+                        rt: c.rt || '',
+                        rw: c.rw || '',
                         nik: c.nik || '',
                         kk: c.kk || '',
                         no_whatsapp: c.no_whatsapp || (isExact ? (matched?.no_whatsapp || '') : ''),
@@ -606,6 +630,13 @@ document.addEventListener('alpine:init', () => {
             } finally {
                 this.loading = false;
             }
+        },
+        padRtRw(val) {
+            const digits = String(val || '').replace(/\D/g, '').slice(0, 3);
+            if (!digits) return '';
+            const num = parseInt(digits, 10);
+            if (!num || num < 1) return '';
+            return String(num).padStart(3, '0');
         },
         activeItem() {
             return this.candidates[this.activeIdx] || null;
@@ -648,6 +679,8 @@ document.addEventListener('alpine:init', () => {
             item.save_mode = 'update';
             item.target_customer_id = matchedCustomer.id;
             if (!item.no_whatsapp && matchedCustomer.no_whatsapp) item.no_whatsapp = matchedCustomer.no_whatsapp;
+            if (!item.rt && matchedCustomer.rt) item.rt = matchedCustomer.rt;
+            if (!item.rw && matchedCustomer.rw) item.rw = matchedCustomer.rw;
             if (!item.alamat_singkat && matchedCustomer.alamat_singkat) item.alamat_singkat = matchedCustomer.alamat_singkat;
             item.is_anggota_koperasi = !!matchedCustomer.is_anggota_koperasi;
             item.tanggal_bergabung = matchedCustomer.tanggal_bergabung || '';
@@ -704,6 +737,8 @@ document.addEventListener('alpine:init', () => {
                         target_customer_id: item.target_customer_id,
                         nama_lengkap: item.nama_lengkap,
                         asal_wilayah: item.asal_wilayah,
+                        rt: this.padRtRw(item.rt || '') || null,
+                        rw: this.padRtRw(item.rw || '') || null,
                         no_whatsapp: item.no_whatsapp,
                         nik: item.nik ? item.nik.replace(/\D/g, '') : null,
                         kk: item.kk ? item.kk.replace(/\D/g, '') : null,

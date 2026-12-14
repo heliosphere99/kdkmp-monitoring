@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AppSetting;
 use App\Models\Product;
 use App\Models\Stb;
 use App\Models\StbItem;
@@ -11,6 +12,7 @@ use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
 use App\Services\QrService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class StbController extends Controller
@@ -172,7 +174,9 @@ class StbController extends Controller
         }
 
         if ($stbCreated) {
-            \App\Services\ActivityLogger::log('INPUT_STB', 'STB', "Menyimpan STB {$stbCreated->no_stb} ({$stbCreated->sumber_barang})", $request->user(), $request);
+            $stbCreated->loadMissing('supplier');
+            $supplierName = $stbCreated->supplier?->nama ?? '-';
+            \App\Services\ActivityLogger::log('INPUT_STB', 'STB', "Menyimpan STB {$stbCreated->no_stb} ({$supplierName})", $request->user(), $request);
         }
 
         return redirect()->route('stb.index')->with('success', 'Penerimaan Barang (STB) berhasil dicatat. Silakan lanjutkan ke QC Droping.');
@@ -253,11 +257,30 @@ class StbController extends Controller
         return redirect()->route('stb.index')->with('success', "STB {$stb->no_stb} berhasil diperbarui.");
     }
 
-    public function destroy(Stb $stb)
+    public function destroy(Stb $stb, HybridMediaService $media)
     {
         if ($stb->qc_status === 'completed') {
             return back()->with('error', 'STB yang sudah selesai QC tidak dapat dihapus demi integritas stok.');
         }
+
+        foreach ((array) ($stb->photos ?? []) as $photo) {
+            if (! is_array($photo)) {
+                continue;
+            }
+            if (! empty($photo['telegram_message_id'])) {
+                $media->deleteTelegramMessage($photo['telegram_chat_id'] ?? null, (int) $photo['telegram_message_id']);
+            }
+            if (! empty($photo['local_path'])) {
+                $abs = public_path(ltrim((string) $photo['local_path'], '/'));
+                if (is_file($abs)) {
+                    @unlink($abs);
+                }
+            }
+        }
+
+        AppSetting::where('key', "stb_item_meta_{$stb->id}")->delete();
+        Cache::forget(DynamicConfigService::CACHE_KEY);
+
         $stb->delete();
         return back()->with('success', 'STB berhasil dihapus.');
     }
@@ -428,8 +451,15 @@ class StbController extends Controller
     private function generateNextNoStb(): string
     {
         $prefix = kdkmp_setting('prefix_stb', 'STB-');
-        $datePart = now()->format('Ymd');
-        $count = Stb::whereDate('created_at', now()->toDateString())->count() + 1;
-        return $prefix.$datePart.'-'.str_pad((string) $count, 3, '0', STR_PAD_LEFT);
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $today = now($tz);
+        $datePart = $today->format('Ymd');
+        $seq = Stb::whereDate('created_at', $today->toDateString())->count() + 1;
+        do {
+            $candidate = $prefix.$datePart.'-'.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+            $seq++;
+        } while (Stb::where('no_stb', $candidate)->exists());
+
+        return $candidate;
     }
 }

@@ -65,6 +65,8 @@ class MasterKtpKkScanController extends Controller
             'target_customer_id' => 'nullable|exists:customers,id',
             'nama_lengkap' => 'required|string|max:150',
             'asal_wilayah' => 'required|in:Warga Desa,Luar Desa',
+            'rt' => ['nullable', 'regex:' . Customer::RT_RW_REGEX],
+            'rw' => ['nullable', 'regex:' . Customer::RT_RW_REGEX],
             'no_whatsapp' => 'nullable|string|max:30',
             'nik' => 'nullable|digits:16',
             'kk' => 'nullable|digits:16',
@@ -77,6 +79,9 @@ class MasterKtpKkScanController extends Controller
             'no_reg_erdkk' => 'nullable|string|max:80',
             'luas_lahan_ha' => 'nullable|numeric|min:0',
             'kuota_pupuk_kg' => 'nullable|numeric|min:0',
+        ], [
+            'rt.regex' => 'Format RT wajib 3 digit angka standar KTP/Dukcapil (001–999, contoh: 001).',
+            'rw.regex' => 'Format RW wajib 3 digit angka standar KTP/Dukcapil (001–999, contoh: 005).',
         ]);
 
         $saveMode = $data['save_mode'];
@@ -119,12 +124,29 @@ class MasterKtpKkScanController extends Controller
 
         $isAnggota = (bool) ($data['is_anggota_koperasi'] ?? false);
         $isPetani = (bool) ($data['is_petani_erdkk'] ?? false);
+        $rawAlamat = trim((string) ($data['alamat_singkat'] ?? ''));
+        [$extractedRt, $extractedRw, $cleanAlamat] = Customer::extractRtRwFromText($rawAlamat);
+        $rt = Customer::normalizeRtRw($data['rt'] ?? null) ?? $extractedRt;
+        $rw = Customer::normalizeRtRw($data['rw'] ?? null) ?? $extractedRw;
+
+        if ($data['asal_wilayah'] === 'Warga Desa' && ($request->has('rt') || $request->has('rw')) && ($rt === null || $rw === null)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'RT & RW wajib 3 digit standar KTP/Dukcapil (001–999) untuk Warga Desa.',
+            ], 422);
+        }
+
+        if ($rt !== null || $rw !== null) {
+            $rawAlamat = $cleanAlamat;
+        }
 
         $customer->fill([
             'nama_lengkap' => trim($data['nama_lengkap']),
             'asal_wilayah' => $data['asal_wilayah'],
+            'rt' => $rt,
+            'rw' => $rw,
             'no_whatsapp' => trim((string) ($data['no_whatsapp'] ?? '')) ?: null,
-            'alamat_singkat' => trim((string) ($data['alamat_singkat'] ?? '')) ?: null,
+            'alamat_singkat' => $rawAlamat !== '' ? $rawAlamat : null,
             'is_anggota_koperasi' => $isAnggota,
             'tanggal_bergabung' => $isAnggota ? (($data['tanggal_bergabung'] ?? null) ?: null) : null,
             'nomor_anggota' => $isAnggota ? (trim((string) ($data['nomor_anggota'] ?? '')) ?: null) : null,

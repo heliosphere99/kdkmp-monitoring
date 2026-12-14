@@ -114,3 +114,30 @@ body {
         z-index: 99999 !important;
     }
 }
+
+@media print {
+    .kdkmp-print-hidden {
+        display: none !important;
+    }
+
+    body.kdkmp-print-chart-mode {
+        background: #ffffff !important;
+    }
+
+    body.kdkmp-print-chart-mode .kdkmp-print-only {
+        display: block !important;
+    }
+
+    body.kdkmp-print-chart-mode .kdkmp-print-hide {
+        display: none !important;
+    }
+
+    body.kdkmp-print-chart-mode #subsidi-trend-chart-card,
+    body.kdkmp-print-chart-mode #customer-revenue-trend-card,
+    body.kdkmp-print-chart-mode #top7-product-chart-card {
+        border: none !important;
+        box-shadow: none !important;
+        background: #ffffff !important;
+        padding: 0 !important;
+    }
+}

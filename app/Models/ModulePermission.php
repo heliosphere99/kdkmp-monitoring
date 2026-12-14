@@ -17,6 +17,7 @@ class ModulePermission extends Model
         'riwayat_barang' => 'Riwayat Keluar Masuk Barang',
         'penjualan' => 'Penjualan & Setoran Agrinas',
         'operasional' => 'Operasional & Kemitraan',
+        'umkm' => 'Data UMKM Desa',
         'kalender' => 'Kalender Operasional & Agenda',
         'dokumen' => 'Arsip Dokumen Koperasi',
         'surat' => 'Arsip Surat Masuk & Keluar',
@@ -24,6 +25,7 @@ class ModulePermission extends Model
         'laporan' => 'Laporan Terpadu & SHU',
         'laporan_eksternal' => 'Laporan Eksternal',
         'analisis_tiktok' => 'Analisis Konten TikTok',
+        'catatan_akun' => 'Catatan & Akun',
         'pengaturan' => 'Master Pengaturan',
     ];
 

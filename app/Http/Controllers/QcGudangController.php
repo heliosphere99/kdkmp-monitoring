@@ -264,7 +264,7 @@ class QcGudangController extends Controller
 
                 if ($product && $rusak > 0) {
                     ReturnItem::create([
-                        'no_retur' => kdkmp_setting('prefix_retur', 'RTR-').now()->format('Ymd').'-'.str_pad((string) (ReturnItem::count() + 1), 3, '0', STR_PAD_LEFT),
+                        'no_retur' => $this->generateNextNoRetur(),
                         'stb_id' => $stb->id,
                         'supplier_id' => $stb->supplier_id,
                         'product_id' => $product->id,
@@ -329,7 +329,7 @@ class QcGudangController extends Controller
             'photos' => 'nullable|array|max:5',
         ]);
 
-        $noRetur = kdkmp_setting('prefix_retur', 'RTR-').now()->format('Ymd').'-'.str_pad((string) (ReturnItem::count() + 1), 3, '0', STR_PAD_LEFT);
+        $noRetur = $this->generateNextNoRetur();
         $photos = $media->processUploaderItems([], $request->input('photos', []), 'retur', "Retur {$noRetur}", 5);
 
         ReturnItem::create([
@@ -538,7 +538,7 @@ class QcGudangController extends Controller
             ?: "Pengajuan retur cepat batch {$batch->kode_batch} ({$statusLabel}, Exp: {$expStr})";
 
         $noRetur = DB::transaction(function () use ($request, $batch, $supplierId, $qty, $alasan) {
-            $noRetur = kdkmp_setting('prefix_retur', 'RTR-').now()->format('Ymd').'-'.str_pad((string) (ReturnItem::count() + 1), 3, '0', STR_PAD_LEFT);
+            $noRetur = $this->generateNextNoRetur();
 
             ReturnItem::create([
                 'no_retur' => $noRetur,
@@ -667,5 +667,20 @@ class QcGudangController extends Controller
         }
 
         return $query;
+    }
+
+    private function generateNextNoRetur(): string
+    {
+        $prefix = kdkmp_setting('prefix_retur', 'RTR-');
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $today = now($tz);
+        $datePart = $today->format('Ymd');
+        $seq = ReturnItem::count() + 1;
+        do {
+            $candidate = $prefix.$datePart.'-'.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+            $seq++;
+        } while (ReturnItem::where('no_retur', $candidate)->exists());
+
+        return $candidate;
     }
 }

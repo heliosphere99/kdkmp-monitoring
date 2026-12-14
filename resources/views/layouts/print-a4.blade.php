@@ -19,13 +19,23 @@
     <style>
         :root { --kdkmp-font: {!! $fontConfig['stack'] !!}; }
         @page {
+            @hasSection('a4_landscape')
+            size: A4 landscape;
+            @else
             size: A4 portrait;
-            margin: 12mm 14mm;
+            @endif
+            margin: 10mm 12mm;
         }
         .a4-sheet {
-            width: 210mm;
-            min-height: 297mm;
-            padding: 14mm 16mm;
+            @hasSection('a4_landscape')
+                width: 297mm;
+                min-height: 210mm;
+                padding: 12mm 14mm;
+            @else
+                width: 210mm;
+                min-height: 297mm;
+                padding: 14mm 16mm;
+            @endif
             box-sizing: border-box;
         }
         @media print {
@@ -66,6 +76,7 @@
             }
         }
     </style>
+    @stack('styles')
 </head>
 <body
     class="bg-slate-200/80 text-slate-800 font-sans antialiased min-h-screen"
@@ -83,7 +94,7 @@
                 return;
             }
             const avail = Math.max(280, window.innerWidth - 28);
-            const targetPx = 794; // ~210mm at 96dpi
+            const targetPx = @hasSection('a4_landscape') 1122 @else 794 @endif; // ~297mm or ~210mm at 96dpi
             this.scale = Math.min(1, avail / targetPx);
             this.$nextTick(() => {
                 this.scaledHeight = Math.ceil(sheet.offsetHeight * this.scale) + 'px';
@@ -105,7 +116,7 @@
                 </a>
                 <div>
                     <div class="text-xs sm:text-sm font-extrabold text-[#134E5E]">@yield('doc_heading', 'Preview Cetak A4')</div>
-                    <div class="text-[10px] sm:text-[11px] text-slate-500">Format standar A4 Portrait (Siap cetak PC, Tablet &amp; HP)</div>
+                    <div class="text-[10px] sm:text-[11px] text-slate-500">Format standar A4 @hasSection('a4_landscape') Landscape @else Portrait @endif (Siap cetak PC, Tablet &amp; HP)</div>
                 </div>
             </div>
 
@@ -134,7 +145,7 @@
         <div class="mx-auto flex justify-center" :style="fitMode === 'fit' && scale < 1 ? `height: ${scaledHeight}; overflow: hidden;` : ''">
             <div
                 class="a4-scaler origin-top transition-transform duration-150"
-                :style="fitMode === 'fit' && scale < 1 ? `transform: scale(${scale}); width: 210mm;` : ''"
+                :style="fitMode === 'fit' && scale < 1 ? `transform: scale(${scale}); width: @hasSection('a4_landscape') 297mm @else 210mm @endif;` : ''"
             >
                 <div x-ref="a4Sheet" class="a4-sheet bg-white shadow-xl border border-slate-300/70 rounded-xs mx-auto flex flex-col justify-between">
                     <div>
@@ -150,5 +161,6 @@
             </div>
         </div>
     </div>
+    @stack('scripts')
 </body>
 </html>

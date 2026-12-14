@@ -41,7 +41,9 @@ class SalesAnalyticsService
         string $wilayah = '',
         string $q = '',
         ?int $paymentMethodId = null,
-        string $tipePembayaran = ''
+        string $tipePembayaran = '',
+        string $rtFilter = '',
+        string $rwFilter = ''
     ): array {
         $subsidiProducts = Product::with('unit')
             ->where(function ($sub) {
@@ -68,8 +70,8 @@ class SalesAnalyticsService
         }
         $sales = $salesQuery->latest('tanggal_transaksi')->get();
 
-        $filteredSales = $sales->filter(function (Sale $s) use ($segmen, $wilayah) {
-            if (! $this->matchesCustomerFilters($s, $segmen, $wilayah)) {
+        $filteredSales = $sales->filter(function (Sale $s) use ($segmen, $wilayah, $rtFilter, $rwFilter) {
+            if (! $this->matchesCustomerFilters($s, $segmen, $wilayah, $rtFilter, $rwFilter)) {
                 return false;
             }
 
@@ -145,6 +147,9 @@ class SalesAnalyticsService
                     'customer_id' => $cust?->id,
                     'nama' => $cust?->nama_lengkap ?? 'Pembeli Umum',
                     'wilayah' => $cust?->asal_wilayah ?? 'Umum (Tanpa Profil)',
+                    'rt' => $cust?->rt ?: '',
+                    'rw' => $cust?->rw ?: '',
+                    'rt_rw' => $cust ? $cust->rt_rw_label : '-',
                     'is_warga_desa' => ($cust?->asal_wilayah ?? '') === 'Warga Desa',
                     'is_anggota' => (bool) ($cust?->is_anggota_koperasi ?? false),
                     'is_petani' => (bool) ($cust?->is_petani_erdkk ?? false),
@@ -208,9 +213,33 @@ class SalesAnalyticsService
                 }
                 $needle = mb_strtolower($q);
 
-                return str_contains(mb_strtolower($row['nama'].' '.$row['wilayah'].' '.$row['poktan'].' '.$row['items_summary']), $needle);
+                return str_contains(mb_strtolower($row['nama'].' '.$row['wilayah'].' '.$row['rt_rw'].' '.$row['poktan'].' '.$row['items_summary']), $needle);
             })
             ->sortByDesc('jumlah_transaksi')
+            ->values();
+
+        $rtRwRecap = $rows
+            ->groupBy(fn (array $r) => ($r['rw'] ?: 'ZZZ').'|'.($r['rt'] ?: 'ZZZ').'|'.$r['wilayah'])
+            ->sortKeys()
+            ->map(function (Collection $grp) {
+                $first = $grp->first();
+                $hasRtRw = ($first['rt'] ?? '') !== '' || ($first['rw'] ?? '') !== '';
+                $qty = (float) $grp->sum('total_qty');
+                $nilai = (float) $grp->sum('total_belanja');
+
+                return [
+                    'rt' => $first['rt'] ?: '-',
+                    'rw' => $first['rw'] ?: '-',
+                    'label' => $hasRtRw ? ($first['rt_rw'] ?: '-') : ($first['wilayah'] ?: 'Tanpa RT/RW'),
+                    'wilayah' => $first['wilayah'] ?: '-',
+                    'konsumen_count' => $grp->count(),
+                    'transaksi' => (int) $grp->sum('jumlah_transaksi'),
+                    'qty' => $qty,
+                    'qty_fmt' => $this->fmtNum($qty),
+                    'nilai' => $nilai,
+                    'nilai_rp' => rupiah($nilai),
+                ];
+            })
             ->values();
 
         $productChart = collect(array_values($productBuckets))
@@ -233,11 +262,28 @@ class SalesAnalyticsService
             return $w;
         })->values();
 
+        $trendChart = $this->buildSubsidiTrendSeries(
+            startDate: $startDate,
+            endDate: $endDate,
+            subsidiProducts: $subsidiProducts,
+            selectedProductId: $productId,
+            segmen: $segmen,
+            wilayah: $wilayah,
+            q: $q,
+            paymentMethodId: $paymentMethodId,
+            tipePembayaran: $tipePembayaran,
+            rtFilter: $rtFilter,
+            rwFilter: $rwFilter,
+            baseSales: $productId === null ? $filteredSales : null
+        );
+
         return [
             'subsidiProducts' => $subsidiProducts,
             'rows' => $rows,
+            'rtRwRecap' => $rtRwRecap,
             'productChart' => $productChart,
             'wilayahChart' => $wilayahChart,
+            'trendChart' => $trendChart,
             'summary' => [
                 'total_konsumen' => $rows->count(),
                 'total_transaksi' => $rows->sum('jumlah_transaksi'),
@@ -260,14 +306,17 @@ class SalesAnalyticsService
         string $segmen = '',
         string $wilayah = '',
         string $q = '',
-        string $proofStatus = ''
+        string $proofStatus = '',
+        string $rtFilter = '',
+        string $rwFilter = '',
+        string $sumberBarang = ''
     ): array {
         $sales = Sale::with(['customer', 'cashier', 'paymentMethod', 'items.product.unit'])
             ->whereBetween('tanggal_transaksi', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
             ->latest('tanggal_transaksi')
             ->get()
-            ->filter(function (Sale $s) use ($segmen, $wilayah, $proofStatus) {
-                if (! $this->matchesCustomerFilters($s, $segmen, $wilayah)) {
+            ->filter(function (Sale $s) use ($segmen, $wilayah, $proofStatus, $rtFilter, $rwFilter) {
+                if (! $this->matchesCustomerFilters($s, $segmen, $wilayah, $rtFilter, $rwFilter)) {
                     return false;
                 }
                 $proofCount = count((array) ($s->proof_files ?? []));
@@ -283,7 +332,38 @@ class SalesAnalyticsService
             ->values();
 
         $groups = [];
+        $saleMeta = [];
         foreach ($sales as $sale) {
+            if ($sumberBarang !== '') {
+                $matchingItems = $sale->items->filter(
+                    fn ($it) => strtoupper((string) ($it->product?->sumber_barang ?: $it->sumber_barang)) === $sumberBarang
+                );
+                if ($matchingItems->isEmpty()) {
+                    continue;
+                }
+                $saleOmzet = (float) $matchingItems->sum('subtotal');
+                $saleQty = (float) $matchingItems->sum('qty');
+                $saleAgrinas = $sumberBarang === 'AGRINAS' ? $saleOmzet : 0.0;
+                $saleUmkm = $sumberBarang === 'UMKM' ? $saleOmzet : 0.0;
+            } else {
+                $matchingItems = $sale->items;
+                $saleOmzet = (float) $sale->total_grand;
+                $saleQty = (float) $sale->items->sum('qty');
+                $rawAgrinas = (float) $sale->total_agrinas;
+                $rawUmkm = (float) $sale->total_umkm;
+                if ($rawAgrinas > 0 || $rawUmkm > 0) {
+                    $saleAgrinas = $rawAgrinas;
+                    $saleUmkm = $rawUmkm;
+                } else {
+                    $saleAgrinas = (float) $sale->items->filter(
+                        fn ($it) => strtoupper((string) ($it->product?->sumber_barang ?: $it->sumber_barang)) === 'AGRINAS'
+                    )->sum('subtotal');
+                    $saleUmkm = (float) $sale->items->filter(
+                        fn ($it) => strtoupper((string) ($it->product?->sumber_barang ?: $it->sumber_barang)) === 'UMKM'
+                    )->sum('subtotal');
+                }
+            }
+
             $cust = $sale->customer;
             $key = $cust ? 'cust-'.$cust->id : 'umum';
 
@@ -293,6 +373,9 @@ class SalesAnalyticsService
                     'customer_id' => $cust?->id,
                     'nama' => $cust?->nama_lengkap ?? 'Pembeli Umum',
                     'wilayah' => $cust?->asal_wilayah ?? 'Umum (Tanpa Profil)',
+                    'rt' => $cust?->rt ?: '',
+                    'rw' => $cust?->rw ?: '',
+                    'rt_rw' => $cust ? $cust->rt_rw_label : '-',
                     'is_anggota' => (bool) ($cust?->is_anggota_koperasi ?? false),
                     'is_petani' => (bool) ($cust?->is_petani_erdkk ?? false),
                     'poktan' => $cust?->nama_poktan ?? '-',
@@ -311,10 +394,28 @@ class SalesAnalyticsService
                 ];
             }
 
-            $saleQty = (float) $sale->items->sum('qty');
             $groups[$key]['jumlah_transaksi']++;
             $groups[$key]['total_qty'] += $saleQty;
-            $groups[$key]['total_belanja'] += (float) $sale->total_grand;
+            $groups[$key]['total_belanja'] += $saleOmzet;
+
+            $saleSubsidi = (float) $matchingItems->filter(
+                fn ($it) => (bool) ($it->product?->is_subsidi || $it->product?->is_pupuk_subsidi)
+            )->sum('subtotal');
+            if ($matchingItems->isEmpty() && $saleOmzet > 0 && $sale->has_pupuk_subsidi) {
+                $saleSubsidi = $saleOmzet;
+            }
+            $saleSubsidi = min($saleOmzet, $saleSubsidi);
+            $saleNonSubsidi = max(0.0, $saleOmzet - $saleSubsidi);
+
+            $saleMeta[] = [
+                'sale' => $sale,
+                'cKey' => $key,
+                'omzet' => $saleOmzet,
+                'agrinas' => $saleAgrinas,
+                'umkm' => $saleUmkm,
+                'subsidi' => $saleSubsidi,
+                'non_subsidi' => $saleNonSubsidi,
+            ];
 
             $proofsRaw = collect((array) ($sale->proof_files ?? []))
                 ->filter(fn ($f) => is_array($f) && ! empty($f['file_id']))
@@ -350,7 +451,7 @@ class SalesAnalyticsService
             })->values()->all();
 
             $itemsArr = [];
-            foreach ($sale->items as $it) {
+            foreach ($matchingItems as $it) {
                 $name = $it->product?->nama ?? '-';
                 $groups[$key]['prod_totals'][$name] = ($groups[$key]['prod_totals'][$name] ?? 0.0) + (float) $it->qty;
                 $itemsArr[] = [
@@ -372,7 +473,7 @@ class SalesAnalyticsService
                 'konsumen' => $cust?->nama_lengkap ?? 'Pembeli Umum',
                 'kasir' => $sale->cashier?->name ?? '-',
                 'metode' => $sale->paymentMethod?->nama ?? $sale->tipe_pembayaran,
-                'total_rp' => rupiah($sale->total_grand),
+                'total_rp' => rupiah($saleOmzet),
                 'has_pupuk' => (bool) $sale->has_pupuk_subsidi,
                 'pupuk_info' => $sale->has_pupuk_subsidi ? "{$sale->musim_tanam} ({$sale->status_pengambilan_pupuk})" : '-',
                 'catatan' => $sale->catatan ?: '-',
@@ -409,19 +510,357 @@ class SalesAnalyticsService
                 }
                 $needle = mb_strtolower($q);
 
-                return str_contains(mb_strtolower($row['nama'].' '.$row['wilayah'].' '.$row['poktan'].' '.$row['items_summary']), $needle);
+                return str_contains(mb_strtolower($row['nama'].' '.$row['wilayah'].' '.$row['rt_rw'].' '.$row['poktan'].' '.$row['items_summary']), $needle);
             })
             ->sortByDesc('total_belanja')
             ->values();
 
+        $allowedCustomerKeys = $rows->pluck('key')->flip()->all();
+        $chartSalesMeta = collect($saleMeta)
+            ->filter(fn (array $m) => isset($allowedCustomerKeys[$m['cKey']]))
+            ->values();
+
+        $trendChart = $this->buildCustomerRevenueTrendSeries($startDate, $endDate, $chartSalesMeta);
+
         return [
             'rows' => $rows,
+            'trendChart' => $trendChart,
             'summary' => [
                 'total_konsumen' => $rows->count(),
                 'total_transaksi' => $rows->sum('jumlah_transaksi'),
                 'total_qty_fmt' => $this->fmtNum((float) $rows->sum('total_qty')),
                 'total_belanja_rp' => rupiah((float) $rows->sum('total_belanja')),
             ],
+        ];
+    }
+
+    /**
+     * Builder slot waktu grafik tren (Harian <= 62 hari, Bulanan > 62 hari).
+     *
+     * @return array{0: string, 1: array<int, array<string, string>>}
+     */
+    private function buildTrendBuckets(Carbon $startC, Carbon $endC): array
+    {
+        $diffDays = $startC->diffInDays($endC) + 1;
+        $granularity = $diffDays > 62 ? 'monthly' : 'daily';
+
+        $monthShorts = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        $monthFulls = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+        $buckets = [];
+        if ($granularity === 'daily') {
+            $crossMonth = $startC->format('Y-m') !== $endC->format('Y-m');
+            $cursor = $startC->copy();
+            while ($cursor->lte($endC)) {
+                $key = $cursor->toDateString();
+                $buckets[] = [
+                    'key' => $key,
+                    'label' => $crossMonth ? $cursor->format('d/m') : $cursor->format('d'),
+                    'full_label' => format_tanggal_id($key),
+                ];
+                $cursor->addDay();
+            }
+        } else {
+            $crossYear = $startC->year !== $endC->year;
+            $cursor = $startC->copy()->startOfMonth();
+            $endMonth = $endC->copy()->startOfMonth();
+            while ($cursor->lte($endMonth)) {
+                $key = $cursor->format('Y-m');
+                $mIdx = $cursor->month - 1;
+                $short = ($monthShorts[$mIdx] ?? $cursor->format('M')).($crossYear ? ' '.$cursor->format('y') : '');
+                $buckets[] = [
+                    'key' => $key,
+                    'label' => $short,
+                    'full_label' => ($monthFulls[$mIdx] ?? $cursor->format('F')).' '.$cursor->year,
+                ];
+                $cursor->addMonthNoOverflow();
+            }
+        }
+
+        return [$granularity, $buckets];
+    }
+
+    /**
+     * Seri grafik tren omzet untuk Riwayat Pembelian Customer (Sumbu Y = Omzet Rp):
+     * - Rentang <= 62 hari: Sumbu X = Tanggal/Hari
+     * - Rentang > 62 hari (1 tahun / multi-bulan): Sumbu X = Bulan
+     * Menyediakan 3 perspektif analisis:
+     * 1. sumber  : Total Omzet, Omzet Agrinas, Omzet UMKM
+     * 2. wilayah : Total Omzet, Warga Desa, Luar Desa (+ Pembeli Umum bila ada)
+     * 3. subsidi : Total Omzet, Barang Subsidi, Non-Subsidi (Termasuk UMKM)
+     */
+    private function buildCustomerRevenueTrendSeries(string $startDate, string $endDate, Collection $salesMeta): array
+    {
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $startC = Carbon::parse($startDate, $tz)->startOfDay();
+        $endC = Carbon::parse($endDate, $tz)->startOfDay();
+        if ($endC->lt($startC)) {
+            $endC = $startC->copy();
+        }
+
+        [$granularity, $buckets] = $this->buildTrendBuckets($startC, $endC);
+
+        $notaCounts = [];
+        $seriesBuckets = [];
+        $wilayahNotaCounts = [
+            'warga_desa' => 0,
+            'luar_desa' => 0,
+            'umum' => 0,
+        ];
+
+        foreach ($salesMeta as $meta) {
+            /** @var Sale $sale */
+            $sale = $meta['sale'];
+            $dt = Carbon::parse($sale->tanggal_transaksi)->timezone($tz);
+            $bKey = $granularity === 'daily' ? $dt->toDateString() : $dt->format('Y-m');
+
+            $omzet = (float) $meta['omzet'];
+            $agrinas = (float) $meta['agrinas'];
+            $umkm = (float) $meta['umkm'];
+            $subsidi = (float) ($meta['subsidi'] ?? 0.0);
+            $nonSubsidi = (float) ($meta['non_subsidi'] ?? 0.0);
+            $cust = $sale->customer;
+
+            $notaCounts[$bKey] = ($notaCounts[$bKey] ?? 0) + 1;
+            $seriesBuckets['total'][$bKey] = ($seriesBuckets['total'][$bKey] ?? 0.0) + $omzet;
+
+            if ($agrinas > 0) {
+                $seriesBuckets['agrinas'][$bKey] = ($seriesBuckets['agrinas'][$bKey] ?? 0.0) + $agrinas;
+            }
+            if ($umkm > 0) {
+                $seriesBuckets['umkm'][$bKey] = ($seriesBuckets['umkm'][$bKey] ?? 0.0) + $umkm;
+            }
+
+            if ($cust === null) {
+                $wilayahNotaCounts['umum']++;
+                $seriesBuckets['umum'][$bKey] = ($seriesBuckets['umum'][$bKey] ?? 0.0) + $omzet;
+            } elseif ($cust->asal_wilayah === 'Warga Desa') {
+                $wilayahNotaCounts['warga_desa']++;
+                $seriesBuckets['warga_desa'][$bKey] = ($seriesBuckets['warga_desa'][$bKey] ?? 0.0) + $omzet;
+            } else {
+                $wilayahNotaCounts['luar_desa']++;
+                $seriesBuckets['luar_desa'][$bKey] = ($seriesBuckets['luar_desa'][$bKey] ?? 0.0) + $omzet;
+            }
+
+            if ($subsidi > 0) {
+                $seriesBuckets['subsidi'][$bKey] = ($seriesBuckets['subsidi'][$bKey] ?? 0.0) + $subsidi;
+            }
+            if ($nonSubsidi > 0) {
+                $seriesBuckets['non_subsidi'][$bKey] = ($seriesBuckets['non_subsidi'][$bKey] ?? 0.0) + $nonSubsidi;
+            }
+        }
+
+        foreach ($buckets as &$b) {
+            $b['nota_count'] = (int) ($notaCounts[$b['key']] ?? 0);
+        }
+        unset($b);
+
+        $buildSeriesList = function (array $defs) use ($seriesBuckets, $buckets): array {
+            $out = [];
+            foreach ($defs as $key => $def) {
+                $map = $seriesBuckets[$key] ?? [];
+                $sumOmzet = round((float) array_sum($map), 2);
+                if (! empty($def['optional']) && $sumOmzet <= 0) {
+                    continue;
+                }
+
+                $points = [];
+                foreach ($buckets as $b) {
+                    $points[] = round((float) ($map[$b['key']] ?? 0.0), 2);
+                }
+
+                $out[] = [
+                    'key' => $key,
+                    'nama' => $def['label'],
+                    'color' => $def['color'],
+                    'total_omzet' => $sumOmzet,
+                    'total_omzet_rp' => rupiah($sumOmzet),
+                    'active_default' => true,
+                    'points' => $points,
+                ];
+            }
+
+            return $out;
+        };
+
+        $modes = [
+            'sumber' => [
+                'label' => 'Total • Agrinas • UMKM',
+                'subtitle' => 'Perbandingan kontribusi komoditas PT. Agrinas Pangan Nusantara vs produk UMKM Lokal terhadap Total Omzet.',
+                'series' => $buildSeriesList([
+                    'total' => ['label' => 'Total Omzet', 'color' => '#134E5E'],
+                    'agrinas' => ['label' => 'Omzet Agrinas', 'color' => '#0284C7'],
+                    'umkm' => ['label' => 'Omzet UMKM', 'color' => '#7C3AED'],
+                ]),
+            ],
+            'wilayah' => [
+                'label' => 'Total • Warga Desa • Luar Desa',
+                'subtitle' => 'Melihat siapa yang paling sering & besar belanjanya: Warga Desa sendiri vs Luar Desa (termasuk Pembeli Umum jika ada).',
+                'series' => $buildSeriesList([
+                    'total' => ['label' => 'Total Omzet', 'color' => '#134E5E'],
+                    'warga_desa' => ['label' => 'Warga Desa', 'color' => '#16A34A'],
+                    'luar_desa' => ['label' => 'Luar Desa', 'color' => '#F59E0B'],
+                    'umum' => ['label' => 'Pembeli Umum', 'color' => '#64748B', 'optional' => true],
+                ]),
+            ],
+            'subsidi' => [
+                'label' => 'Total • Subsidi • Non-Subsidi (+UMKM)',
+                'subtitle' => 'Mengukur ketergantungan gerai pada Barang Subsidi vs daya saing retail umum (Non-Subsidi + seluruh produk UMKM).',
+                'series' => $buildSeriesList([
+                    'total' => ['label' => 'Total Omzet', 'color' => '#134E5E'],
+                    'subsidi' => ['label' => 'Barang Subsidi', 'color' => '#E11D48'],
+                    'non_subsidi' => ['label' => 'Non-Subsidi (Termasuk UMKM)', 'color' => '#0D9488'],
+                ]),
+            ],
+        ];
+
+        $totalSum = round((float) array_sum($seriesBuckets['total'] ?? []), 2);
+        $pctOf = static fn (string $k): float => $totalSum > 0
+            ? round((array_sum($seriesBuckets[$k] ?? []) / $totalSum) * 100, 1)
+            : 0.0;
+
+        $insights = [
+            'total_omzet' => $totalSum,
+            'agrinas_pct' => $pctOf('agrinas'),
+            'umkm_pct' => $pctOf('umkm'),
+            'warga_desa_pct' => $pctOf('warga_desa'),
+            'luar_desa_pct' => $pctOf('luar_desa'),
+            'umum_pct' => $pctOf('umum'),
+            'warga_desa_nota' => $wilayahNotaCounts['warga_desa'],
+            'luar_desa_nota' => $wilayahNotaCounts['luar_desa'],
+            'umum_nota' => $wilayahNotaCounts['umum'],
+            'subsidi_pct' => $pctOf('subsidi'),
+            'non_subsidi_pct' => $pctOf('non_subsidi'),
+        ];
+
+        return [
+            'granularity' => $granularity,
+            'axis_title' => $granularity === 'monthly' ? 'Bulan (Jan–Des)' : 'Hari / Tanggal',
+            'buckets' => $buckets,
+            'series' => $modes['sumber']['series'],
+            'modes' => $modes,
+            'insights' => $insights,
+        ];
+    }
+
+    /**
+     * Seri grafik tren penjualan barang subsidi:
+     * - Rentang <= 62 hari (Bulan Ini / Minggu Ini / Bulan Lalu): Sumbu X = Hari/Tanggal
+     * - Rentang > 62 hari (Tahun Ini / Multi-bulan): Sumbu X = Bulan
+     * Memuat seluruh produk subsidi yang sesuai filter konsumen agar user dapat ON/OFF produk pembanding di UI.
+     */
+    private function buildSubsidiTrendSeries(
+        string $startDate,
+        string $endDate,
+        Collection $subsidiProducts,
+        ?int $selectedProductId,
+        string $segmen,
+        string $wilayah,
+        string $q,
+        ?int $paymentMethodId,
+        string $tipePembayaran,
+        string $rtFilter,
+        string $rwFilter,
+        ?Collection $baseSales = null
+    ): array {
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $startC = Carbon::parse($startDate, $tz)->startOfDay();
+        $endC = Carbon::parse($endDate, $tz)->startOfDay();
+        if ($endC->lt($startC)) {
+            $endC = $startC->copy();
+        }
+
+        $subsidiIds = $subsidiProducts->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        if ($baseSales !== null) {
+            $sales = $baseSales;
+        } else {
+            $salesQuery = Sale::with(['customer', 'items.product.unit'])
+                ->whereBetween('tanggal_transaksi', [$startC->toDateString().' 00:00:00', $endC->toDateString().' 23:59:59'])
+                ->whereHas('items', fn ($iq) => $iq->whereIn('product_id', $subsidiIds ?: [0]));
+
+            if ($paymentMethodId) {
+                $salesQuery->where('payment_method_id', $paymentMethodId);
+            } elseif ($tipePembayaran !== '' && in_array($tipePembayaran, ['tunai', 'non_tunai'], true)) {
+                $salesQuery->where('tipe_pembayaran', $tipePembayaran);
+            }
+
+            $sales = $salesQuery->orderBy('tanggal_transaksi')->get()
+                ->filter(fn (Sale $s) => $this->matchesCustomerFilters($s, $segmen, $wilayah, $rtFilter, $rwFilter))
+                ->values();
+        }
+
+        $needle = mb_strtolower(trim($q));
+        if ($needle !== '') {
+            $sales = $sales->filter(function (Sale $s) use ($needle, $subsidiIds) {
+                $c = $s->customer;
+                $haystack = mb_strtolower(implode(' ', [
+                    $c?->nama_lengkap ?? 'Pembeli Umum',
+                    $c?->asal_wilayah ?? '',
+                    $c ? $c->rt_rw_label : '',
+                    $c?->nama_poktan ?? '',
+                    $s->items->filter(fn ($it) => in_array((int) $it->product_id, $subsidiIds, true))
+                        ->map(fn ($it) => $it->product?->nama ?? '')
+                        ->implode(' '),
+                ]));
+
+                return str_contains($haystack, $needle);
+            })->values();
+        }
+
+        [$granularity, $buckets] = $this->buildTrendBuckets($startC, $endC);
+
+        $bucketTotals = []; // [product_id][bucket_key] => qty
+        foreach ($sales as $sale) {
+            $dt = Carbon::parse($sale->tanggal_transaksi)->timezone($tz);
+            $bKey = $granularity === 'daily' ? $dt->toDateString() : $dt->format('Y-m');
+
+            foreach ($sale->items as $it) {
+                $pid = (int) $it->product_id;
+                if (! in_array($pid, $subsidiIds, true)) {
+                    continue;
+                }
+                $bucketTotals[$pid][$bKey] = ($bucketTotals[$pid][$bKey] ?? 0.0) + (float) $it->qty;
+            }
+        }
+
+        $palette = ['#16A34A', '#134E5E', '#F59E0B', '#0284C7', '#E11D48', '#7C3AED', '#0D9488', '#EA580C'];
+        $series = [];
+        foreach ($subsidiProducts as $idx => $prod) {
+            $pid = (int) $prod->id;
+            $prodMap = $bucketTotals[$pid] ?? [];
+            $sumQty = (float) array_sum($prodMap);
+
+            // Tampilkan produk subsidi yang ada penjualan ATAU sedang dipilih di filter dropdown
+            if ($sumQty <= 0 && (int) $selectedProductId !== $pid) {
+                continue;
+            }
+
+            $points = [];
+            foreach ($buckets as $b) {
+                $points[] = round((float) ($prodMap[$b['key']] ?? 0.0), 2);
+            }
+
+            $series[] = [
+                'product_id' => $pid,
+                'nama' => $prod->nama,
+                'sku' => $prod->sku,
+                'satuan' => $prod->unit?->nama ?? 'unit',
+                'is_pupuk' => (bool) $prod->is_pupuk_subsidi,
+                'color' => $palette[count($series) % count($palette)],
+                'total_qty' => round($sumQty, 2),
+                'total_qty_fmt' => $this->fmtNum($sumQty),
+                'active_default' => $selectedProductId ? ($pid === (int) $selectedProductId) : true,
+                'points' => $points,
+            ];
+        }
+
+        return [
+            'granularity' => $granularity,
+            'axis_title' => $granularity === 'monthly' ? 'Bulan (Jan–Des)' : 'Hari / Tanggal',
+            'selected_product_id' => $selectedProductId,
+            'buckets' => $buckets,
+            'series' => $series,
         ];
     }
 
@@ -434,10 +873,11 @@ class SalesAnalyticsService
         string $kategori = '',
         string $sumber = '',
         string $q = '',
-        string $sort = 'qty_terjual',
+        string $sort = 'total_omzet',
         string $dir = 'desc',
         string $segmenBarang = '',
-        ?int $paymentMethodId = null
+        ?int $paymentMethodId = null,
+        ?int $unitId = null
     ): array {
         $salesQuery = Sale::with(['items.product.unit', 'paymentMethod'])
             ->whereBetween('tanggal_transaksi', [$startDate.' 00:00:00', $endDate.' 23:59:59']);
@@ -471,6 +911,9 @@ class SalesAnalyticsService
                 if ($segmenBarang !== '' && $segKey !== $segmenBarang) {
                     continue;
                 }
+                if ($unitId !== null && (int) $prod->unit_id !== $unitId) {
+                    continue;
+                }
 
                 $qty = (float) $it->qty;
                 $sub = (float) $it->subtotal;
@@ -489,6 +932,7 @@ class SalesAnalyticsService
                         'sumber' => $prod->sumber_barang,
                         'segment_key' => $segKey,
                         'segment_label' => $prod->segment_label,
+                        'unit_id' => $prod->unit_id,
                         'satuan' => $prod->unit?->nama ?? '',
                         'is_subsidi' => (bool) ($prod->is_subsidi || $prod->is_pupuk_subsidi),
                         'thumb' => $prod->thumbnail_url ?: '',
@@ -525,19 +969,27 @@ class SalesAnalyticsService
 
                 return str_contains(mb_strtolower($row['nama'].' '.$row['sku'].' '.$row['barcode'].' '.$row['kategori']), $needle);
             })
-            ->map(function (array $row) use ($totalQtyAll) {
+            ->map(function (array $row) use ($totalQtyAll, $totalOmzetAll) {
                 $row['qty_fmt'] = $this->fmtNum($row['qty_terjual']);
                 $row['omzet_rp'] = rupiah($row['total_omzet']);
                 $row['laba_rp'] = rupiah($row['estimasi_laba']);
-                $row['qty_pct'] = $totalQtyAll > 0 ? round(($row['qty_terjual'] / $totalQtyAll) * 100, 1) : 0;
+                $row['qty_pct'] = $totalQtyAll > 0 ? round(($row['qty_terjual'] / $totalQtyAll) * 100, 1) : 0.0;
+                $row['omzet_pct'] = $totalOmzetAll > 0 ? round(($row['total_omzet'] / $totalOmzetAll) * 100, 1) : 0.0;
 
                 return $row;
             });
 
-        $sortKey = in_array($sort, ['qty_terjual', 'total_omzet', 'frekuensi_nota', 'nama'], true) ? $sort : 'qty_terjual';
+        $sortKey = in_array($sort, ['qty_terjual', 'total_omzet', 'frekuensi_nota', 'nama'], true) ? $sort : 'total_omzet';
         $rows = ($dir === 'asc' ? $rows->sortBy($sortKey) : $rows->sortByDesc($sortKey))->values();
 
-        $topProduct = $rows->sortByDesc('qty_terjual')->first();
+        $top7Omzet = $rows->sortByDesc('total_omzet')->take(7)->values();
+        $top7Qty = $rows->sortByDesc('qty_terjual')->take(7)->values();
+        $top7Freq = $rows->sortByDesc('frekuensi_nota')->take(7)->values();
+
+        $topOmzet = $top7Omzet->first();
+        $topQty = $top7Qty->first();
+        $topFreq = $top7Freq->first();
+        $hasMixedUnits = $rows->pluck('satuan')->filter()->unique()->count() > 1;
 
         $segmentCards = collect($segmentTotals)->map(function (array $st, string $key) use ($totalOmzetAll) {
             $st['key'] = $key;
@@ -550,7 +1002,12 @@ class SalesAnalyticsService
 
         return [
             'rows' => $rows,
-            'topChart' => $rows->sortByDesc('qty_terjual')->take(8)->values(),
+            'topChart' => $top7Omzet,
+            'topCharts' => [
+                'omzet' => $top7Omzet,
+                'qty' => $top7Qty,
+                'freq' => $top7Freq,
+            ],
             'summary' => [
                 'total_jenis' => $rows->count(),
                 'total_qty' => $totalQtyAll,
@@ -558,14 +1015,19 @@ class SalesAnalyticsService
                 'total_omzet' => $totalOmzetAll,
                 'total_omzet_rp' => rupiah($totalOmzetAll),
                 'total_laba_rp' => rupiah((float) $rows->sum('estimasi_laba')),
-                'top_product_nama' => $topProduct['nama'] ?? '-',
-                'top_product_qty' => isset($topProduct) ? ($topProduct['qty_fmt'].' '.$topProduct['satuan']) : '-',
+                'has_mixed_units' => $hasMixedUnits,
+                'top_product_nama' => $topOmzet['nama'] ?? '-',
+                'top_product_omzet' => $topOmzet['omzet_rp'] ?? rupiah(0),
+                'top_product_qty' => isset($topQty) ? ($topQty['qty_fmt'].' '.$topQty['satuan']) : '-',
+                'top_qty_nama' => $topQty['nama'] ?? '-',
+                'top_freq_nama' => $topFreq['nama'] ?? '-',
+                'top_freq_count' => (int) ($topFreq['frekuensi_nota'] ?? 0),
                 'segments' => $segmentCards,
             ],
         ];
     }
 
-    public function matchesCustomerFilters(Sale $sale, string $segmen, string $wilayah): bool
+    public function matchesCustomerFilters(Sale $sale, string $segmen, string $wilayah, string $rtFilter = '', string $rwFilter = ''): bool
     {
         $cust = $sale->customer;
 
@@ -586,6 +1048,13 @@ class SalesAnalyticsService
             return false;
         }
         if ($wilayah === 'umum' && $cust !== null) {
+            return false;
+        }
+
+        if ($rtFilter !== '' && (! $cust || \App\Models\Customer::normalizeRtRw($cust->rt) !== $rtFilter)) {
+            return false;
+        }
+        if ($rwFilter !== '' && (! $cust || \App\Models\Customer::normalizeRtRw($cust->rw) !== $rwFilter)) {
             return false;
         }
 

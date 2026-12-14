@@ -12,17 +12,24 @@
             this.detailOpen = true;
         },
         form: {
-            nama_lengkap: '', asal_wilayah: 'Warga Desa', no_whatsapp: '',
+            nama_lengkap: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '',
             nik: '', kk: '', alamat_singkat: '',
             is_anggota_koperasi: false, tanggal_bergabung: '', nomor_anggota: '',
             is_petani_erdkk: false, nama_poktan: '', no_reg_erdkk: '', luas_lahan_ha: '', kuota_pupuk_kg: '',
             dokumen_petani: []
         },
+        padRtRw(val) {
+            const digits = String(val || '').replace(/\D/g, '').slice(0, 3);
+            if (!digits) return '';
+            const num = parseInt(digits, 10);
+            if (!num || num < 1) return '';
+            return String(num).padStart(3, '0');
+        },
         openAdd() {
             this.editMode = false;
             this.actionUrl = '{{ route('master.konsumen.store') }}';
             this.form = {
-                nama_lengkap: '', asal_wilayah: 'Warga Desa', no_whatsapp: '',
+                nama_lengkap: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '',
                 nik: '', kk: '', alamat_singkat: '',
                 is_anggota_koperasi: false, tanggal_bergabung: '', nomor_anggota: '',
                 is_petani_erdkk: false, nama_poktan: '', no_reg_erdkk: '', luas_lahan_ha: '', kuota_pupuk_kg: '',
@@ -36,6 +43,8 @@
             this.form = {
                 nama_lengkap: c.nama_lengkap,
                 asal_wilayah: c.asal_wilayah,
+                rt: this.padRtRw(c.rt || ''),
+                rw: this.padRtRw(c.rw || ''),
                 no_whatsapp: c.no_whatsapp || '',
                 nik: '',
                 kk: '',
@@ -74,7 +83,12 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
             @if(kdkmp_can('master', 'can_export'))
-                <a href="{{ route('master.export', array_merge(['type' => 'warga'], array_filter(request()->only(['q', 'asal_wilayah', 'status_khusus']), fn($v) => $v !== null && $v !== ''))) }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold transition">
+                <a href="{{ route('master.konsumen.print', array_filter(request()->only(['q', 'asal_wilayah', 'status_khusus', 'rt', 'rw']), fn($v) => $v !== null && $v !== '')) }}"
+                   target="_blank"
+                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold transition">
+                    🖨️ Cetak Rekap RT/RW
+                </a>
+                <a href="{{ route('master.export', array_merge(['type' => 'warga'], array_filter(request()->only(['q', 'asal_wilayah', 'status_khusus', 'rt', 'rw']), fn($v) => $v !== null && $v !== ''))) }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold transition">
                     📊 Export .xlsx
                 </a>
             @endif
@@ -93,13 +107,25 @@
         </div>
     </div>
 
-    <form method="GET" action="{{ route('master.index') }}" class="grid sm:grid-cols-4 gap-3 mb-4">
+    <form method="GET" action="{{ route('master.index') }}" class="grid sm:grid-cols-6 gap-2.5 mb-4">
         <input type="hidden" name="tab" value="konsumen">
-        <input type="text" name="q" value="{{ request('q') }}" placeholder="Cari nama, WA, Poktan, atau NIK lengkap..." class="sm:col-span-2 rounded-xl border border-slate-200 px-3.5 py-2 text-xs">
+        <input type="text" name="q" value="{{ request('q') }}" placeholder="Cari nama, WA, Poktan, RT/RW, atau NIK..." class="sm:col-span-2 rounded-xl border border-slate-200 px-3.5 py-2 text-xs">
         <select name="asal_wilayah" onchange="this.form.submit()" class="rounded-xl border border-slate-200 px-3 py-2 text-xs">
             <option value="">Semua Asal Wilayah</option>
             <option value="Warga Desa" @selected(request('asal_wilayah') === 'Warga Desa')>Warga Desa</option>
             <option value="Luar Desa" @selected(request('asal_wilayah') === 'Luar Desa')>Luar Desa</option>
+        </select>
+        <select name="rt" onchange="this.form.submit()" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono">
+            <option value="">Semua RT</option>
+            @foreach($rtOptions ?? [] as $rtOpt)
+                <option value="{{ $rtOpt }}" @selected(request('rt') === $rtOpt)>RT {{ $rtOpt }}</option>
+            @endforeach
+        </select>
+        <select name="rw" onchange="this.form.submit()" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono">
+            <option value="">Semua RW</option>
+            @foreach($rwOptions ?? [] as $rwOpt)
+                <option value="{{ $rwOpt }}" @selected(request('rw') === $rwOpt)>RW {{ $rwOpt }}</option>
+            @endforeach
         </select>
         <select name="status_khusus" onchange="this.form.submit()" class="rounded-xl border border-slate-200 px-3 py-2 text-xs">
             <option value="">Semua Status</option>
@@ -115,6 +141,7 @@
                     <th class="px-3 py-3 text-center w-10">No</th>
                     <x-sort-th column="nama_lengkap" label="Nama Lengkap" />
                     <x-sort-th column="asal_wilayah" label="Wilayah" />
+                    <x-sort-th column="rt" label="RT / RW" />
                     <th class="px-3.5 py-3 text-left">NIK / No. KK (Tersamar)</th>
                     <th class="px-3.5 py-3 text-left">Status Keanggotaan & e-RDKK</th>
                     <th class="px-3.5 py-3 text-center">Aksi</th>
@@ -123,10 +150,14 @@
             <tbody class="divide-y divide-slate-100">
                 @forelse($customers as $i => $c)
                     @php
+                        $rtRwLabel = $c->rt_rw_label;
                         $cDetail = [
                             'id' => $c->id,
                             'nama_lengkap' => $c->nama_lengkap,
                             'asal_wilayah' => $c->asal_wilayah,
+                            'rt' => $c->rt ?: '-',
+                            'rw' => $c->rw ?: '-',
+                            'rt_rw_label' => $rtRwLabel,
                             'no_whatsapp' => $c->no_whatsapp ?: '-',
                             'alamat_singkat' => $c->alamat_singkat ?: '-',
                             'nik_masked' => $c->nik_masked ?: '-',
@@ -153,6 +184,13 @@
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $c->asal_wilayah === 'Warga Desa' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">
                                 {{ $c->asal_wilayah }}
                             </span>
+                        </td>
+                        <td class="px-3.5 py-2.5 font-mono text-[11px] whitespace-nowrap">
+                            @if($rtRwLabel !== '-')
+                                <span class="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900 font-bold">{{ $rtRwLabel }}</span>
+                            @else
+                                <span class="text-slate-400">-</span>
+                            @endif
                         </td>
                         <td class="px-3.5 py-2.5 font-mono text-[11px]">
                             <div>NIK: {{ $c->nik_masked ?: '-' }}</div>
@@ -231,9 +269,44 @@
                         <label class="block text-xs font-bold mb-1">No. WhatsApp</label>
                         <input type="text" name="no_whatsapp" x-model="form.no_whatsapp" placeholder="08..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
                     </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">Alamat Singkat (RT/RW/Dusun)</label>
-                        <input type="text" name="alamat_singkat" x-model="form.alamat_singkat" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs font-bold mb-1">
+                                RT (3 Digit) <span x-show="form.asal_wilayah === 'Warga Desa'" class="text-rose-600">*</span>
+                            </label>
+                            <input type="text"
+                                   name="rt"
+                                   maxlength="3"
+                                   inputmode="numeric"
+                                   pattern="(?!000)\d{3}"
+                                   :required="form.asal_wilayah === 'Warga Desa'"
+                                   x-model="form.rt"
+                                   @blur="form.rt = padRtRw(form.rt)"
+                                   placeholder="001"
+                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold mb-1">
+                                RW (3 Digit) <span x-show="form.asal_wilayah === 'Warga Desa'" class="text-rose-600">*</span>
+                            </label>
+                            <input type="text"
+                                   name="rw"
+                                   maxlength="3"
+                                   inputmode="numeric"
+                                   pattern="(?!000)\d{3}"
+                                   :required="form.asal_wilayah === 'Warga Desa'"
+                                   x-model="form.rw"
+                                   @blur="form.rw = padRtRw(form.rw)"
+                                   placeholder="005"
+                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono">
+                        </div>
+                        <p class="col-span-2 text-[10.5px] text-slate-500 -mt-1">
+                            Format 3 digit standar KTP &amp; Dukcapil: <code class="px-1 bg-slate-100 rounded">001</code>–<code class="px-1 bg-slate-100 rounded">999</code> (cth: RT 001 / RW 005).
+                        </p>
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-bold mb-1">Alamat / Dusun / Jalan</label>
+                        <input type="text" name="alamat_singkat" x-model="form.alamat_singkat" placeholder="Dusun Krajan / Jl. Merdeka..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
                     </div>
                     <div>
                         <label class="block text-xs font-bold mb-1">NIK (16 Digit — Opsional, Enkripsi AES-256)</label>
@@ -353,7 +426,11 @@
                         <div class="font-semibold text-slate-700" x-text="detailData.no_whatsapp"></div>
                     </div>
                     <div>
-                        <div class="text-slate-400 text-[11px]">Alamat Singkat</div>
+                        <div class="text-slate-400 text-[11px]">RT / RW (Standar Dukcapil)</div>
+                        <div class="font-mono font-bold text-sky-800" x-text="detailData.rt_rw_label || '-'"></div>
+                    </div>
+                    <div>
+                        <div class="text-slate-400 text-[11px]">Alamat / Dusun</div>
                         <div class="font-semibold text-slate-700" x-text="detailData.alamat_singkat"></div>
                     </div>
                     <div>

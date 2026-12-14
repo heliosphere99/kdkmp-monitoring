@@ -18,12 +18,15 @@
         },
         editMode: false,
         actionUrl: '{{ route('master.produk.store') }}',
+        supplierOptions: @js($suppliersForProduct ?? []),
         form: {
             id: '',
             sku: '',
             barcode: '',
             nama: '',
             sumber_barang: 'AGRINAS',
+            supplier_id: '',
+            supplier_label: '',
             kategori: 'Sembako',
             is_subsidi: false,
             tanpa_kadaluarsa: false,
@@ -46,7 +49,7 @@
             this.editMode = false;
             this.actionUrl = '{{ route('master.produk.store') }}';
             this.form = {
-                id: '', sku: '', barcode: '', nama: '', sumber_barang: 'AGRINAS', kategori: 'Sembako', is_subsidi: false, tanpa_kadaluarsa: false,
+                id: '', sku: '', barcode: '', nama: '', sumber_barang: 'AGRINAS', supplier_id: '', supplier_label: '', kategori: 'Sembako', is_subsidi: false, tanpa_kadaluarsa: false,
                 unit_id: '{{ $units->first()?->id ?? '' }}', keterangan_kemasan: '',
                 isi_konversi: 1, satuan_kecil_info: '', is_gas_lpg: false, ukuran_gas: '3 kg',
                 is_pupuk_subsidi: false, harga_beli: '', harga_jual: 0, stok_gudang: 0, stok_jual: 0,
@@ -57,12 +60,15 @@
         openEdit(p) {
             this.editMode = true;
             this.actionUrl = window.appUrl(`/master/produk/${p.id}`);
+            const supOpt = p.supplier_id ? this.supplierOptions.find(s => String(s.code) === String(p.supplier_id)) : null;
             this.form = {
                 id: p.id,
                 sku: p.sku,
                 barcode: p.barcode || '',
                 nama: p.nama,
                 sumber_barang: p.sumber_barang,
+                supplier_id: p.supplier_id ? String(p.supplier_id) : '',
+                supplier_label: p.supplier?.nama || (supOpt ? supOpt.name : ''),
                 kategori: p.kategori || 'Sembako',
                 is_subsidi: !!p.is_subsidi,
                 tanpa_kadaluarsa: !!p.tanpa_kadaluarsa,
@@ -127,6 +133,16 @@
         stopScanner() {
             try { window.Quagga && window.Quagga.stop(); } catch (e) {}
             this.scannerOpen = false;
+        },
+        onSupplierPicked() {
+            if (!this.form.supplier_id) return;
+            const sup = this.supplierOptions.find(s => String(s.code) === String(this.form.supplier_id));
+            if (!sup) return;
+            if (sup.is_umkm) {
+                this.form.sumber_barang = 'UMKM';
+            } else if (sup.kategori === 'AGRINAS') {
+                this.form.sumber_barang = 'AGRINAS';
+            }
         }
     }"
     class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5"
@@ -194,6 +210,12 @@
             <option value="pupuk" @selected(request('khusus') === 'pupuk')>Pupuk Bersubsidi</option>
             <option value="kritis" @selected(request('khusus') === 'kritis')>Stok Kritis / Menipis</option>
         </select>
+        <select name="supplier_id" onchange="this.form.submit()" class="rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#134E5E]">
+            <option value="">Semua Penyalur / Mitra</option>
+            @foreach($suppliersForProduct ?? [] as $spOpt)
+                <option value="{{ $spOpt['code'] }}" @selected((string) request('supplier_id') === (string) $spOpt['code'])>{{ $spOpt['name'] }}</option>
+            @endforeach
+        </select>
     </form>
 
     <!-- Data Table -->
@@ -232,6 +254,7 @@
                             'barcode' => $p->barcode ?: '-',
                             'qr_payload' => $p->qr_payload ?: "KDKMP|{$p->sku}",
                             'sumber_barang' => $p->sumber_barang,
+                            'supplier_nama' => $p->supplier?->nama ?: '-',
                             'is_subsidi' => (bool) $p->is_subsidi,
                             'is_gas_lpg' => (bool) $p->is_gas_lpg,
                             'ukuran_gas' => $p->ukuran_gas ?: '-',
@@ -286,6 +309,14 @@
                         </td>
                         <td class="px-3.5 py-2.5">
                             <div class="font-bold text-slate-800">{{ $p->nama }}</div>
+                            @if($p->supplier)
+                                <div class="text-[10px] font-semibold text-indigo-700 mt-0.5">
+                                    Penyalur: {{ $p->supplier->nama }}
+                                    @if($p->supplier->umkm)
+                                        <span class="px-1 rounded bg-indigo-50 border border-indigo-200">UMKM</span>
+                                    @endif
+                                </div>
+                            @endif
                             @if($p->keterangan_kemasan)
                                 <div class="text-[11px] text-slate-500">{{ $p->keterangan_kemasan }}</div>
                             @endif
@@ -389,6 +420,18 @@
                             <option value="AGRINAS">AGRINAS / Komoditas Subsidi</option>
                             <option value="UMKM">UMKM / Non-POS</option>
                         </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Penyalur / Pemasok UMKM (Select2)</label>
+                        <x-select2-wilayah
+                            codeModel="form.supplier_id"
+                            nameModel="form.supplier_label"
+                            codeInput="supplier_id"
+                            nameInput=""
+                            optionsExpr="supplierOptions"
+                            placeholder="-- Cari & Pilih Penyalur / UMKM --"
+                            onChange="onSupplierPicked()"
+                        />
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Jenis / Kategori Barang</label>
@@ -567,6 +610,10 @@
                 </div>
 
                 <div class="grid sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                    <div>
+                        <div class="text-slate-400 text-[11px]">Penyalur / Pemasok</div>
+                        <div class="font-bold text-indigo-700" x-text="detailData.supplier_nama || '-'"></div>
+                    </div>
                     <div>
                         <div class="text-slate-400 text-[11px]">Satuan Utama</div>
                         <div class="font-bold text-slate-800" x-text="detailData.satuan"></div>

@@ -54,6 +54,24 @@
                     </select>
                 </div>
                 <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">RT</label>
+                    <select name="rt" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono">
+                        <option value="">Semua RT</option>
+                        @foreach($rtOptions ?? [] as $rtOpt)
+                            <option value="{{ $rtOpt }}" @selected(request('rt') === $rtOpt)>RT {{ $rtOpt }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">RW</label>
+                    <select name="rw" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono">
+                        <option value="">Semua RW</option>
+                        @foreach($rwOptions ?? [] as $rwOpt)
+                            <option value="{{ $rwOpt }}" @selected(request('rw') === $rwOpt)>RW {{ $rwOpt }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
                     <label class="block text-[11px] font-bold text-slate-600 mb-1">Urutkan</label>
                     <select name="rank_by" class="rounded-xl border border-slate-200 px-3 py-2 text-xs">
                         <option value="omzet" @selected(request('rank_by', 'omzet') === 'omzet')>Total Belanja (Rp)</option>
@@ -156,6 +174,24 @@
                         <option value="">Semua Wilayah</option>
                         <option value="Warga Desa" @selected(request('asal_wilayah') === 'Warga Desa')>Warga Desa</option>
                         <option value="Luar Desa" @selected(request('asal_wilayah') === 'Luar Desa')>Luar Desa</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">RT</label>
+                    <select name="rt" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono">
+                        <option value="">Semua RT</option>
+                        @foreach($rtOptions ?? [] as $rtOpt)
+                            <option value="{{ $rtOpt }}" @selected(request('rt') === $rtOpt)>RT {{ $rtOpt }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">RW</label>
+                    <select name="rw" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono">
+                        <option value="">Semua RW</option>
+                        @foreach($rwOptions ?? [] as $rwOpt)
+                            <option value="{{ $rwOpt }}" @selected(request('rw') === $rwOpt)>RW {{ $rwOpt }}</option>
+                        @endforeach
                     </select>
                 </div>
                 <div>
@@ -313,14 +349,47 @@
             </table>
         </div>
     @elseif($tab === 'peringkat')
+        @if(!empty($peringkatRtRwRecap) && $peringkatRtRwRecap->count() > 0)
+            <div class="mb-4 rounded-xl border border-slate-200 p-3.5 bg-slate-50/50">
+                <div class="text-xs font-extrabold text-[#134E5E] mb-2">Rekap Belanja &amp; Kunjungan per RT / RW (Standar 3 Digit Dukcapil)</div>
+                <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                    <table class="w-full text-xs simkop-table">
+                        <thead>
+                            <tr>
+                                <th class="px-3 py-2 text-left">RT / RW</th>
+                                <th class="px-3 py-2 text-left">Wilayah</th>
+                                <th class="px-3 py-2 text-center">Jumlah Konsumen</th>
+                                <th class="px-3 py-2 text-center">Frekuensi</th>
+                                <th class="px-3 py-2 text-center">Total Item</th>
+                                <th class="px-3 py-2 text-right">Total Belanja (Rp)</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach($peringkatRtRwRecap as $rec)
+                                <tr>
+                                    <td class="px-3 py-1.5 font-mono font-bold text-sky-900">{{ $rec['label'] }}</td>
+                                    <td class="px-3 py-1.5">{{ $rec['wilayah'] }}</td>
+                                    <td class="px-3 py-1.5 text-center">{{ $rec['konsumen'] }} org</td>
+                                    <td class="px-3 py-1.5 text-center font-bold">{{ $rec['frekuensi'] }}x</td>
+                                    <td class="px-3 py-1.5 text-center">{{ $rec['total_qty'] }}</td>
+                                    <td class="px-3 py-1.5 text-right font-extrabold text-[#16A34A]">{{ rupiah($rec['total_belanja']) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+
         <div class="overflow-x-auto rounded-xl border border-slate-200">
             <table class="w-full text-xs simkop-table">
-                <thead><tr><th class="px-3 py-2.5 text-center">Rank</th><th class="px-3 py-2.5 text-left">Nama Konsumen / Anggota</th><th class="px-3 py-2.5 text-left">Wilayah & Status</th><th class="px-3 py-2.5 text-center">Frekuensi</th><th class="px-3 py-2.5 text-center">Total Item</th><th class="px-3 py-2.5 text-right">Total Belanja (Rp)</th><th class="px-3 py-2.5 text-left">Komoditas Favorit</th></tr></thead>
+                <thead><tr><th class="px-3 py-2.5 text-center">Rank</th><th class="px-3 py-2.5 text-left">Nama Konsumen / Anggota</th><th class="px-3 py-2.5 text-left">RT / RW</th><th class="px-3 py-2.5 text-left">Wilayah & Status</th><th class="px-3 py-2.5 text-center">Frekuensi</th><th class="px-3 py-2.5 text-center">Total Item</th><th class="px-3 py-2.5 text-right">Total Belanja (Rp)</th><th class="px-3 py-2.5 text-left">Komoditas Favorit</th></tr></thead>
                 <tbody class="divide-y divide-slate-100">
                     @foreach($rankings as $idx => $rk)
                         <tr>
                             <td class="px-3 py-2 text-center font-extrabold">#{{ $idx + 1 }}</td>
                             <td class="px-3 py-2 font-bold">{{ $rk['nama'] }}</td>
+                            <td class="px-3 py-2 font-mono text-[11px] font-bold text-sky-900">{{ $rk['rt_rw'] ?? '-' }}</td>
                             <td class="px-3 py-2">{{ $rk['wilayah'] }} @if($rk['is_anggota'])<span class="px-1.5 py-0.5 rounded bg-teal-50 text-[#134E5E] text-[10px]">Anggota</span>@endif @if($rk['is_petani'])<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px]">Petani</span>@endif</td>
                             <td class="px-3 py-2 text-center font-bold">{{ $rk['frekuensi'] }}x</td>
                             <td class="px-3 py-2 text-center">{{ $rk['total_qty'] }}</td>

@@ -214,19 +214,21 @@ class ReportController extends Controller
                 $r++;
             }
         } elseif ($tab === 'peringkat') {
-            $headers = ['Peringkat', 'Nama Konsumen', 'Asal Wilayah', 'Anggota', 'Petani', 'Frekuensi', 'Total Qty', 'Total Belanja (Rp)', 'Komoditas Favorit'];
+            $headers = ['Peringkat', 'Nama Konsumen', 'Asal Wilayah', 'RT', 'RW', 'Anggota', 'Petani', 'Frekuensi', 'Total Qty', 'Total Belanja (Rp)', 'Komoditas Favorit'];
             foreach ($headers as $i => $h) $sheet->setCellValue([$i + 1, 1], $h);
             $r = 2;
             foreach ($data['rankings'] as $idx => $rk) {
                 $sheet->setCellValue([1, $r], $idx + 1);
                 $sheet->setCellValue([2, $r], $rk['nama']);
                 $sheet->setCellValue([3, $r], $rk['wilayah']);
-                $sheet->setCellValue([4, $r], $rk['is_anggota'] ? 'Ya' : 'Tidak');
-                $sheet->setCellValue([5, $r], $rk['is_petani'] ? 'Ya' : 'Tidak');
-                $sheet->setCellValue([6, $r], $rk['frekuensi']);
-                $sheet->setCellValue([7, $r], $rk['total_qty']);
-                $sheet->setCellValue([8, $r], $rk['total_belanja']);
-                $sheet->setCellValue([9, $r], $rk['favorit']);
+                $sheet->setCellValueExplicit([4, $r], (string) ($rk['rt'] ?: '-'), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([5, $r], (string) ($rk['rw'] ?: '-'), DataType::TYPE_STRING);
+                $sheet->setCellValue([6, $r], $rk['is_anggota'] ? 'Ya' : 'Tidak');
+                $sheet->setCellValue([7, $r], $rk['is_petani'] ? 'Ya' : 'Tidak');
+                $sheet->setCellValue([8, $r], $rk['frekuensi']);
+                $sheet->setCellValue([9, $r], $rk['total_qty']);
+                $sheet->setCellValue([10, $r], $rk['total_belanja']);
+                $sheet->setCellValue([11, $r], $rk['favorit']);
                 $r++;
             }
         } elseif ($tab === 'stok') {
@@ -273,19 +275,21 @@ class ReportController extends Controller
                 $r++;
             }
         } elseif ($tab === 'subsidi') {
-            $headers = ['No', 'Nama Konsumen', 'Asal Wilayah', 'Anggota', 'Petani e-RDKK', 'Jumlah Transaksi', 'Total Qty Subsidi', 'Total Nilai (Rp)', 'Rincian Barang Diterima'];
+            $headers = ['No', 'Nama Konsumen', 'Asal Wilayah', 'RT', 'RW', 'Anggota', 'Petani e-RDKK', 'Jumlah Transaksi', 'Total Qty Subsidi', 'Total Nilai (Rp)', 'Rincian Barang Diterima'];
             foreach ($headers as $i => $h) $sheet->setCellValue([$i + 1, 1], $h);
             $r = 2;
             foreach ($data['subsidiRows'] as $idx => $row) {
                 $sheet->setCellValue([1, $r], $idx + 1);
                 $sheet->setCellValue([2, $r], $row['nama']);
                 $sheet->setCellValue([3, $r], $row['wilayah']);
-                $sheet->setCellValue([4, $r], $row['is_anggota'] ? 'Ya' : 'Tidak');
-                $sheet->setCellValue([5, $r], $row['is_petani'] ? 'Ya' : 'Tidak');
-                $sheet->setCellValue([6, $r], $row['jumlah_transaksi']);
-                $sheet->setCellValue([7, $r], (float) $row['total_qty']);
-                $sheet->setCellValue([8, $r], (float) $row['total_belanja']);
-                $sheet->setCellValue([9, $r], $row['items_summary']);
+                $sheet->setCellValueExplicit([4, $r], (string) (($row['rt'] ?? '') ?: '-'), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([5, $r], (string) (($row['rw'] ?? '') ?: '-'), DataType::TYPE_STRING);
+                $sheet->setCellValue([6, $r], $row['is_anggota'] ? 'Ya' : 'Tidak');
+                $sheet->setCellValue([7, $r], $row['is_petani'] ? 'Ya' : 'Tidak');
+                $sheet->setCellValue([8, $r], $row['jumlah_transaksi']);
+                $sheet->setCellValue([9, $r], (float) $row['total_qty']);
+                $sheet->setCellValue([10, $r], (float) $row['total_belanja']);
+                $sheet->setCellValue([11, $r], $row['items_summary']);
                 $r++;
             }
         }
@@ -370,6 +374,12 @@ class ReportController extends Controller
             if ($w = $request->query('asal_wilayah')) {
                 $custQuery->where('asal_wilayah', $w);
             }
+            if ($rtFilter = Customer::normalizeRtRw((string) $request->query('rt', ''))) {
+                $custQuery->where('rt', $rtFilter);
+            }
+            if ($rwFilter = Customer::normalizeRtRw((string) $request->query('rw', ''))) {
+                $custQuery->where('rw', $rwFilter);
+            }
             if ($request->query('only_anggota') === '1') {
                 $custQuery->where('is_anggota_koperasi', true);
             }
@@ -399,6 +409,9 @@ class ReportController extends Controller
                     'id' => $c->id,
                     'nama' => $c->nama_lengkap,
                     'wilayah' => $c->asal_wilayah,
+                    'rt' => $c->rt ?: '',
+                    'rw' => $c->rw ?: '',
+                    'rt_rw' => $c->rt_rw_label,
                     'is_anggota' => $c->is_anggota_koperasi,
                     'is_petani' => $c->is_petani_erdkk,
                     'frekuensi' => $sales->count(),
@@ -410,6 +423,24 @@ class ReportController extends Controller
 
             $sortBy = $request->query('rank_by', 'omzet') === 'frekuensi' ? 'frekuensi' : 'total_belanja';
             $out['rankings'] = $rankings->sortByDesc($sortBy)->values();
+            $out['rtOptions'] = Customer::whereNotNull('rt')->where('rt', '!=', '')->distinct()->orderBy('rt')->pluck('rt');
+            $out['rwOptions'] = Customer::whereNotNull('rw')->where('rw', '!=', '')->distinct()->orderBy('rw')->pluck('rw');
+            $out['peringkatRtRwRecap'] = $out['rankings']
+                ->groupBy(fn (array $r) => ($r['rw'] ?: 'ZZZ').'|'.($r['rt'] ?: 'ZZZ').'|'.$r['wilayah'])
+                ->sortKeys()
+                ->map(function ($grp) {
+                    $first = $grp->first();
+                    $hasRtRw = ($first['rt'] ?? '') !== '' || ($first['rw'] ?? '') !== '';
+
+                    return [
+                        'label' => $hasRtRw ? $first['rt_rw'] : ($first['wilayah'] ?: 'Tanpa RT/RW'),
+                        'wilayah' => $first['wilayah'],
+                        'konsumen' => $grp->count(),
+                        'frekuensi' => (int) $grp->sum('frekuensi'),
+                        'total_qty' => (float) $grp->sum('total_qty'),
+                        'total_belanja' => (float) $grp->sum('total_belanja'),
+                    ];
+                })->values();
         } elseif ($tab === 'stok') {
             $out['products'] = Product::with('unit')->where('is_active', true)->orderBy('nama')->get();
             $out['batches'] = ProductBatch::with('product')->where('qty_sisa', '>', 0)->orderBy('expired_date')->get();
@@ -500,12 +531,18 @@ class ReportController extends Controller
             $segmen = (string) $request->query('status_konsumen', '');
             $wilayah = (string) $request->query('asal_wilayah', '');
             $pmId = $request->filled('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+            $rtFilter = Customer::normalizeRtRw((string) $request->query('rt', '')) ?? '';
+            $rwFilter = Customer::normalizeRtRw((string) $request->query('rw', '')) ?? '';
             $q = trim((string) $request->query('q', ''));
 
-            $res = $analytics->buildSubsidiDistribution($startDate, $endDate, $productId, $segmen, $wilayah, $q, $pmId);
+            $res = $analytics->buildSubsidiDistribution($startDate, $endDate, $productId, $segmen, $wilayah, $q, $pmId, '', $rtFilter, $rwFilter);
             $out['paymentMethods'] = PaymentMethod::where('is_active', true)->orderBy('tipe')->orderBy('nama')->get();
+            $out['rtOptions'] = Customer::whereNotNull('rt')->where('rt', '!=', '')->distinct()->orderBy('rt')->pluck('rt');
+            $out['rwOptions'] = Customer::whereNotNull('rw')->where('rw', '!=', '')->distinct()->orderBy('rw')->pluck('rw');
             $out['subsidiProducts'] = $res['subsidiProducts'];
             $out['subsidiRows'] = $res['rows'];
+            $out['subsidiRtRwRecap'] = $res['rtRwRecap'];
+            $out['subsidiTrendChart'] = $res['trendChart'];
             $out['subsidiPaginated'] = $analytics->paginateCollection($res['rows'], $perPage, $request);
             $out['subsidiProductChart'] = $res['productChart'];
             $out['subsidiWilayahChart'] = $res['wilayahChart'];

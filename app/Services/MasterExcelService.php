@@ -350,11 +350,20 @@ class MasterExcelService
                     ->orWhere('no_whatsapp', 'like', "%{$q}%")
                     ->orWhere('nomor_anggota', 'like', "%{$q}%")
                     ->orWhere('nama_poktan', 'like', "%{$q}%")
+                    ->orWhere('alamat_singkat', 'like', "%{$q}%")
+                    ->orWhere('rt', 'like', "%{$q}%")
+                    ->orWhere('rw', 'like', "%{$q}%")
                     ->orWhere('nik_hash', $hash);
             });
         }
         if ($wilayah = $request->query('asal_wilayah')) {
             $query->where('asal_wilayah', $wilayah);
+        }
+        if ($rtFilter = Customer::normalizeRtRw((string) $request->query('rt', ''))) {
+            $query->where('rt', $rtFilter);
+        }
+        if ($rwFilter = Customer::normalizeRtRw((string) $request->query('rw', ''))) {
+            $query->where('rw', $rwFilter);
         }
         if ($status = $request->query('status_khusus')) {
             if ($status === 'anggota') {
@@ -364,7 +373,11 @@ class MasterExcelService
             }
         }
 
-        $customers = $query->orderBy('nama_lengkap')->get();
+        $customers = $query
+            ->orderBy('rw')
+            ->orderBy('rt')
+            ->orderBy('nama_lengkap')
+            ->get();
 
         $headers = [
             'nama_lengkap',
@@ -383,7 +396,9 @@ class MasterExcelService
         foreach ($customers as $c) {
             $nikPlain = $this->crypto->decrypt($c->nik_encrypted) ?: (string) ($c->nik_masked ?? '');
             $kkPlain = $this->crypto->decrypt($c->kk_encrypted) ?: (string) ($c->kk_masked ?? '');
-            [$rt, $rw, $cleanAlamat] = $this->splitRtRwFromAddress((string) ($c->alamat_singkat ?? ''));
+            [$parsedRt, $parsedRw, $cleanAlamat] = Customer::extractRtRwFromText((string) ($c->alamat_singkat ?? ''));
+            $rt = Customer::normalizeRtRw($c->rt) ?? $parsedRt ?? '';
+            $rw = Customer::normalizeRtRw($c->rw) ?? $parsedRw ?? '';
 
             $kategoriPenerima = match (true) {
                 $c->is_anggota_koperasi && $c->is_petani_erdkk => 'Anggota Koperasi & Petani e-RDKK',
@@ -502,8 +517,8 @@ class MasterExcelService
             'nik *',
             'no_kk',
             'no_hp',
-            'rt',
-            'rw',
+            'rt *',
+            'rw *',
             'alamat',
             'kategori_penerima',
             'status_aktif',
@@ -516,8 +531,8 @@ class MasterExcelService
                 '3328105408850001',
                 '3328101205100003',
                 '081234567890',
-                '02',
-                '01',
+                '001',
+                '005',
                 'Dusun Krajan Desa Lawatan',
                 'Anggota Koperasi',
                 'Aktif',
@@ -528,8 +543,8 @@ class MasterExcelService
                 '3328111503800004',
                 '3328110809120007',
                 '085612345678',
-                '04',
-                '03',
+                '004',
+                '012',
                 'Jl. Merdeka No. 18 Desa Sebelah',
                 'Umum',
                 'Aktif',
@@ -544,7 +559,7 @@ class MasterExcelService
             headers: $headers,
             rows: $exampleRows,
             textColumnIndexes: [3, 4, 5, 6, 7], // nik, no_kk, no_hp, rt, rw
-            mandatoryColumnIndexes: [1, 2, 3],
+            mandatoryColumnIndexes: [1, 2, 3, 6, 7],
             currencyColumnIndexes: [],
             preformatRows: 250
         );
@@ -556,9 +571,9 @@ class MasterExcelService
             ['nik *', 'WAJIB', 'WAJIB Format Text (@) dan tepat 16 digit angka tanpa spasi/tanda baca.', '3328105408850001'],
             ['no_kk', 'Opsional', 'Format Text (@), tepat 16 digit angka jika diisi.', '3328101205100003'],
             ['no_hp', 'Opsional', 'Format Text (@), nomor HP/WhatsApp aktif (contoh: 081234567890).', '081234567890'],
-            ['rt', 'Opsional', 'Nomor RT (misal 01 atau 02).', '02'],
-            ['rw', 'Opsional', 'Nomor RW (misal 01 atau 03).', '01'],
-            ['alamat', 'Wajib utk Luar', 'Wajib diisi apabila jenis_warga = Warga Luar. Untuk Warga Desa otomatis digabung dengan RT/RW.', 'Dusun Krajan Desa Lawatan'],
+            ['rt *', 'Wajib (Warga Desa)', 'Format Text (@) 3 digit standar KTP & Dukcapil (001–999, contoh: 001 atau 004).', '001'],
+            ['rw *', 'Wajib (Warga Desa)', 'Format Text (@) 3 digit standar KTP & Dukcapil (001–999, contoh: 005 atau 012).', '005'],
+            ['alamat', 'Wajib utk Luar', 'Wajib diisi apabila jenis_warga = Warga Luar. Isi dusun/jalan tanpa perlu mengulang RT/RW.', 'Dusun Krajan Desa Lawatan'],
             ['kategori_penerima', 'Opsional', 'Pilih: Umum, Anggota Koperasi, Petani e-RDKK, atau Anggota Koperasi & Petani e-RDKK.', 'Anggota Koperasi'],
             ['status_aktif', 'Opsional', 'Isi "Aktif" atau "Nonaktif" (default: Aktif).', 'Aktif'],
         ];
@@ -941,11 +956,15 @@ class MasterExcelService
         $nikRaw = preg_replace('/[\s\-\.]+/', '', trim((string) ($raw['nik'] ?? '')));
         $kkRaw = preg_replace('/[\s\-\.]+/', '', trim((string) ($raw['no_kk'] ?? '')));
         $hpRaw = trim((string) ($raw['no_hp'] ?? ''));
-        $rt = trim((string) ($raw['rt'] ?? ''));
-        $rw = trim((string) ($raw['rw'] ?? ''));
+        $rtRaw = trim((string) ($raw['rt'] ?? ''));
+        $rwRaw = trim((string) ($raw['rw'] ?? ''));
         $alamat = trim((string) ($raw['alamat'] ?? ''));
         $katPenerima = trim((string) ($raw['kategori_penerima'] ?? ''));
         $statusAktifRaw = strtolower(trim((string) ($raw['status_aktif'] ?? '')));
+
+        [$extractedRt, $extractedRw, $cleanAlamatInput] = Customer::extractRtRwFromText($alamat);
+        $rt = $rtRaw !== '' ? Customer::normalizeRtRw($rtRaw) : $extractedRt;
+        $rw = $rwRaw !== '' ? Customer::normalizeRtRw($rwRaw) : $extractedRw;
 
         if ($nama === '') {
             $errors[] = 'Nama Lengkap wajib diisi';
@@ -960,6 +979,21 @@ class MasterExcelService
             $errors[] = 'Jenis Warga wajib diisi (Warga Desa / Warga Luar)';
         } elseif ($asalWilayah === null) {
             $errors[] = "Jenis Warga \"{$jenisRaw}\" harus Warga Desa atau Warga Luar";
+        }
+
+        if ($rtRaw !== '' && $rt === null) {
+            $errors[] = "Format RT \"{$rtRaw}\" harus angka 3 digit standar KTP/Dukcapil (001–999, contoh: 001)";
+        }
+        if ($rwRaw !== '' && $rw === null) {
+            $errors[] = "Format RW \"{$rwRaw}\" harus angka 3 digit standar KTP/Dukcapil (001–999, contoh: 005)";
+        }
+        if ($asalWilayah === 'Warga Desa') {
+            if ($rt === null) {
+                $errors[] = 'RT wajib diisi untuk Warga Desa (format 3 digit: 001–999)';
+            }
+            if ($rw === null) {
+                $errors[] = 'RW wajib diisi untuk Warga Desa (format 3 digit: 001–999)';
+            }
         }
 
         if ($nikRaw === '') {
@@ -979,8 +1013,11 @@ class MasterExcelService
             $errors[] = "Format No HP \"{$hpRaw}\" tidak valid (9-15 digit)";
         }
 
-        $fullAlamat = $this->combineAlamat($alamat, $rt, $rw);
-        if ($asalWilayah === 'Luar Desa' && trim($fullAlamat) === '') {
+        $cleanAlamat = $cleanAlamatInput !== '' ? $cleanAlamatInput : $alamat;
+        if ($rt !== null || $rw !== null) {
+            $cleanAlamat = $cleanAlamatInput;
+        }
+        if ($asalWilayah === 'Luar Desa' && trim($cleanAlamat) === '' && $rt === null && $rw === null) {
             $errors[] = 'Alamat wajib diisi untuk Warga Luar';
         }
 
@@ -1013,6 +1050,7 @@ class MasterExcelService
         };
 
         $jenisDisplay = $asalWilayah === 'Luar Desa' ? 'Warga Luar' : ($asalWilayah ?? ($jenisRaw ?: '-'));
+        $rtRwDisplay = Customer::formatRtRwLabel($rt, $rw);
 
         return [
             'row_number' => $rowNumber,
@@ -1022,20 +1060,23 @@ class MasterExcelService
             'display' => [
                 'nama_lengkap' => $nama ?: '-',
                 'jenis_warga' => $jenisDisplay,
+                'rt_rw' => $rtRwDisplay,
                 'nik' => $nikRaw ?: '-',
                 'no_kk' => $kkRaw ?: '-',
                 'no_hp' => $noHp ?: '-',
-                'alamat' => $fullAlamat ?: '-',
+                'alamat' => $cleanAlamat ?: '-',
                 'kategori_penerima' => $katPenerima !== '' ? $katPenerima : 'Umum',
                 'status_aktif' => $isActive ? 'Aktif' : 'Nonaktif',
             ],
             'payload' => [
                 'nama_lengkap' => $nama,
                 'asal_wilayah' => $asalWilayah ?? 'Warga Desa',
+                'rt' => $rt,
+                'rw' => $rw,
                 'nik' => $nikRaw,
                 'no_kk' => $kkRaw !== '' ? $kkRaw : null,
                 'no_whatsapp' => $noHp,
-                'alamat_singkat' => $fullAlamat !== '' ? $fullAlamat : null,
+                'alamat_singkat' => $cleanAlamat !== '' ? $cleanAlamat : null,
                 'is_anggota_koperasi' => $isAnggota,
                 'is_petani_erdkk' => $isPetani,
                 'is_active' => $isActive,
@@ -1218,6 +1259,8 @@ class MasterExcelService
         $customer->fill([
             'nama_lengkap' => $w['nama_lengkap'],
             'asal_wilayah' => $w['asal_wilayah'],
+            'rt' => $w['rt'] ?? null,
+            'rw' => $w['rw'] ?? null,
             'no_whatsapp' => $w['no_whatsapp'],
             'alamat_singkat' => $w['alamat_singkat'],
             'is_anggota_koperasi' => $w['is_anggota_koperasi'],
@@ -1291,6 +1334,7 @@ class MasterExcelService
             : [
                 ['key' => 'nama_lengkap', 'label' => 'Nama Lengkap'],
                 ['key' => 'jenis_warga', 'label' => 'Jenis Warga'],
+                ['key' => 'rt_rw', 'label' => 'RT / RW'],
                 ['key' => 'nik', 'label' => 'NIK'],
                 ['key' => 'no_kk', 'label' => 'No. KK'],
                 ['key' => 'no_hp', 'label' => 'No. HP'],

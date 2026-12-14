@@ -84,17 +84,17 @@ class AccessControlService
 
         // Kasir
         foreach ($all as $mod) {
-            $isKasir = in_array($mod, ['dashboard', 'absensi', 'master', 'rak', 'riwayat_barang', 'kalender', 'penjualan', 'operasional', 'surat', 'kop_surat', 'laporan', 'laporan_eksternal', 'analisis_tiktok'], true);
+            $isKasir = in_array($mod, ['dashboard', 'absensi', 'master', 'rak', 'riwayat_barang', 'kalender', 'penjualan', 'operasional', 'umkm', 'surat', 'kop_surat', 'laporan', 'laporan_eksternal', 'analisis_tiktok'], true);
             $canWrite = in_array($mod, ['absensi', 'penjualan', 'operasional'], true);
-            $canExport = in_array($mod, ['kop_surat', 'laporan', 'rak', 'riwayat_barang', 'surat', 'analisis_tiktok'], true);
+            $canExport = in_array($mod, ['kop_surat', 'laporan', 'rak', 'riwayat_barang', 'surat', 'analisis_tiktok', 'umkm'], true);
             $matrix['Kasir'][$mod] = [$isKasir, $canWrite, $mod === 'penjualan', false, $canExport];
         }
 
         // Pramuniaga
         foreach ($all as $mod) {
-            $isPram = in_array($mod, ['dashboard', 'absensi', 'master', 'rak', 'stb', 'qc_gudang', 'riwayat_barang', 'kalender', 'penjualan', 'surat', 'kop_surat', 'laporan_eksternal', 'analisis_tiktok'], true);
-            $canWrite = in_array($mod, ['absensi', 'rak', 'stb', 'qc_gudang', 'penjualan'], true);
-            $matrix['Pramuniaga'][$mod] = [$isPram, $canWrite, in_array($mod, ['rak', 'stb', 'qc_gudang'], true), false, in_array($mod, ['kop_surat', 'rak', 'riwayat_barang', 'surat', 'analisis_tiktok'], true)];
+            $isPram = in_array($mod, ['dashboard', 'absensi', 'master', 'rak', 'stb', 'qc_gudang', 'riwayat_barang', 'kalender', 'penjualan', 'umkm', 'surat', 'kop_surat', 'laporan_eksternal', 'analisis_tiktok'], true);
+            $canWrite = in_array($mod, ['absensi', 'rak', 'stb', 'qc_gudang', 'penjualan', 'umkm'], true);
+            $matrix['Pramuniaga'][$mod] = [$isPram, $canWrite, in_array($mod, ['rak', 'stb', 'qc_gudang', 'umkm'], true), false, in_array($mod, ['kop_surat', 'rak', 'riwayat_barang', 'surat', 'analisis_tiktok', 'umkm'], true)];
         }
 
         // Supir, Keamanan, Kebersihan
