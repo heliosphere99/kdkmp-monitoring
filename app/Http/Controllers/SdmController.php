@@ -225,6 +225,7 @@ class SdmController extends Controller
             'no_pegawai' => strtoupper($data['no_pegawai']),
             'jabatan' => $data['jabatan'],
             'is_active' => $request->boolean('is_active', true),
+            'show_on_public_portal' => $request->boolean('show_on_public_portal', false),
             'tanggal_mulai_kerja' => $data['tanggal_mulai_kerja'] ?? null,
             'nama_lengkap' => $data['nama_lengkap'],
             'jenis_kelamin' => $data['jenis_kelamin'],

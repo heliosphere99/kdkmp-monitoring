@@ -79,6 +79,39 @@
         </table>
     </div>
 
+    {{-- Standar Ukuran & Rasio Foto Portal Publik --}}
+    <div class="mt-4 break-inside-avoid">
+        <div class="text-[11px] font-extrabold text-[#134E5E] uppercase mb-1.5">
+            Standar Ukuran &amp; Rasio Foto Portal Publik (px)
+        </div>
+        <table class="w-full border-collapse text-[9.5px]">
+            <thead>
+                <tr class="bg-[#134E5E] text-white">
+                    <th class="border border-slate-300 px-2 py-1 text-left w-36">Slot Gambar</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left w-28">Ukuran (px)</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left w-28">Rasio</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left">Penyimpanan &amp; Tips Komposisi</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(($photoSpecs ?? []) as $idx => $ps)
+                    <tr class="{{ $idx % 2 === 1 ? 'bg-slate-50/70' : '' }}">
+                        <td class="border border-slate-300 px-2 py-1 font-bold text-slate-900 align-top">
+                            {{ $ps['slot'] }}
+                            <div class="text-[8.5px] font-mono font-normal text-slate-500">{{ $ps['menu'] }}</div>
+                        </td>
+                        <td class="border border-slate-300 px-2 py-1 font-mono font-bold text-[#134E5E] align-top">{{ $ps['ukuran'] }}</td>
+                        <td class="border border-slate-300 px-2 py-1 align-top">{{ $ps['rasio'] }}</td>
+                        <td class="border border-slate-300 px-2 py-1 text-slate-700 align-top">
+                            <div class="font-semibold">{{ $ps['lokasi'] }}</div>
+                            <div>{{ $ps['tips'] }}</div>
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+
     {{-- Pembagian Tugas per Jabatan --}}
     <div class="mt-4 break-inside-avoid">
         <div class="text-[11px] font-extrabold text-[#134E5E] uppercase mb-1.5">

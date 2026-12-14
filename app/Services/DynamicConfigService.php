@@ -87,6 +87,16 @@ class DynamicConfigService
             'agrinas_account_number' => '',
             'agrinas_account_name' => 'PT. Agrinas Pangan Nusantara',
             'enable_rack_module' => '1',
+            'enable_public_portal' => '0',
+            'portal_show_public_stock' => '1',
+            'portal_tagline' => 'Melayani Warga & Mitra Koperasi dengan Transparan',
+            'portal_history_html' => '',
+            'portal_vision' => '',
+            'portal_mission' => '',
+            'portal_show_pengawas' => '1',
+            'portal_show_pengurus' => '1',
+            'portal_show_karyawan' => '1',
+            'portal_feedback_notify_telegram' => '0',
         ];
     }
 

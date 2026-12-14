@@ -173,7 +173,7 @@
                 </div>
                 <h3 class="text-base font-extrabold text-slate-900">Bersihkan Total untuk Koperasi Baru</h3>
                 <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                    Menghapus seluruh Master Barang (termasuk dummy), Rak, Penyalur/Supplier, Master Warga, <strong>Data UMKM Desa (`umkms`)</strong>, Penjualan POS, Shift Kasir, STB, Sirkulasi Tabung Gas, Mutasi Stok, Buku Tamu, Presensi, Agenda Kalender, <strong>Catatan &amp; Akun (`notes_accounts`)</strong>, serta Konten Galeri/Dokumen/Surat/TikTok.
+                    Menghapus seluruh Master Barang (termasuk dummy), Rak, Penyalur/Supplier, Master Warga, <strong>Data UMKM Desa (`umkms`)</strong>, Penjualan POS, Shift Kasir, STB, Sirkulasi Tabung Gas, Mutasi Stok, Buku Tamu, Presensi, Agenda Kalender, <strong>Catatan &amp; Akun (`notes_accounts`)</strong>, <strong>seluruh konten Portal Publik (Banner + file fisik, Artikel, Infografis, Unduhan, Testimoni, Struktur, FAQ, Kritik &amp; Saran, serta mengembalikan saklar Portal ke OFF)</strong>, serta Konten Galeri/Dokumen/Surat/TikTok.
                 </p>
 
                 <div class="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">

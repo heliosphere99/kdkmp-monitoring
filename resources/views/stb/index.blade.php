@@ -271,7 +271,13 @@
         confirmAndSubmitStb() {
             this.saveLocalConversions();
             this.confirmOpen = false;
-            this.$refs.stbForm?.submit();
+            if (this.$refs.stbForm) {
+                if (typeof window.submitModalFormAjax === 'function') {
+                    window.submitModalFormAjax(this.$refs.stbForm);
+                } else {
+                    this.$refs.stbForm.submit();
+                }
+            }
         },
         filteredSuppliers() {
             const q = (this.supSearch || '').toLowerCase().trim();

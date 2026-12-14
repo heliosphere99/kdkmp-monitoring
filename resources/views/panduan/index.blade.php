@@ -98,6 +98,9 @@
             <a href="#checklist-harian" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-700 hover:text-white text-emerald-800 text-[11px] font-bold transition">
                 Checklist Harian Anti-Selisih
             </a>
+            <a href="#ukuran-foto-publik" class="px-2.5 py-1 rounded-full bg-teal-50 hover:bg-[#134E5E] hover:text-white text-[#134E5E] text-[11px] font-bold transition">
+                Standar Ukuran Foto Publik (px)
+            </a>
             <a href="#panduan-jabatan" class="px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-800 text-[11px] font-bold transition">
                 Tugas per Jabatan
             </a>
@@ -184,6 +187,42 @@
                             <td class="px-3.5 py-2.5 font-bold text-[#134E5E]">{{ $row['waktu'] }}</td>
                             <td class="px-3.5 py-2.5 text-slate-700">{{ $row['cek'] }}</td>
                             <td class="px-3.5 py-2.5"><span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">{{ $row['target'] }}</span></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Standar Ukuran & Rasio Foto Portal Publik -->
+    <section id="ukuran-foto-publik" class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-3 scroll-mt-24">
+        <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-[#134E5E]">🖼️ Panduan Ukuran &amp; Rasio Foto Portal Publik (Agar Rapi &amp; Enak Dipandang)</h2>
+            <p class="text-xs text-slate-500">Gunakan rekomendasi dimensi (px) dan rasio berikut sebelum mengunggah gambar agar tampilan beranda publik, katalog stok, artikel, dan profil terlihat proporsional tanpa terpotong.</p>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse">
+                <thead>
+                    <tr class="bg-teal-50/70 text-[#134E5E] border-y border-teal-200">
+                        <th class="px-3.5 py-2.5 text-left">Slot Gambar</th>
+                        <th class="px-3.5 py-2.5 text-left">Rekomendasi Ukuran (px)</th>
+                        <th class="px-3.5 py-2.5 text-left">Rasio &amp; Orientasi</th>
+                        <th class="px-3.5 py-2.5 text-left">Penyimpanan &amp; Batas</th>
+                        <th class="px-3.5 py-2.5 text-left">Tips Komposisi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @foreach(($photoSpecs ?? []) as $ps)
+                        <tr x-show="matches(@js($ps['slot'] . ' ' . $ps['menu'] . ' ' . $ps['ukuran'] . ' ' . $ps['rasio'] . ' ' . $ps['tips']))">
+                            <td class="px-3.5 py-2.5">
+                                <div class="font-bold text-slate-900">{{ $ps['slot'] }}</div>
+                                <div class="text-[10px] font-mono text-slate-400">{{ $ps['menu'] }}</div>
+                            </td>
+                            <td class="px-3.5 py-2.5 font-mono font-bold text-[#134E5E]">{{ $ps['ukuran'] }}</td>
+                            <td class="px-3.5 py-2.5"><span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[11px] font-bold">{{ $ps['rasio'] }}</span></td>
+                            <td class="px-3.5 py-2.5 text-[11px] text-slate-600">{{ $ps['lokasi'] }}</td>
+                            <td class="px-3.5 py-2.5 text-slate-700 leading-relaxed">{{ $ps['tips'] }}</td>
                         </tr>
                     @endforeach
                 </tbody>

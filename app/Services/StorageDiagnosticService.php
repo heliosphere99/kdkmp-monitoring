@@ -98,6 +98,7 @@ class StorageDiagnosticService
         $rak = $this->getDirectoryStats(public_path('uploads/rak'));
         $stb = $this->getDirectoryStats(public_path('uploads/stb'));
         $transfer = $this->getDirectoryStats(public_path('uploads/transfer'));
+        $banners = $this->getDirectoryStats(public_path('uploads/banners'));
         $stbTransfer = [
             'bytes' => $stb['bytes'] + $transfer['bytes'],
             'files' => $stb['files'] + $transfer['files'],
@@ -107,7 +108,7 @@ class StorageDiagnosticService
         $otherUploads = ['bytes' => 0, 'files' => 0, 'exists' => is_dir(public_path('uploads'))];
         if (is_dir(public_path('uploads'))) {
             foreach (scandir(public_path('uploads')) ?: [] as $entry) {
-                if (in_array($entry, ['.', '..', 'produk', 'rak', 'stb', 'transfer'], true)) {
+                if (in_array($entry, ['.', '..', 'produk', 'rak', 'stb', 'transfer', 'banners'], true)) {
                     continue;
                 }
                 $sub = public_path('uploads/'.$entry);
@@ -159,6 +160,14 @@ class StorageDiagnosticService
                 'bytes' => $stbTransfer['bytes'],
                 'files' => $stbTransfer['files'],
                 'formatted' => $this->formatBytes($stbTransfer['bytes']),
+            ],
+            [
+                'key' => 'banners',
+                'label' => 'public/uploads/banners/',
+                'description' => 'Banner slider halaman beranda Portal Publik',
+                'bytes' => $banners['bytes'],
+                'files' => $banners['files'],
+                'formatted' => $this->formatBytes($banners['bytes']),
             ],
             [
                 'key' => 'uploads_other',
@@ -673,6 +682,76 @@ class StorageDiagnosticService
             $sqlBackupsCount = (int) DatabaseBackup::count();
             $sqlBackupsBytes = (int) DatabaseBackup::sum('file_size');
             $lastSqlBackupAt = DatabaseBackup::latest('created_at')->latest('id')->first()?->created_at;
+        }
+
+        // Integrasi media Portal Publik di Telegram Cloud (Artikel, Infografis, Unduhan, Testimoni, Struktur)
+        if (Schema::hasTable('portal_articles')) {
+            \App\Models\PortalArticle::query()
+                ->select(['id', 'thumbnail_file_id', 'thumbnail_size', 'attachments'])
+                ->chunkById(200, function ($rows) use (&$operationalCount, &$operationalBytes, $accumulateMediaItem) {
+                    foreach ($rows as $row) {
+                        if (! empty($row->thumbnail_file_id)) {
+                            $operationalCount++;
+                            $operationalBytes += (int) ($row->thumbnail_size ?? 0);
+                        }
+                        foreach ((array) ($row->attachments ?? []) as $att) {
+                            $accumulateMediaItem($att);
+                        }
+                    }
+                });
+        }
+        if (Schema::hasTable('portal_infographics')) {
+            \App\Models\PortalInfographic::query()
+                ->whereNotNull('file_id')
+                ->select(['id', 'file_id', 'file_size'])
+                ->chunkById(200, function ($rows) use (&$operationalCount, &$operationalBytes) {
+                    foreach ($rows as $row) {
+                        if (! empty($row->file_id)) {
+                            $operationalCount++;
+                            $operationalBytes += (int) ($row->file_size ?? 0);
+                        }
+                    }
+                });
+        }
+        if (Schema::hasTable('portal_downloads')) {
+            \App\Models\PortalDownload::query()
+                ->where('source_type', 'telegram')
+                ->whereNotNull('file_id')
+                ->select(['id', 'file_id', 'file_size'])
+                ->chunkById(200, function ($rows) use (&$operationalCount, &$operationalBytes) {
+                    foreach ($rows as $row) {
+                        if (! empty($row->file_id)) {
+                            $operationalCount++;
+                            $operationalBytes += (int) ($row->file_size ?? 0);
+                        }
+                    }
+                });
+        }
+        if (Schema::hasTable('portal_testimonials')) {
+            \App\Models\PortalTestimonial::query()
+                ->whereNotNull('photo_file_id')
+                ->select(['id', 'photo_file_id', 'photo_size'])
+                ->chunkById(200, function ($rows) use (&$operationalCount, &$operationalBytes) {
+                    foreach ($rows as $row) {
+                        if (! empty($row->photo_file_id)) {
+                            $operationalCount++;
+                            $operationalBytes += (int) ($row->photo_size ?? 0);
+                        }
+                    }
+                });
+        }
+        if (Schema::hasTable('portal_structures')) {
+            \App\Models\PortalStructure::query()
+                ->whereNotNull('photo_file_id')
+                ->select(['id', 'photo_file_id', 'photo_size'])
+                ->chunkById(200, function ($rows) use (&$operationalCount, &$operationalBytes) {
+                    foreach ($rows as $row) {
+                        if (! empty($row->photo_file_id)) {
+                            $operationalCount++;
+                            $operationalBytes += (int) ($row->photo_size ?? 0);
+                        }
+                    }
+                });
         }
 
         $totalFiles = $lettersCount + $operationalCount + $sqlBackupsCount;

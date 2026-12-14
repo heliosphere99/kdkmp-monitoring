@@ -6,6 +6,24 @@
     $appName = kdkmp_setting('app_name', 'KDKMP Monitoring');
     $logoUrl = kdkmp_logo('logo_utama');
     $user = auth()->user();
+    $portalEnabled = kdkmp_setting('enable_public_portal', '0') === '1';
+    $portalUnreadFeedback = 0;
+    try {
+        if (\Illuminate\Support\Facades\Schema::hasTable('portal_feedbacks')) {
+            $portalUnreadFeedback = \App\Models\PortalFeedback::where('is_read', false)->count();
+        }
+    } catch (\Throwable) {}
+    $portalMenuOpen = request()->is('portal*');
+    $portalSubMenus = [
+        ['label' => 'Banner Beranda', 'route' => 'portal.banners.index', 'pattern' => 'portal/banner*'],
+        ['label' => 'Artikel Publik', 'route' => 'portal.articles.index', 'pattern' => 'portal/artikel*'],
+        ['label' => 'Infografis & Promo', 'route' => 'portal.infographics.index', 'pattern' => 'portal/infografis*'],
+        ['label' => 'Pusat Unduhan', 'route' => 'portal.downloads.index', 'pattern' => 'portal/unduhan*'],
+        ['label' => 'Testimoni Warga & Mitra', 'route' => 'portal.testimonials.index', 'pattern' => 'portal/testimoni*'],
+        ['label' => 'Profil, Tentang & Struktur', 'route' => 'portal.about.index', 'pattern' => 'portal/tentang-struktur*'],
+        ['label' => 'Kelola FAQ', 'route' => 'portal.faqs.index', 'pattern' => 'portal/faq*'],
+        ['label' => 'Kritik & Saran Masuk', 'route' => 'portal.feedbacks.index', 'pattern' => 'portal/kritik-saran*', 'badge' => $portalUnreadFeedback],
+    ];
 
     $navItems = [
         ['key' => 'dashboard', 'label' => 'Beranda', 'route' => 'dashboard', 'pattern' => 'dashboard*', 'icon' => 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6'],
@@ -288,7 +306,7 @@
             }"
             class="kdkmp-sidebar-shell fixed inset-y-3 left-3 lg:inset-y-auto lg:sticky lg:top-20 lg:left-auto z-50 lg:z-20 w-[min(17.5rem,calc(100vw-1.5rem))] lg:w-64 flex-shrink-0 transition-transform duration-200 ease-out"
         >
-            <div class="bg-gradient-to-b from-[#134E5E] to-[#0F3D4C] text-white rounded-2xl shadow-xl lg:shadow-lg p-3 max-h-[calc(100dvh-1.5rem)] lg:max-h-[calc(100vh-6rem)] overflow-y-auto">
+            <div id="kdkmp-admin-sidebar-scroll" class="bg-gradient-to-b from-[#134E5E] to-[#0F3D4C] text-white rounded-2xl shadow-xl lg:shadow-lg p-3 max-h-[calc(100dvh-1.5rem)] lg:max-h-[calc(100vh-6rem)] overflow-y-auto">
                 <div class="px-2.5 pb-2.5 mb-2 border-b border-white/15 flex items-center justify-between gap-2">
                     <span class="font-bold text-xs sm:text-sm tracking-wide">Menu Navigasi</span>
                     <button type="button" @click="sidebarOpen = false" class="lg:hidden text-white/80 hover:text-white px-1.5 py-0.5 rounded-lg hover:bg-white/10 cursor-pointer" aria-label="Tutup Menu">✕</button>
@@ -311,6 +329,7 @@
                             @php $active = request()->is($item['pattern']); @endphp
                             <a
                                 href="{{ route($item['route']) }}"
+                                @if($active) aria-current="page" data-sidebar-active="1" @endif
                                 @click="if (window.innerWidth < 1024) sidebarOpen = false"
                                 class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition {{ $active ? 'bg-white text-[#134E5E] font-bold shadow-sm' : 'text-white/90 hover:bg-white/10 hover:text-white' }}"
                             >
@@ -321,6 +340,49 @@
                             </a>
                         @endif
                     @endforeach
+
+                    @if($user?->isManager() || kdkmp_can('portal', 'can_view'))
+                        <div x-data="{ open: {{ $portalMenuOpen ? 'true' : 'false' }} }" class="pt-0.5">
+                            <button
+                                type="button"
+                                @click="open = !open"
+                                class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition cursor-pointer {{ $portalMenuOpen ? 'bg-white/15 text-white font-bold' : 'text-white/90 hover:bg-white/10 hover:text-white' }}"
+                            >
+                                <span class="flex items-center gap-2.5 min-w-0">
+                                    <svg class="w-4 h-4 flex-shrink-0 {{ $portalMenuOpen ? 'text-emerald-300' : 'text-white/80' }}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/>
+                                    </svg>
+                                    <span class="truncate">🌐 Portal &amp; Beranda</span>
+                                </span>
+                                <span class="flex items-center gap-1.5 shrink-0">
+                                    @if(!$portalEnabled)
+                                        <span class="px-1.5 py-0.5 rounded bg-rose-500/80 text-white text-[9px] font-extrabold tracking-wide">NONAKTIF</span>
+                                    @endif
+                                    @if($portalUnreadFeedback > 0)
+                                        <span class="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-extrabold">{{ $portalUnreadFeedback }}</span>
+                                    @endif
+                                    <svg class="w-3.5 h-3.5 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                                </span>
+                            </button>
+
+                            <div x-show="open" @unless($portalMenuOpen) x-cloak @endunless class="mt-1 ml-3 pl-2.5 border-l border-white/20 space-y-0.5">
+                                @foreach($portalSubMenus as $sub)
+                                    @php $subActive = request()->is($sub['pattern']); @endphp
+                                    <a
+                                        href="{{ route($sub['route']) }}"
+                                        @if($subActive) aria-current="page" data-sidebar-active="1" @endif
+                                        @click="if (window.innerWidth < 1024) sidebarOpen = false"
+                                        class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[12px] transition {{ $subActive ? 'bg-white text-[#134E5E] font-bold shadow-xs' : 'text-white/85 hover:bg-white/10 hover:text-white' }}"
+                                    >
+                                        <span class="truncate">{{ $sub['label'] }}</span>
+                                        @if(!empty($sub['badge']) && $sub['badge'] > 0)
+                                            <span class="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-900 text-[9px] font-extrabold shrink-0">{{ $sub['badge'] }}</span>
+                                        @endif
+                                    </a>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                 </nav>
 
                 <div class="mt-4 pt-3 border-t border-white/15 px-2 text-[11px] text-white/65">
@@ -329,6 +391,65 @@
                 </div>
             </div>
         </aside>
+        <script>
+            (function () {
+                var sidebarEl = document.getElementById('kdkmp-admin-sidebar-scroll');
+                if (!sidebarEl) return;
+                var storageKey = 'kdkmp_admin_sidebar_scroll_top';
+
+                function saveSidebarScroll() {
+                    try {
+                        sessionStorage.setItem(storageKey, String(Math.max(0, Math.round(sidebarEl.scrollTop))));
+                    } catch (e) {}
+                }
+
+                function ensureActiveVisible() {
+                    var activeEl = sidebarEl.querySelector('[data-sidebar-active="1"], [aria-current="page"]');
+                    if (!activeEl) return;
+                    var cRect = sidebarEl.getBoundingClientRect();
+                    var aRect = activeEl.getBoundingClientRect();
+                    if (cRect.height <= 0 || aRect.height <= 0) return;
+
+                    var pad = 12;
+                    if (aRect.top < cRect.top + pad) {
+                        sidebarEl.scrollTop = Math.max(0, sidebarEl.scrollTop - (cRect.top + pad - aRect.top));
+                    } else if (aRect.bottom > cRect.bottom - pad) {
+                        sidebarEl.scrollTop += (aRect.bottom - (cRect.bottom - pad));
+                    }
+                }
+
+                sidebarEl.style.scrollBehavior = 'auto';
+
+                var hasSaved = false;
+                try {
+                    var savedRaw = sessionStorage.getItem(storageKey);
+                    if (savedRaw !== null && !isNaN(Number(savedRaw))) {
+                        sidebarEl.scrollTop = Math.max(0, Number(savedRaw));
+                        hasSaved = true;
+                    }
+                } catch (e) {}
+
+                // Pastikan menu aktif tetap nyaman terlihat bila di luar area pandang (mis. tautan langsung / halaman baru)
+                ensureActiveVisible();
+                if (!hasSaved) {
+                    saveSidebarScroll();
+                }
+
+                requestAnimationFrame(function () {
+                    sidebarEl.style.scrollBehavior = '';
+                });
+
+                sidebarEl.addEventListener('click', function (ev) {
+                    var link = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+                    if (link) {
+                        saveSidebarScroll();
+                    }
+                });
+                sidebarEl.addEventListener('scroll', saveSidebarScroll, { passive: true });
+                window.addEventListener('beforeunload', saveSidebarScroll);
+                window.addEventListener('pagehide', saveSidebarScroll);
+            })();
+        </script>
 
         <!-- Page Content -->
         <main class="flex-1 min-w-0 space-y-5 pb-10">

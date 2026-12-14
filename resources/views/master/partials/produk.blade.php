@@ -1,6 +1,10 @@
 <div
     x-data="{
         modalOpen: false,
+        catManagerOpen: false,
+        catEditMode: false,
+        catActionUrl: '{{ route('master.kategori-produk.store') }}',
+        catForm: { id: '', nama: '', keterangan: '', sort_order: {{ ($productCategories ?? collect())->count() + 1 }}, is_active: true },
         detailOpen: false,
         detailData: {},
         scannerOpen: false,
@@ -57,6 +61,22 @@
             };
             this.modalOpen = true;
         },
+        openAddCategory() {
+            this.catEditMode = false;
+            this.catActionUrl = '{{ route('master.kategori-produk.store') }}';
+            this.catForm = { id: '', nama: '', keterangan: '', sort_order: {{ ($productCategories ?? collect())->count() + 1 }}, is_active: true };
+        },
+        openEditCategory(c) {
+            this.catEditMode = true;
+            this.catActionUrl = window.appUrl(`/master/kategori-produk/${c.id}`);
+            this.catForm = {
+                id: c.id,
+                nama: c.nama || '',
+                keterangan: c.keterangan || '',
+                sort_order: c.sort_order ?? 0,
+                is_active: !!c.is_active
+            };
+        },
         openEdit(p) {
             this.editMode = true;
             this.actionUrl = window.appUrl(`/master/produk/${p.id}`);
@@ -69,7 +89,7 @@
                 sumber_barang: p.sumber_barang,
                 supplier_id: p.supplier_id ? String(p.supplier_id) : '',
                 supplier_label: p.supplier?.nama || (supOpt ? supOpt.name : ''),
-                kategori: p.kategori || 'Sembako',
+                kategori: p.category?.nama || p.kategori || '{{ ($activeProductCategories ?? [])[0] ?? 'Sembako' }}',
                 is_subsidi: !!p.is_subsidi,
                 tanpa_kadaluarsa: !!p.tanpa_kadaluarsa,
                 unit_id: p.unit_id,
@@ -170,6 +190,9 @@
             <a href="{{ route('master.produk.label-rak') }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#134E5E] text-[#134E5E] hover:bg-[#134E5E]/5 text-xs font-bold transition">
                 🏷️ Cetak Label Rak A4
             </a>
+            <button type="button" @click="openAddCategory(); catManagerOpen = true" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-600 text-indigo-700 hover:bg-indigo-50 text-xs font-bold transition cursor-pointer">
+                🗂️ Kelola Kategori ({{ ($productCategories ?? collect())->count() }})
+            </button>
             @if(kdkmp_can('master', 'can_create'))
                 <button type="button" @click="openAdd()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs transition cursor-pointer">
                     + Tambah Produk
@@ -198,7 +221,7 @@
         </select>
         <select name="kategori" onchange="this.form.submit()" class="rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#134E5E]">
             <option value="">Semua Jenis/Kategori</option>
-            @foreach(\App\Models\Product::CATEGORIES as $cat)
+            @foreach($filterProductCategories ?? \App\Models\Product::categoryNames(false) as $cat)
                 <option value="{{ $cat }}" @selected(request('kategori') === $cat)>{{ $cat }}</option>
             @endforeach
         </select>
@@ -309,6 +332,9 @@
                         </td>
                         <td class="px-3.5 py-2.5">
                             <div class="font-bold text-slate-800">{{ $p->nama }}</div>
+                            <div class="mt-0.5 flex flex-wrap items-center gap-1">
+                                <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">{{ $p->kategori_display }}</span>
+                            </div>
                             @if($p->supplier)
                                 <div class="text-[10px] font-semibold text-indigo-700 mt-0.5">
                                     Penyalur: {{ $p->supplier->nama }}
@@ -434,10 +460,16 @@
                         />
                     </div>
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Jenis / Kategori Barang</label>
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <label class="block text-xs font-bold text-slate-700">Jenis / Kategori Barang</label>
+                            <button type="button" @click="modalOpen = false; openAddCategory(); catManagerOpen = true" class="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer">+ Kelola Kategori</button>
+                        </div>
                         <select name="kategori" x-model="form.kategori" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
-                            @foreach(\App\Models\Product::CATEGORIES as $cat)
+                            @foreach($activeProductCategories ?? \App\Models\Product::categoryNames(true) as $cat)
                                 <option value="{{ $cat }}">{{ $cat }}</option>
+                            @endforeach
+                            @foreach(collect($filterProductCategories ?? [])->diff($activeProductCategories ?? []) as $inactiveCat)
+                                <option value="{{ $inactiveCat }}">{{ $inactiveCat }} (Nonaktif)</option>
                             @endforeach
                         </select>
                     </div>
@@ -533,7 +565,7 @@
                 <template x-if="modalOpen">
                     <div class="pt-2 border-t border-slate-100" x-data="photoUploader({ name: 'photos', maxFiles: 1, maxKb: 500, initial: form.photos })">
                         <div class="flex items-center justify-between gap-2 mb-2">
-                            <label class="text-xs font-bold text-slate-700">Foto Barang (1 Foto, Maks. 500 KB — Disimpan di Hosting)</label>
+                            <label class="text-xs font-bold text-slate-700">Foto Barang (1 Foto, Rekomendasi 800 × 600 px [4:3] atau 800 × 800 px [1:1], Maks. 500 KB — Hosting)</label>
                             <span class="text-xs text-slate-500" x-text="`(${items.length}/1)`"></span>
                         </div>
                         <div class="flex flex-wrap items-center gap-3">
@@ -730,6 +762,113 @@
                     </template>
                     <button type="button" @click="historyPage = Math.min(historyTotalPages, historyPage + 1)" :disabled="historyPage >= historyTotalPages" class="px-2.5 py-1 rounded-lg border border-slate-200 disabled:opacity-40">›</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Kelola Kategori Produk (CRUD) -->
+    <div x-show="catManagerOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div @click.outside="catManagerOpen = false" class="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                    <h3 class="text-base font-extrabold text-[#134E5E]">Kelola Kategori Produk</h3>
+                    <p class="text-xs text-slate-500">Tambah kategori baru (mis. Obat-obatan, Sembako, Pupuk), ubah nama (otomatis sinkron ke produk &amp; portal publik), atau nonaktifkan.</p>
+                </div>
+                <button type="button" @click="catManagerOpen = false" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+            </div>
+
+            @if(kdkmp_can('master', 'can_create') || kdkmp_can('master', 'can_edit'))
+                <form :action="catActionUrl" method="POST" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    @csrf
+                    <template x-if="catEditMode"><input type="hidden" name="_method" value="PUT"></template>
+                    <input type="hidden" name="redirect_tab" value="produk">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-[#134E5E]" x-text="catEditMode ? 'Edit Kategori Produk' : '+ Tambah Kategori Produk Baru'"></span>
+                        <button type="button" x-show="catEditMode" @click="openAddCategory()" class="text-[11px] font-bold text-slate-600 hover:text-[#134E5E] underline cursor-pointer">Batal Edit (Mode Tambah)</button>
+                    </div>
+                    <div class="grid sm:grid-cols-12 gap-3 items-end">
+                        <div class="sm:col-span-4">
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Nama Kategori *</label>
+                            <input type="text" name="nama" x-model="catForm.nama" required placeholder="Misal: Obat-obatan / Apotek" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                        </div>
+                        <div class="sm:col-span-4">
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Keterangan (Opsional)</label>
+                            <input type="text" name="keterangan" x-model="catForm.keterangan" placeholder="Deskripsi singkat kategori..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Urutan</label>
+                            <input type="number" min="0" name="sort_order" x-model="catForm.sort_order" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                        </div>
+                        <div class="sm:col-span-2 flex items-center gap-2 pb-1.5">
+                            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                                <input type="checkbox" name="is_active" value="1" x-model="catForm.is_active" class="rounded border-slate-300">
+                                <span>Aktif</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="flex justify-end">
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer" x-text="catEditMode ? 'Simpan Perubahan Kategori' : 'Simpan Kategori Baru'"></button>
+                    </div>
+                </form>
+            @endif
+
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-xs simkop-table">
+                    <thead>
+                        <tr>
+                            <th class="px-3 py-2.5 text-center w-12">Urut</th>
+                            <th class="px-3 py-2.5 text-left">Nama Kategori</th>
+                            <th class="px-3 py-2.5 text-left">Keterangan</th>
+                            <th class="px-3 py-2.5 text-center">Produk</th>
+                            <th class="px-3 py-2.5 text-center">Status</th>
+                            <th class="px-3 py-2.5 text-center">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @forelse($productCategories ?? [] as $pc)
+                            @php
+                                $pcPayload = [
+                                    'id' => $pc->id,
+                                    'nama' => $pc->nama,
+                                    'keterangan' => $pc->keterangan,
+                                    'sort_order' => $pc->sort_order,
+                                    'is_active' => $pc->is_active,
+                                ];
+                            @endphp
+                            <tr>
+                                <td class="px-3 py-2 text-center font-mono text-slate-500">{{ $pc->sort_order }}</td>
+                                <td class="px-3 py-2 font-bold text-slate-800">{{ $pc->nama }}</td>
+                                <td class="px-3 py-2 text-slate-500">{{ $pc->keterangan ?: '-' }}</td>
+                                <td class="px-3 py-2 text-center">
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">{{ $pc->products_count }}</span>
+                                </td>
+                                <td class="px-3 py-2 text-center">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $pc->is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500' }}">
+                                        {{ $pc->is_active ? 'Aktif' : 'Nonaktif' }}
+                                    </span>
+                                </td>
+                                <td class="px-2.5 py-2 text-center whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        @if(kdkmp_can('master', 'can_edit'))
+                                            <button type="button" @click='openEditCategory(@json($pcPayload))' title="Edit Kategori" aria-label="Edit Kategori" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
+                                        @endif
+                                        @if(kdkmp_can('master', 'can_delete'))
+                                            <form action="{{ route('master.kategori-produk.destroy', $pc) }}" method="POST" data-confirm="Hapus kategori {{ $pc->nama }}?">
+                                                @csrf @method('DELETE')
+                                                <input type="hidden" name="redirect_tab" value="produk">
+                                                <button type="submit" title="Hapus Kategori" aria-label="Hapus Kategori" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
+                                            </form>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6" class="p-6 text-center text-slate-400">Belum ada kategori produk.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>

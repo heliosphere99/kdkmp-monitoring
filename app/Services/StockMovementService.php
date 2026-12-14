@@ -169,7 +169,7 @@ class StockMovementService
             'rows' => $paginator,
             'allProducts' => Product::with('unit')->where('is_active', true)->orderBy('nama')->get(),
             'suppliers' => Supplier::where('is_active', true)->orderBy('nama')->get(),
-            'categories' => Product::CATEGORIES,
+            'categories' => Product::categoryNames(false),
         ];
     }
 

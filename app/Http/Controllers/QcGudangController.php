@@ -45,7 +45,7 @@ class QcGudangController extends Controller
         $timezone = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
         $thresholdDays = max(1, (int) kdkmp_setting('expired_threshold_days', 30));
         $nextBatchCode = ProductBatch::generateNextBatchCode();
-        $categories = Product::CATEGORIES;
+        $categories = Product::categoryNames(false);
 
         $suppliers = Supplier::where('is_active', true)->orderBy('nama')->get();
         $allProducts = Product::with('unit')->where('is_active', true)->orderBy('nama')->get();

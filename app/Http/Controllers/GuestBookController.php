@@ -17,10 +17,31 @@ class GuestBookController extends Controller
 {
     public function home(Request $request, DynamicConfigService $configService, OperationalCalendarService $calendarService)
     {
+        if (kdkmp_setting('enable_public_portal', '0') === '1') {
+            return app(PublicPortalController::class)->home($request, $configService, $calendarService);
+        }
+
+        $data = $this->loadGuestBookData($request, $configService);
+        $data['upcomingAgendas'] = $calendarService->getUpcomingHomeAgendas(5);
+
+        return view('welcome', $data);
+    }
+
+    public function publicPage(Request $request, DynamicConfigService $configService)
+    {
+        $data = $this->loadGuestBookData($request, $configService);
+
+        return view('portal.public.guestbook', $data);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function loadGuestBookData(Request $request, DynamicConfigService $configService): array
+    {
         $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
         $todayStr = now($tz)->toDateString();
         $nowCarbon = now($tz);
-        $upcomingAgendas = $calendarService->getUpcomingHomeAgendas(5);
 
         $filters = [
             'q' => trim((string) $request->query('q', '')),
@@ -35,7 +56,7 @@ class GuestBookController extends Controller
                 'total_photos' => 0,
             ];
 
-            return view('welcome', compact('guestBooks', 'stats', 'filters', 'tz', 'upcomingAgendas'));
+            return compact('guestBooks', 'stats', 'filters', 'tz');
         }
 
         $query = GuestBook::query()->with('creator');
@@ -74,7 +95,7 @@ class GuestBookController extends Controller
             'total_photos' => $totalPhotos,
         ];
 
-        return view('welcome', compact('guestBooks', 'stats', 'filters', 'tz', 'upcomingAgendas'));
+        return compact('guestBooks', 'stats', 'filters', 'tz');
     }
 
     public function store(Request $request, DynamicConfigService $configService, HybridMediaService $media)
@@ -215,8 +236,10 @@ class GuestBookController extends Controller
             $request
         );
 
+        $redirectRoute = kdkmp_setting('enable_public_portal', '0') === '1' ? 'buku-tamu.index' : 'home';
+
         return redirect()
-            ->route('home')
+            ->route($redirectRoute)
             ->with('success', 'Terima kasih, kunjungan Anda berhasil dicatat ke Buku Tamu.');
     }
 
@@ -290,8 +313,10 @@ class GuestBookController extends Controller
             'notes' => trim((string) ($validated['notes'] ?? '')) ?: null,
         ]);
 
+        $redirectRoute = kdkmp_setting('enable_public_portal', '0') === '1' ? 'buku-tamu.index' : 'home';
+
         return redirect()
-            ->route('home')
+            ->route($redirectRoute)
             ->with('success', "Data kunjungan {$guestBook->guest_name} berhasil diperbarui.");
     }
 
@@ -317,8 +342,10 @@ class GuestBookController extends Controller
 
         \App\Services\ActivityLogger::log('BUKU_TAMU', 'Buku Tamu', "Menghapus entri buku tamu atas nama {$name}");
 
+        $redirectRoute = kdkmp_setting('enable_public_portal', '0') === '1' ? 'buku-tamu.index' : 'home';
+
         return redirect()
-            ->route('home')
+            ->route($redirectRoute)
             ->with('success', "Data buku tamu atas nama {$name} (beserta dokumentasi foto terkait) berhasil dihapus.");
     }
 

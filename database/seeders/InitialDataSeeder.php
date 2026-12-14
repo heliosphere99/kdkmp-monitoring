@@ -8,6 +8,7 @@ use App\Models\GasCylinderBalance;
 use App\Models\ModulePermission;
 use App\Models\PaymentMethod;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\Supplier;
 use App\Models\Unit;
 use App\Models\WaTemplate;
@@ -122,6 +123,14 @@ class InitialDataSeeder extends Seeder
             'Biaya Operasional Lainnya',
         ] as $cat) {
             ExpenseCategory::firstOrCreate(['nama' => $cat], ['is_active' => true]);
+        }
+
+        // 6b. Master Kategori Produk
+        foreach (Product::CATEGORIES as $idx => $prodCat) {
+            ProductCategory::firstOrCreate(
+                ['nama' => $prodCat],
+                ['is_active' => true, 'sort_order' => $idx + 1]
+            );
         }
 
         // 7. Default WhatsApp Templates

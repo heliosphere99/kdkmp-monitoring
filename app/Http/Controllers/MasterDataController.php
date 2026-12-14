@@ -7,6 +7,7 @@ use App\Models\ExpenseCategory;
 use App\Models\GasCylinderBalance;
 use App\Models\PaymentMethod;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\ProductPriceHistory;
 use App\Models\StockMovement;
 use App\Models\Supplier;
@@ -19,6 +20,7 @@ use App\Services\QrService;
 use App\Services\SecurityCryptoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class MasterDataController extends Controller
 {
@@ -41,10 +43,17 @@ class MasterDataController extends Controller
         $rwOptions = collect();
         $paymentMethods = null;
         $expenseCategories = null;
+        $productCategories = collect();
+        $activeProductCategories = Product::categoryNames(true);
+        $filterProductCategories = Product::categoryNames(false);
         $umkmsForSupplier = collect();
         $suppliersForProduct = collect();
 
         if ($tab === 'produk') {
+            $hasCatTable = Schema::hasTable('product_categories');
+            $productCategories = $hasCatTable
+                ? ProductCategory::withCount('products')->ordered()->get()
+                : collect();
             $suppliersForProduct = Supplier::with('umkm')
                 ->where('is_active', true)
                 ->orderBy('nama')
@@ -58,7 +67,10 @@ class MasterDataController extends Controller
                 ])
                 ->values();
 
-            $query = Product::with(['unit', 'supplier.umkm', 'priceHistories.user']);
+            $withRelations = $hasCatTable
+                ? ['unit', 'supplier.umkm', 'category', 'priceHistories.user']
+                : ['unit', 'supplier.umkm', 'priceHistories.user'];
+            $query = Product::with($withRelations);
             if ($q !== '') {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('nama', 'like', "%{$q}%")
@@ -77,7 +89,12 @@ class MasterDataController extends Controller
                 $query->filterSegment($segmenBarang);
             }
             if ($kat = $request->query('kategori')) {
-                $query->where('kategori', $kat);
+                $query->where(function ($sub) use ($kat, $hasCatTable) {
+                    $sub->where('kategori', $kat);
+                    if ($hasCatTable) {
+                        $sub->orWhereHas('category', fn ($cq) => $cq->where('nama', $kat));
+                    }
+                });
             }
             if ($khusus = $request->query('khusus')) {
                 if ($khusus === 'subsidi') {
@@ -135,7 +152,12 @@ class MasterDataController extends Controller
                     ->orWhereHas('umkm', fn ($uq) => $uq->where('business_name', 'like', "%{$q}%")->orWhere('owner_name', 'like', "%{$q}%")));
             }
             if ($kat = $request->query('kategori')) {
-                $query->where('kategori', $kat);
+                $query->where(function ($sub) use ($kat, $hasCatTable) {
+                    $sub->where('kategori', $kat);
+                    if ($hasCatTable) {
+                        $sub->orWhereHas('category', fn ($cq) => $cq->where('nama', $kat));
+                    }
+                });
             }
             if (in_array($sort, ['kode', 'nama', 'kategori', 'pic_nama'], true)) {
                 $query->orderBy($sort, $dir);
@@ -194,6 +216,13 @@ class MasterDataController extends Controller
                 $ecQuery->where('nama', 'like', "%{$q}%");
             }
             $expenseCategories = $ecQuery->orderBy('nama')->paginate($perPage, ['*'], 'ec_page')->withQueryString();
+
+            $productCategories = Schema::hasTable('product_categories')
+                ? ProductCategory::withCount('products')
+                    ->when($q !== '', fn ($pcQuery) => $pcQuery->where('nama', 'like', "%{$q}%"))
+                    ->ordered()
+                    ->get()
+                : collect();
         }
 
         return view('master.index', compact(
@@ -207,6 +236,9 @@ class MasterDataController extends Controller
             'rwOptions',
             'paymentMethods',
             'expenseCategories',
+            'productCategories',
+            'activeProductCategories',
+            'filterProductCategories',
             'umkmsForSupplier',
             'suppliersForProduct'
         ));
@@ -243,6 +275,8 @@ class MasterDataController extends Controller
         $photos = $media->processUploaderItems([], $request->input('photos', []), 'produk', "Produk {$data['nama']}", 1, false, 512000);
         $isGas = $request->boolean('is_gas_lpg');
         $ukuranGas = $isGas ? (($data['ukuran_gas'] ?? null) ?: '3 kg') : null;
+        $catName = trim((string) ($data['kategori'] ?? '')) ?: 'Sembako';
+        $catRecord = Product::resolveCategoryRecord($catName);
 
         $product = Product::create([
             'sku' => strtoupper(trim($data['sku'])),
@@ -251,7 +285,8 @@ class MasterDataController extends Controller
             'nama' => $data['nama'],
             'sumber_barang' => $data['sumber_barang'],
             'supplier_id' => ! empty($data['supplier_id']) ? (int) $data['supplier_id'] : null,
-            'kategori' => ($data['kategori'] ?? null) ?: 'Sembako',
+            'product_category_id' => $catRecord?->id,
+            'kategori' => $catRecord?->nama ?: $catName,
             'is_subsidi' => $request->boolean('is_subsidi'),
             'tanpa_kadaluarsa' => $request->boolean('tanpa_kadaluarsa'),
             'unit_id' => $data['unit_id'],
@@ -352,6 +387,8 @@ class MasterDataController extends Controller
             $photos = $media->processUploaderItems($product->photos ?? [], $request->input('photos', []), 'produk', "Produk {$data['nama']}", 1, false, 512000);
             $isGas = $request->boolean('is_gas_lpg');
             $ukuranGas = $isGas ? (($data['ukuran_gas'] ?? null) ?: '3 kg') : null;
+            $catName = trim((string) ($data['kategori'] ?? '')) ?: ($product->kategori ?: 'Sembako');
+            $catRecord = Product::resolveCategoryRecord($catName);
 
             $product->update([
                 'sku' => strtoupper(trim($data['sku'])),
@@ -360,7 +397,8 @@ class MasterDataController extends Controller
                 'nama' => $data['nama'],
                 'sumber_barang' => $data['sumber_barang'],
                 'supplier_id' => ! empty($data['supplier_id']) ? (int) $data['supplier_id'] : null,
-                'kategori' => ($data['kategori'] ?? null) ?: ($product->kategori ?: 'Sembako'),
+                'product_category_id' => $catRecord?->id,
+                'kategori' => $catRecord?->nama ?: $catName,
                 'is_subsidi' => $request->boolean('is_subsidi'),
                 'tanpa_kadaluarsa' => $request->boolean('tanpa_kadaluarsa'),
                 'unit_id' => $data['unit_id'],
@@ -525,7 +563,7 @@ class MasterDataController extends Controller
             ->mapWithKeys(fn (Product $p) => [(string) $p->id => $buildPayload($p)])
             ->all();
 
-        $categories = Product::CATEGORIES;
+        $categories = Product::categoryNames(false);
 
         return view('master.label-rak', compact(
             'products',
@@ -886,5 +924,98 @@ class MasterDataController extends Controller
         } catch (\Throwable) {
             return back()->with('error', 'Kategori sedang digunakan pada catatan pengeluaran.');
         }
+    }
+
+    // ==================== KATEGORI PRODUK ====================
+    public function storeProductCategory(Request $request)
+    {
+        $data = $request->validate([
+            'nama' => 'required|string|max:80|unique:product_categories,nama',
+            'keterangan' => 'nullable|string|max:255',
+            'sort_order' => 'nullable|integer|min:0|max:9999',
+            'is_active' => 'nullable|boolean',
+        ], [
+            'nama.unique' => 'Nama kategori produk sudah terdaftar.',
+        ]);
+
+        $cat = ProductCategory::create([
+            'nama' => trim($data['nama']),
+            'slug' => ProductCategory::generateUniqueSlug(trim($data['nama'])),
+            'keterangan' => trim((string) ($data['keterangan'] ?? '')) ?: null,
+            'sort_order' => (int) ($data['sort_order'] ?? (ProductCategory::count() + 1)),
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        \App\Services\ActivityLogger::log('TAMBAH_KATEGORI_PRODUK', 'Master Data', "Menambah Kategori Produk \"{$cat->nama}\"", $request->user(), $request);
+
+        $redirectTab = in_array($request->input('redirect_tab'), ['produk', 'pembayaran'], true)
+            ? $request->input('redirect_tab') : 'produk';
+
+        return redirect()->route('master.index', ['tab' => $redirectTab])
+            ->with('success', "Kategori produk \"{$cat->nama}\" berhasil ditambahkan.");
+    }
+
+    public function updateProductCategory(Request $request, ProductCategory $productCategory)
+    {
+        $data = $request->validate([
+            'nama' => 'required|string|max:80|unique:product_categories,nama,'.$productCategory->id,
+            'keterangan' => 'nullable|string|max:255',
+            'sort_order' => 'nullable|integer|min:0|max:9999',
+            'is_active' => 'nullable|boolean',
+        ], [
+            'nama.unique' => 'Nama kategori produk sudah terdaftar.',
+        ]);
+
+        $oldNama = $productCategory->nama;
+        $newNama = trim($data['nama']);
+
+        DB::transaction(function () use ($request, $productCategory, $data, $oldNama, $newNama) {
+            $productCategory->update([
+                'nama' => $newNama,
+                'slug' => ProductCategory::generateUniqueSlug($newNama, $productCategory->id),
+                'keterangan' => trim((string) ($data['keterangan'] ?? '')) ?: null,
+                'sort_order' => (int) ($data['sort_order'] ?? $productCategory->sort_order),
+                'is_active' => $request->boolean('is_active', true),
+            ]);
+
+            Product::query()
+                ->where('product_category_id', $productCategory->id)
+                ->orWhere('kategori', $oldNama)
+                ->update([
+                    'product_category_id' => $productCategory->id,
+                    'kategori' => $newNama,
+                ]);
+        });
+
+        \App\Services\ActivityLogger::log('EDIT_KATEGORI_PRODUK', 'Master Data', "Memperbarui Kategori Produk \"{$oldNama}\" → \"{$newNama}\"", $request->user(), $request);
+
+        $redirectTab = in_array($request->input('redirect_tab'), ['produk', 'pembayaran'], true)
+            ? $request->input('redirect_tab') : 'produk';
+
+        return redirect()->route('master.index', ['tab' => $redirectTab])
+            ->with('success', "Kategori produk \"{$newNama}\" berhasil diperbarui dan disinkronkan ke produk.");
+    }
+
+    public function destroyProductCategory(Request $request, ProductCategory $productCategory)
+    {
+        $usedCount = Product::query()
+            ->where('product_category_id', $productCategory->id)
+            ->orWhere('kategori', $productCategory->nama)
+            ->count();
+
+        if ($usedCount > 0) {
+            return back()->with('warning', "Kategori \"{$productCategory->nama}\" sedang digunakan oleh {$usedCount} produk sehingga tidak dapat dihapus. Nonaktifkan saja bila tidak dipakai pada input baru.");
+        }
+
+        $nama = $productCategory->nama;
+        $productCategory->delete();
+
+        \App\Services\ActivityLogger::log('HAPUS_KATEGORI_PRODUK', 'Master Data', "Menghapus Kategori Produk \"{$nama}\"", $request->user(), $request);
+
+        $redirectTab = in_array($request->input('redirect_tab'), ['produk', 'pembayaran'], true)
+            ? $request->input('redirect_tab') : 'produk';
+
+        return redirect()->route('master.index', ['tab' => $redirectTab])
+            ->with('success', "Kategori produk \"{$nama}\" berhasil dihapus.");
     }
 }

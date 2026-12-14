@@ -52,7 +52,7 @@
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Jenis Barang</label>
             <select name="kategori" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Jenis Barang</option>
-                @foreach(\App\Models\Product::CATEGORIES as $kat)
+                @foreach(\App\Models\Product::categoryNames(false) as $kat)
                     <option value="{{ $kat }}" @selected(request('kategori') === $kat)>{{ $kat }}</option>
                 @endforeach
             </select>

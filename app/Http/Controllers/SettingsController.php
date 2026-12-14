@@ -81,6 +81,18 @@ class SettingsController extends Controller
             $filtered['enable_rack_module'] = $request->boolean('settings.enable_rack_module') ? '1' : '0';
         }
 
+        if ($request->has('public_portal_toggle_present')) {
+            $filtered['enable_public_portal'] = $request->boolean('settings.enable_public_portal') ? '1' : '0';
+        }
+
+        if ($request->has('portal_stock_toggle_present')) {
+            $filtered['portal_show_public_stock'] = $request->boolean('settings.portal_show_public_stock') ? '1' : '0';
+        }
+
+        if ($request->has('portal_feedback_notify_present')) {
+            $filtered['portal_feedback_notify_telegram'] = $request->boolean('settings.portal_feedback_notify_telegram') ? '1' : '0';
+        }
+
         $configService->setMany($filtered, $request->input('group', 'general'));
         $configService->applyRuntimeConfig();
 

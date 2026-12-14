@@ -34,7 +34,10 @@ class HybridMediaService
             }
 
             $dataUrl = $item['data_url'] ?? null;
-            $existingPath = $item['local_path'] ?? null;
+            $rawExistingPath = $item['local_path'] ?? null;
+            $existingPath = is_string($rawExistingPath) && $rawExistingPath !== ''
+                ? ltrim(str_replace('\\', '/', trim($rawExistingPath)), '/')
+                : null;
             $existingTgId = $item['telegram_file_id'] ?? null;
 
             if ($dataUrl && str_starts_with($dataUrl, 'data:image/')) {
@@ -200,7 +203,7 @@ class HybridMediaService
             $field = $asDocument ? 'document' : 'photo';
 
             $response = Http::timeout(60)
-                ->attach($field, $payload, basename($absFilePath))
+                ->attach($field, $this->prepareAttachPayload($payload), basename($absFilePath))
                 ->post("https://api.telegram.org/bot{$token}/{$endpoint}", [
                     'chat_id' => $chatId,
                     'caption' => Str::limit($caption ?: 'Backup KDKMP Desa Lawatan', 950),
@@ -422,9 +425,13 @@ class HybridMediaService
 
         $originalName = $file->getClientOriginalName() ?: 'dokumen.pdf';
         $fallbackSize = (int) ($file->getSize() ?: filesize($tmpPath));
+        $binary = @file_get_contents($tmpPath);
+        if ($binary === false) {
+            throw new RuntimeException('Gagal membaca file sementara PDF untuk diunggah ke Telegram.');
+        }
 
         $response = Http::timeout(25)
-            ->attach('document', file_get_contents($tmpPath), $originalName)
+            ->attach('document', $this->prepareAttachPayload($binary), $originalName)
             ->post("https://api.telegram.org/bot{$token}/sendDocument", [
                 'chat_id' => $chatId,
                 'caption' => Str::limit($caption ?: 'Arsip Surat KDKMP Desa Lawatan', 950),
@@ -670,7 +677,7 @@ class HybridMediaService
         $field = $asDocument ? 'document' : 'photo';
 
         $response = Http::timeout(45)
-            ->attach($field, $binary, $filename)
+            ->attach($field, $this->prepareAttachPayload($binary), $filename)
             ->post("https://api.telegram.org/bot{$token}/{$endpoint}", [
                 'chat_id' => $chatId,
                 'caption' => Str::limit($caption ?: 'Media KDKMP Desa Lawatan', 950),
@@ -713,6 +720,34 @@ class HybridMediaService
     public function uploadBinaryPhotoToTelegram(string $binary, string $filename = 'photo.jpg', string $caption = ''): array
     {
         return $this->uploadBinaryToTelegram($binary, $filename, $caption, false);
+    }
+
+    /**
+     * Siapkan payload untuk Http::attach() agar berkas > 2 MB tidak memicu php://temp
+     * default Guzzle menulis file sementara ke direktori temp sistem yang terkunci izinnya.
+     *
+     * @return string|resource
+     */
+    private function prepareAttachPayload(string $binary)
+    {
+        if (strlen($binary) < 1572864) {
+            return $binary;
+        }
+
+        $maxMem = max(20 * 1024 * 1024, strlen($binary) + 1024);
+        $stream = @fopen("php://temp/maxmemory:{$maxMem}", 'r+b');
+        if (! is_resource($stream)) {
+            $stream = @fopen('php://memory', 'r+b');
+        }
+
+        if (is_resource($stream)) {
+            fwrite($stream, $binary);
+            rewind($stream);
+
+            return $stream;
+        }
+
+        return $binary;
     }
 
     /**

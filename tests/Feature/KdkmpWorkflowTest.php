@@ -5953,6 +5953,9 @@ TXT;
             ->assertSee('Rp 47.000')
             ->assertSee('Edit / Koreksi Penjualan')
             ->assertSee('Checklist Harian Anti-Selisih')
+            ->assertSee('1440 × 480 px')
+            ->assertSee('1280 × 720 px')
+            ->assertSee('400 × 400 px')
             ->assertSee(route('panduan.pdf'), false);
 
         // Halaman Cetak Buku Panduan A4 memakai Kop Otomatis & Kabupaten/Kota dari pengaturan
@@ -5960,6 +5963,8 @@ TXT;
             ->get(route('panduan.pdf'))
             ->assertOk()
             ->assertSee('BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI', false)
+            ->assertSee('Standar Ukuran &amp; Rasio Foto Portal Publik', false)
+            ->assertSee('1440 × 480 px')
             ->assertSee('Rp 45.000')
             ->assertSee('Rp 47.000')
             ->assertSee('Kabupaten Pemalang')
@@ -6280,5 +6285,619 @@ TXT;
 
         $afterStats = app(\App\Services\StorageDiagnosticService::class)->getTelegramArchiveStats();
         $this->assertLessThan($diagStats['operational_bytes'], $afterStats['operational_bytes']);
+    }
+
+    public function test_public_portal_toggle_8_submodules_telegram_antiddos_stock_about_storage_and_reset(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Portal Publik',
+            'username' => 'mgrportal1',
+            'email' => 'mgrportal1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('PortalPass!123'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+
+        $unitPcs = \App\Models\Unit::create(['nama' => 'Pieces', 'kode' => 'Pcs', 'is_active' => true]);
+
+        app(\App\Services\DynamicConfigService::class)->setMany([
+            'telegram_bot_token' => '123456:TEST_TOKEN_PORTAL',
+            'telegram_chat_id' => '-10088776655',
+            'gerai_name' => 'KDKMP Lawatan Sejahtera',
+            'badan_hukum' => 'AHU-00998877.AH.01.26.TAHUN 2026',
+            'telepon_wa' => '081234567890',
+            'gerai_lat' => '-6.915230',
+            'gerai_lng' => '109.113410',
+            'gerai_polygon_geojson' => '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[109.113, -6.915],[109.114,-6.915],[109.114,-6.916],[109.113,-6.916],[109.113,-6.915]]]}}]}',
+        ], 'portal');
+
+        // 1. Bawaan OFF: '/' tampil Jam WIB + Buku Tamu internal; rute publik redirect ke /login (guest) & /dashboard (auth)
+        $this->assertSame('0', kdkmp_setting('enable_public_portal', '0'));
+        $this->get('/')->assertOk()->assertSee('KDKMP MONITORING');
+        $this->get('/tentang')->assertRedirect(route('login'));
+        $this->get('/stok')->assertRedirect(route('login'));
+        $this->get('/artikel')->assertRedirect(route('login'));
+        $this->get('/buku-tamu')->assertRedirect(route('login'));
+
+        $this->actingAs($manager);
+        $this->get('/tentang')->assertRedirect(route('dashboard'));
+        $this->get(route('portal.banners.index'))->assertOk()->assertSee('NONAKTIF');
+
+        // Mock Telegram Bot API
+        $tgSeq = 0;
+        $deletedMsgs = [];
+        \Illuminate\Support\Facades\Http::fake(function (\Illuminate\Http\Client\Request $req) use (&$tgSeq, &$deletedMsgs) {
+            $url = $req->url();
+            if (str_contains($url, '/sendPhoto') || str_contains($url, '/sendDocument')) {
+                $tgSeq++;
+                $isDoc = str_contains($url, '/sendDocument');
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'ok' => true,
+                    'result' => array_merge([
+                        'message_id' => 900 + $tgSeq,
+                    ], $isDoc
+                        ? ['document' => ['file_id' => 'TG_PORTAL_DOC_'.$tgSeq, 'file_size' => 15000 + $tgSeq]]
+                        : ['photo' => [['file_id' => 'TG_PORTAL_IMG_'.$tgSeq, 'file_size' => 11000 + $tgSeq]]]),
+                ], 200);
+            }
+            if (str_contains($url, '/getFile')) {
+                return \Illuminate\Support\Facades\Http::response([
+                    'ok' => true,
+                    'result' => ['file_path' => 'documents/portal_file.jpg'],
+                ], 200);
+            }
+            if (str_contains($url, '/file/bot')) {
+                return \Illuminate\Support\Facades\Http::response('PORTAL_STREAM_BYTES', 200);
+            }
+            if (str_contains($url, '/deleteMessage')) {
+                $deletedMsgs[] = (int) ($req['message_id'] ?? 0);
+
+                return \Illuminate\Support\Facades\Http::response(['ok' => true, 'result' => true], 200);
+            }
+
+            return \Illuminate\Support\Facades\Http::response(['ok' => true], 200);
+        });
+
+        // 2. Banner Beranda (disk hosting public/uploads/banners/) + Draft -> Published
+        $bannerImg = \Illuminate\Http\UploadedFile::fake()->image('hero.jpg', 1440, 480);
+        $this->post(route('portal.banners.store'), [
+            'title' => 'Banner Promo Sembako',
+            'subtitle' => 'Harga koperasi untuk warga desa',
+            'sort_order' => 1,
+            'status' => 'draft',
+            'image' => $bannerImg,
+        ])->assertRedirect(route('portal.banners.index'));
+
+        $banner = \App\Models\PortalBanner::firstOrFail();
+        $this->assertFileExists(public_path($banner->image_path));
+        $this->post(route('portal.banners.toggle', $banner))->assertRedirect();
+        $this->assertTrue($banner->fresh()->isPublished());
+
+        // 3. Artikel Publik (CKEditor inline image Telegram + KaTeX + Draft vs Published + hits)
+        $inlineImg = \Illuminate\Http\UploadedFile::fake()->image('grafik.jpg', 1200, 800);
+        $upRes = $this->post(route('portal.articles.upload-image'), ['upload' => $inlineImg])->assertOk();
+        $inlineFid = $upRes->json('file_id');
+
+        $this->post(route('portal.articles.store'), [
+            'title' => 'Panduan SHU Anggota 2026',
+            'excerpt' => 'Cara menghitung pembagian SHU tahunan',
+            'content' => '<p>Rumus $$SHU = \\frac{B}{T} \\times A$$</p><img src="/portal/media/'.$inlineFid.'">',
+            'status' => 'draft',
+            'thumbnail' => \Illuminate\Http\UploadedFile::fake()->image('thumb.jpg', 800, 500),
+            'attachments_json' => json_encode([$upRes->json()]),
+        ])->assertRedirect(route('portal.articles.index'));
+
+        $article = \App\Models\PortalArticle::where('slug', 'panduan-shu-anggota-2026')->firstOrFail();
+        $this->assertSame('draft', $article->status);
+
+        // 4. Infografis, Pusat Unduhan (Telegram doc), Testimoni, Struktur & Employee flag, FAQ
+        $this->post(route('portal.infographics.store'), [
+            'title' => 'Cara Pesan Pupuk Subsidi',
+            'category' => 'panduan_layanan',
+            'status' => 'published',
+            'image' => \Illuminate\Http\UploadedFile::fake()->image('info.jpg', 900, 1200),
+        ])->assertRedirect(route('portal.infographics.index'));
+
+        $this->post(route('portal.downloads.store'), [
+            'title' => 'Formulir Pendaftaran Anggota',
+            'category' => 'formulir',
+            'source_type' => 'telegram',
+            'file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('formulir_anggota.pdf', "%PDF-1.4\n% KDKMP Formulir Test\n".str_repeat('A', 2600000)),
+            'status' => 'published',
+        ])->assertRedirect(route('portal.downloads.index'));
+        $download = \App\Models\PortalDownload::firstOrFail();
+
+        $this->post(route('portal.testimonials.store'), [
+            'name' => 'Pak Slamet',
+            'role_label' => 'Petani Desa',
+            'quote' => 'Pelayanan pupuk dan sembako sangat transparan!',
+            'rating' => 5,
+            'status' => 'published',
+        ])->assertRedirect(route('portal.testimonials.index'));
+
+        $this->post(route('portal.about.structure.store'), [
+            'name' => 'H. Ahmad',
+            'position' => 'Ketua Pengurus',
+            'group_type' => 'pengurus',
+            'sort_order' => 1,
+        ])->assertRedirect(route('portal.about.index'));
+
+        $empHidden = \App\Models\Employee::create([
+            'no_pegawai' => 'EMP-901',
+            'jabatan' => 'Kasir',
+            'is_active' => true,
+            'show_on_public_portal' => false,
+            'nik_encrypted' => 'enc',
+            'nik_hash' => 'h1',
+            'nik_masked' => '3328***',
+            'nama_lengkap' => 'Siti Rahasia',
+            'jenis_kelamin' => 'Perempuan',
+            'agama' => 'Islam',
+        ]);
+        $empVisible = \App\Models\Employee::create([
+            'no_pegawai' => 'EMP-902',
+            'jabatan' => 'Pramuniaga',
+            'is_active' => true,
+            'show_on_public_portal' => true,
+            'nik_encrypted' => 'enc2',
+            'nik_hash' => 'h2',
+            'nik_masked' => '3328***',
+            'nama_lengkap' => 'Budi Publik',
+            'jenis_kelamin' => 'Laki-laki',
+            'agama' => 'Islam',
+        ]);
+        $empVisibleFirst = \App\Models\Employee::create([
+            'no_pegawai' => 'EMP-903',
+            'jabatan' => 'Manajer Operasional',
+            'is_active' => true,
+            'show_on_public_portal' => true,
+            'nik_encrypted' => 'enc3',
+            'nik_hash' => 'h3',
+            'nik_masked' => '3328***',
+            'nama_lengkap' => 'Zaki Pertama',
+            'jenis_kelamin' => 'Laki-laki',
+            'agama' => 'Islam',
+        ]);
+
+        $this->post(route('portal.about.employee-order'), [
+            'orders' => [
+                $empVisibleFirst->id => 1,
+                $empVisible->id => 2,
+            ],
+        ])->assertRedirect(route('portal.about.index'));
+
+        $this->post(route('portal.about.profile.save'), [
+            'portal_vision' => 'Menjadi koperasi desa modern terpercaya.',
+            'portal_mission' => "1. Menyediakan kebutuhan pokok sehari-hari bagi warga desa.\n2. Berperan aktif sebagai mitra offtaker hasil panen petani.",
+            'portal_show_pengawas' => '1',
+            'portal_show_pengurus' => '1',
+            'portal_show_karyawan' => '1',
+        ])->assertRedirect(route('portal.about.index'));
+
+        $this->post(route('portal.faqs.store'), [
+            'question' => 'Bagaimana jam buka gerai?',
+            'answer' => 'Buka setiap hari kerja pukul 08.00 - 17.00 WIB.',
+            'status' => 'published',
+        ])->assertRedirect(route('portal.faqs.index'));
+
+        // Produk stok publik (acuan stok_jual + stok_gudang tanpa angka stok eksak, dengan & tanpa foto)
+        $prodPhotoRel = 'uploads/produk/test_beras_portal.jpg';
+        if (! is_dir(public_path('uploads/produk'))) {
+            @mkdir(public_path('uploads/produk'), 0755, true);
+        }
+        file_put_contents(public_path($prodPhotoRel), 'FAKE_PROD_IMG');
+
+        \App\Models\Product::create([
+            'sku' => 'PRD-PUB-01',
+            'nama' => 'Beras SPHP 5 Kg',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako',
+            'is_subsidi' => true,
+            'unit_id' => $unitPcs->id,
+            'harga_jual' => 62500,
+            'stok_gudang' => 47,
+            'stok_jual' => 11,
+            'stok_kritis' => 5,
+            'photos' => [['local_path' => $prodPhotoRel]],
+            'is_active' => true,
+        ]);
+
+        \App\Models\Product::create([
+            'sku' => 'PRD-PUB-02',
+            'nama' => 'Gula Pasir 1 Kg',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako',
+            'is_subsidi' => false,
+            'unit_id' => $unitPcs->id,
+            'harga_jual' => 17500,
+            'stok_gudang' => 0,
+            'stok_jual' => 0,
+            'stok_kritis' => 5,
+            'photos' => [],
+            'is_active' => true,
+        ]);
+
+        // 5. Aktifkan Saklar Master Portal Publik -> ON
+        $this->post(route('pengaturan.general'), [
+            'group' => 'portal',
+            'public_portal_toggle_present' => '1',
+            'settings' => ['enable_public_portal' => '1'],
+        ])->assertRedirect();
+        $this->assertSame('1', kdkmp_setting('enable_public_portal'));
+
+        // Uji akses sebagai Pengunjung Umum (Guest)
+        auth()->logout();
+
+        // Draft article 404 untuk guest, published 200
+        $this->get('/artikel/'.$article->slug)->assertStatus(404);
+        $this->get('/portal/media/'.$inlineFid)->assertStatus(404);
+
+        $article->update(['status' => 'published', 'published_at' => now()]);
+
+        $homeResp = $this->get('/');
+        $homeResp->assertOk()
+            ->assertSee('Banner Promo Sembako')
+            ->assertSee('Beras SPHP 5 Kg')
+            ->assertSee('test_beras_portal.jpg')
+            ->assertSee('>Subsidi<', false)
+            ->assertSee('>Non-Subsidi<', false)
+            ->assertSee('Panduan SHU Anggota 2026')
+            ->assertSee('Pak Slamet')
+            ->assertDontSee('Buku Tamu')
+            ->assertSee('Masuk Sistem');
+
+        // Halaman Tentang (GeoJSON + Pengurus + Karyawan show_on_public_portal, TANPA NIB/NPWP & TANPA Siti Rahasia)
+        $aboutResp = $this->get('/tentang');
+        $aboutResp->assertOk()
+            ->assertSee('KDKMP Lawatan Sejahtera')
+            ->assertSee('H. Ahmad')
+            ->assertSee('Zaki Pertama')
+            ->assertSee('Budi Publik')
+            ->assertSeeInOrder(['Zaki Pertama', 'Budi Publik'])
+            ->assertSee('<ol class="list-decimal', false)
+            ->assertSee('<li class="pl-1">Menyediakan kebutuhan pokok sehari-hari bagi warga desa.</li>', false)
+            ->assertSee('<li class="pl-1">Berperan aktif sebagai mitra offtaker hasil panen petani.</li>', false)
+            ->assertDontSee('1. Menyediakan')
+            ->assertDontSee('Siti Rahasia')
+            ->assertDontSee('NPWP')
+            ->assertSee('portal-about-map', false)
+            ->assertSee('109.113', false);
+
+        $this->get('/portal/media/karyawan/'.$empHidden->id)->assertStatus(404);
+
+        // Halaman Stok Publik menampilkan Tersedia + tag Subsidi/Non-Subsidi + foto barang jika ada (tanpa angka stok eksak)
+        $this->get('/stok')
+            ->assertOk()
+            ->assertSee('Beras SPHP 5 Kg')
+            ->assertSee('test_beras_portal.jpg')
+            ->assertSee('Gula Pasir 1 Kg')
+            ->assertSee('>Subsidi<', false)
+            ->assertSee('>Non-Subsidi<', false)
+            ->assertSee('Tersedia')
+            ->assertSee('Habis')
+            ->assertDontSee('>58<', false)
+            ->assertDontSee('47 + 11');
+
+        $this->get('/stok?subsidi=subsidi')
+            ->assertOk()
+            ->assertSee('Beras SPHP 5 Kg')
+            ->assertDontSee('Gula Pasir 1 Kg');
+
+        $this->get('/stok?subsidi=non_subsidi')
+            ->assertOk()
+            ->assertSee('Gula Pasir 1 Kg')
+            ->assertDontSee('Beras SPHP 5 Kg');
+
+        // Halaman Infografis & Lightbox Zoom
+        $this->get('/infografis')
+            ->assertOk()
+            ->assertSee('Cara Pesan Pupuk Subsidi')
+            ->assertSee('x-data="{}"', false)
+            ->assertSee('kdkmp-lightbox', false)
+            ->assertSee('openLightbox', false)
+            ->assertSee('@click.stop', false)
+            ->assertSee('Perbesar', false);
+
+        // Buku Tamu: guest redirect ke /login dan menu tidak muncul; setelah login baru muncul
+        $this->get('/buku-tamu')->assertRedirect(route('login'));
+        $this->actingAs($manager)->get('/')->assertOk()->assertSee('Buku Tamu');
+        $this->actingAs($manager)->get('/buku-tamu')->assertOk()->assertSee('Buku Tamu');
+
+        // Saklar On/Off Tampilan Stok Publik di /master & Portal Admin
+        $this->actingAs($manager)->get(route('master.index', ['tab' => 'produk']))
+            ->assertOk()
+            ->assertSee(route('portal.toggle-stock'), false);
+        $this->actingAs($manager)->post(route('portal.toggle-stock'))->assertRedirect();
+        $this->assertSame('0', kdkmp_setting('portal_show_public_stock'));
+
+        auth()->logout();
+        $this->get('/stok')->assertRedirect(route('home'));
+        $this->get('/')->assertOk()
+            ->assertDontSee('Ketersediaan Barang Gerai')
+            ->assertDontSee('Cek Ketersediaan Stok');
+
+        // Nyalakan kembali stok publik sebelum test akhir
+        $this->actingAs($manager)->post(route('portal.toggle-stock'))->assertRedirect();
+        $this->assertSame('1', kdkmp_setting('portal_show_public_stock'));
+        @unlink(public_path($prodPhotoRel));
+        auth()->logout();
+
+        // Artikel publik + KaTeX + views_count unik per sesi + proxy media
+        $this->get('/artikel/'.$article->slug)
+            ->assertOk()
+            ->assertSee('Panduan SHU Anggota 2026')
+            ->assertSee('auto-render.min.js', false);
+        $this->get('/artikel/'.$article->slug)->assertOk();
+        $this->assertSame(1, (int) $article->fresh()->views_count);
+        $this->get('/portal/media/'.$inlineFid)->assertOk();
+
+        // Download Telegram Proxy menaikkan download_count & Content-Disposition attachment
+        $this->get('/download/telegram/'.$download->file_id)
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="formulir_anggota.pdf"');
+        $this->assertSame(1, (int) $download->fresh()->download_count);
+
+        // 6. Uji 5 Lapis Anti-DDoS Form Kritik & Saran
+        $trapHtml = $homeResp->getContent();
+        preg_match('/name="_pt_trap"\s+value="([^"]+)"/', $trapHtml, $mTrap);
+        $trapToken = $mTrap[1] ?? '';
+        $captchaAns = (int) session('portal_feedback_captcha.answer');
+
+        // Lapis 3: Time-Trap < 3 detik ditolak
+        $this->post('/kritik-saran', [
+            '_pt_trap' => $trapToken,
+            'name' => 'Bot Cepat',
+            'email' => 'bot@example.com',
+            'category' => 'Saran',
+            'message' => 'Pesan uji terlalu cepat dikirim.',
+            'captcha_answer' => $captchaAns,
+        ])->assertSessionHasErrors('captcha_answer');
+
+        // Travel +4 detik agar Time-Trap lolos
+        $this->travel(4)->seconds();
+
+        // Lapis 2: Honeypot terisi ditolak diam-diam tanpa simpan ke DB
+        $this->post('/kritik-saran', [
+            '_pt_trap' => $trapToken,
+            'hp_website_url' => 'https://spam.bot',
+            'name' => 'Spam Bot',
+            'email' => 'spam@example.com',
+            'category' => 'Kritik',
+            'message' => 'Pesan spam honeypot harus ditolak diam.',
+            'captcha_answer' => (int) session('portal_feedback_captcha.answer'),
+        ])->assertRedirect();
+        $this->assertSame(0, \App\Models\PortalFeedback::count());
+
+        // Kiriman valid ke-1 & ke-2 masuk DB; kiriman ke-3 dalam 10 menit kena 429
+        for ($n = 1; $n <= 2; $n++) {
+            $freshHome = $this->get('/')->getContent();
+            preg_match('/name="_pt_trap"\s+value="([^"]+)"/', $freshHome, $mm);
+            $this->travel(4)->seconds();
+            $this->post('/kritik-saran', [
+                '_pt_trap' => $mm[1],
+                'name' => "Warga Valid {$n}",
+                'email' => "warga{$n}@example.com",
+                'category' => 'Saran',
+                'message' => "Saran membangun gerai koperasi ke-{$n} sangat membantu.",
+                'captcha_answer' => (int) session('portal_feedback_captcha.answer'),
+            ])->assertRedirect();
+        }
+        $this->assertSame(2, \App\Models\PortalFeedback::count());
+
+        $this->post('/kritik-saran', [
+            '_pt_trap' => $trapToken,
+            'name' => 'Flooder',
+            'email' => 'flood@example.com',
+            'category' => 'Kritik',
+            'message' => 'Kiriman ketiga melebihi batas 2 per 10 menit.',
+            'captcha_answer' => (int) session('portal_feedback_captcha.answer'),
+        ])->assertStatus(429);
+
+        // 7. Diagnostik Storage & Reset Data + Panduan Penggunaan
+        $this->actingAs($manager);
+        $diag = app(\App\Services\StorageDiagnosticService::class);
+        $dirStats = collect($diag->getDirectoryBreakdown())->keyBy('key');
+        $this->assertGreaterThanOrEqual(1, $dirStats['banners']['files']);
+        $tgStats = $diag->getTelegramArchiveStats();
+        $this->assertGreaterThanOrEqual(4, $tgStats['operational_count']);
+
+        $this->get(route('panduan.index'))
+            ->assertOk()
+            ->assertSee('Portal Publik');
+
+        // Reset Total Koperasi Baru membersihkan semua tabel portal, banner fisik, dan memulihkan saklar OFF
+        // Pastikan public_path() terisolasi sehingga file banner asli di base_path('public/uploads') tidak ikut terhapus saat test
+        $this->assertNotSame(base_path('public'), public_path());
+        $this->assertStringContainsString('framework/testing/public', str_replace('\\', '/', public_path()));
+        $bannerAbsPath = public_path($banner->image_path);
+        app(\App\Services\DataResetService::class)->resetForFreshCooperative($manager);
+
+        $this->assertFileDoesNotExist($bannerAbsPath);
+        $this->assertSame(0, \App\Models\PortalBanner::count());
+        $this->assertSame(0, \App\Models\PortalArticle::count());
+        $this->assertSame(0, \App\Models\PortalFeedback::count());
+        $this->assertSame('0', kdkmp_setting('enable_public_portal'));
+        $this->assertFalse((bool) $empVisible->fresh()->show_on_public_portal);
+    }
+
+    public function test_product_category_crud_sync_and_public_portal_relation(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Kategori Test',
+            'username' => 'mgrcat1',
+            'email' => 'mgrcat1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('RahasiaCat123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+
+        // 1. Kategori default tersedia dari migration + seeder
+        foreach (Product::CATEGORIES as $defaultCat) {
+            $this->assertDatabaseHas('product_categories', ['nama' => $defaultCat]);
+        }
+
+        $this->actingAs($manager);
+        $this->get(route('master.index', ['tab' => 'produk']))
+            ->assertOk()
+            ->assertSee('Kelola Kategori');
+
+        // 2. Tambah kategori baru: Obat-obatan & Alat Tulis Kantor
+        $this->post(route('master.kategori-produk.store'), [
+            'nama' => 'Obat-obatan',
+            'keterangan' => 'Obat bebas dan perlengkapan P3K desa',
+            'sort_order' => 7,
+            'is_active' => '1',
+            'redirect_tab' => 'produk',
+        ])->assertRedirect(route('master.index', ['tab' => 'produk']));
+
+        $this->post(route('master.kategori-produk.store'), [
+            'nama' => 'Alat Tulis Kantor',
+            'sort_order' => 8,
+            'is_active' => '1',
+            'redirect_tab' => 'pembayaran',
+        ])->assertRedirect(route('master.index', ['tab' => 'pembayaran']));
+
+        $obatCat = \App\Models\ProductCategory::where('nama', 'Obat-obatan')->firstOrFail();
+        $atkCat = \App\Models\ProductCategory::where('nama', 'Alat Tulis Kantor')->firstOrFail();
+
+        // 3. Buat produk dengan kategori baru Obat-obatan
+        $unitPcs = Unit::where('kode', 'PCS')->firstOrFail();
+        $this->post(route('master.produk.store'), [
+            'sku' => 'OBT-001',
+            'nama' => 'Paracetamol Strip 10 Tablet',
+            'sumber_barang' => 'UMKM',
+            'kategori' => 'Obat-obatan',
+            'unit_id' => $unitPcs->id,
+            'harga_jual' => 6500,
+            'stok_jual' => 24,
+            'stok_kritis' => 5,
+        ])->assertRedirect(route('master.index', ['tab' => 'produk']));
+
+        $obatProd = Product::where('sku', 'OBT-001')->firstOrFail();
+        $this->assertSame($obatCat->id, $obatProd->product_category_id);
+        $this->assertSame('Obat-obatan', $obatProd->kategori_display);
+
+        // 4. Relasi ke halaman publik (/ & /stok), Label Rak, Penjualan Barang, QC Kadaluwarsa, & Riwayat Barang
+        app(\App\Services\DynamicConfigService::class)->setMany([
+            'enable_public_portal' => '1',
+            'portal_show_public_stock' => '1',
+        ], 'portal');
+
+        $this->get('/stok?kategori='.urlencode('Obat-obatan'))
+            ->assertOk()
+            ->assertSee('Paracetamol Strip 10 Tablet')
+            ->assertSee('Obat-obatan');
+
+        $this->get(route('master.produk.label-rak'))->assertOk()->assertSee('Obat-obatan');
+        $this->get(route('penjualan.index', ['tab' => 'penjualan-barang']))->assertOk()->assertSee('Obat-obatan');
+        $this->get(route('qc.index', ['tab' => 'kadaluwarsa']))->assertOk()->assertSee('Obat-obatan');
+        $this->get(route('riwayat-barang.index'))->assertOk()->assertSee('Obat-obatan');
+
+        // 5. Rename kategori -> otomatis sinkron ke produk & halaman publik /stok
+        $this->put(route('master.kategori-produk.update', $obatCat), [
+            'nama' => 'Obat-obatan & Kesehatan',
+            'keterangan' => 'Obat bebas dan P3K',
+            'sort_order' => 7,
+            'is_active' => '1',
+            'redirect_tab' => 'produk',
+        ])->assertRedirect(route('master.index', ['tab' => 'produk']));
+
+        $this->assertSame('Obat-obatan & Kesehatan', $obatProd->fresh()->kategori);
+        $this->get('/stok?kategori='.urlencode('Obat-obatan & Kesehatan'))
+            ->assertOk()
+            ->assertSee('Paracetamol Strip 10 Tablet')
+            ->assertSee('Obat-obatan &amp; Kesehatan', false);
+
+        // 6. Proteksi hapus kategori yg masih dipakai produk vs hapus kategori kosong
+        $this->delete(route('master.kategori-produk.destroy', $obatCat), [
+            'redirect_tab' => 'produk',
+        ])->assertSessionHas('warning');
+        $this->assertDatabaseHas('product_categories', ['id' => $obatCat->id]);
+
+        $this->delete(route('master.kategori-produk.destroy', $atkCat), [
+            'redirect_tab' => 'pembayaran',
+        ])->assertRedirect(route('master.index', ['tab' => 'pembayaran']))
+            ->assertSessionHas('success');
+        $this->assertDatabaseMissing('product_categories', ['id' => $atkCat->id]);
+
+        // 7. Reset Total Koperasi Baru tetap mempertahankan Master Kategori Produk
+        app(\App\Services\DataResetService::class)->resetForFreshCooperative($manager);
+        $this->assertDatabaseHas('product_categories', ['nama' => 'Obat-obatan & Kesehatan']);
+        $this->assertDatabaseHas('product_categories', ['nama' => 'Sembako']);
+    }
+
+    public function test_global_modal_ajax_preserves_errors_and_success_flash(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Modal Ajax',
+            'username' => 'mgrmodal1',
+            'email' => 'mgrmodal1@kdkmp.local',
+            'password' => \Illuminate\Support\Facades\Hash::make('RahasiaModal123!'),
+            'role_jabatan' => 'Manajer',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager);
+        $unitPcs = Unit::where('kode', 'PCS')->firstOrFail();
+
+        // 1. Validasi standar ($request->validate) via Modal AJAX mengembalikan 422 JSON agar modal tetap terbuka
+        $failValidation = $this->post(route('master.produk.store'), [
+            'sku' => '',
+            'nama' => '',
+            'sumber_barang' => 'AGRINAS',
+            'unit_id' => $unitPcs->id,
+            'harga_jual' => -10,
+        ], [
+            'Accept' => 'application/json',
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-Kdkmp-Modal-Ajax' => '1',
+        ]);
+        $failValidation->assertStatus(422)
+            ->assertJsonStructure(['message', 'errors' => ['sku', 'nama', 'harga_jual']]);
+
+        // 2. Manual redirect->with('error', ...) (mis. duplikat referensi UMKM) diubah middleware menjadi 422 JSON
+        $dupRef = $this->post(route('umkm.referensi.store', ['type' => 'classifications']), [
+            'name' => 'Kuliner & Makanan Olahan', // Sudah ada di seeder
+            'redirect_tab' => 'referensi',
+        ], [
+            'Accept' => 'application/json',
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-Kdkmp-Modal-Ajax' => '1',
+        ]);
+        $dupRef->assertStatus(422)
+            ->assertJsonPath('ok', false);
+        $this->assertStringContainsString('sudah ada', (string) $dupRef->json('message'));
+        // Pastikan flash error sudah dibersihkan agar tidak muncul ganda pada GET berikutnya
+        $this->assertFalse(session()->has('error'));
+
+        // 3. Sukses via Modal AJAX mengembalikan JSON redirect & mempertahankan flash session('success') untuk halaman tujuan
+        $okResp = $this->post(route('master.kategori-produk.store'), [
+            'nama' => 'Produk Dingin & Frozen',
+            'sort_order' => 15,
+            'is_active' => '1',
+            'redirect_tab' => 'produk',
+        ], [
+            'Accept' => 'application/json',
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-Kdkmp-Modal-Ajax' => '1',
+        ]);
+        $okResp->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $redirectUrl = (string) $okResp->json('redirect');
+        $this->assertStringContainsString('/master', $redirectUrl);
+        $this->get($redirectUrl)
+            ->assertOk()
+            ->assertSee('Produk Dingin &amp; Frozen', false)
+            ->assertSee('id="kdkmp-admin-sidebar-scroll"', false)
+            ->assertSee('kdkmp_admin_sidebar_scroll_top', false)
+            ->assertSee('data-sidebar-active="1"', false);
+
+        // Saat berada di child route Portal & Beranda, submenu terbuka sejak render awal (tanpa x-cloak)
+        $this->get(route('portal.banners.index'))
+            ->assertOk()
+            ->assertSee('<div x-show="open"  class="mt-1 ml-3 pl-2.5 border-l border-white/20 space-y-0.5">', false)
+            ->assertSee('data-sidebar-active="1"', false);
     }
 }

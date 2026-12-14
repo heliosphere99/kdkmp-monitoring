@@ -4,6 +4,8 @@ use App\Http\Middleware\CheckMaintenanceMode;
 use App\Http\Middleware\CheckModulePermission;
 use App\Http\Middleware\EnsureInstalled;
 use App\Http\Middleware\EnsureManager;
+use App\Http\Middleware\EnsurePublicPortalEnabled;
+use App\Http\Middleware\HandleModalAjaxResponse;
 use App\Http\Middleware\RedirectIfInstalled;
 use App\Http\Middleware\TrackUserPresence;
 use App\Http\Middleware\TrackUserSession;
@@ -23,12 +25,14 @@ return Application::configure(basePath: dirname(__DIR__))
             CheckMaintenanceMode::class,
             TrackUserSession::class,
             TrackUserPresence::class,
+            HandleModalAjaxResponse::class,
         ]);
 
         $middleware->alias([
             'installed.redirect' => RedirectIfInstalled::class,
             'module' => CheckModulePermission::class,
             'manager' => EnsureManager::class,
+            'portal.active' => EnsurePublicPortalEnabled::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -1373,6 +1373,37 @@
                 <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Pengaturan Modul Rak</button>
             </form>
 
+            <!-- Saklar Master On/Off Portal Publik (Halaman Depan) -->
+            <form action="{{ route('pengaturan.general') }}" method="POST" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-3">
+                @csrf
+                <input type="hidden" name="group" value="portal">
+                <input type="hidden" name="public_portal_toggle_present" value="1">
+                <input type="hidden" name="portal_stock_toggle_present" value="1">
+                <input type="hidden" name="portal_feedback_notify_present" value="1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-base font-extrabold text-[#134E5E]">🌐 Portal Publik &amp; Halaman Depan (<code>enable_public_portal</code>)</h2>
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold {{ ($settings['enable_public_portal'] ?? '0') === '1' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700' }}">
+                        {{ ($settings['enable_public_portal'] ?? '0') === '1' ? 'AKTIF (PUBLIK)' : 'NONAKTIF (OFF)' }}
+                    </span>
+                </div>
+                <p class="text-[11px] text-slate-500">
+                    Jika <strong>OFF</strong> (bawaan instalasi baru), URL <code>/</code> tetap masuk ke halaman Jam WIB &amp; Buku Tamu internal, dan halaman publik (<code>/tentang</code>, <code>/stok</code>, <code>/artikel</code>, <code>/infografis</code>, <code>/unduhan</code>) otomatis dialihkan ke Login/Dashboard. Jika <strong>ON</strong>, seluruh halaman Portal Publik aktif dan Buku Tamu tampil di navbar atas.
+                </p>
+                <label class="inline-flex items-center gap-2 text-xs font-bold cursor-pointer p-3 rounded-xl {{ ($settings['enable_public_portal'] ?? '0') === '1' ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200' }} border w-full">
+                    <input type="checkbox" name="settings[enable_public_portal]" value="1" @checked(($settings['enable_public_portal'] ?? '0') === '1')>
+                    <span>Aktifkan Portal Publik di Halaman Depan (<code>/</code>, <code>/tentang</code>, <code>/stok</code>, <code>/artikel</code>, <code>/infografis</code>, <code>/unduhan</code>)</span>
+                </label>
+                <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer p-3 rounded-xl bg-teal-50/70 border border-teal-200 w-full">
+                    <input type="checkbox" name="settings[portal_show_public_stock]" value="1" @checked(($settings['portal_show_public_stock'] ?? '1') === '1')>
+                    <span>Tampilkan Menu &amp; Cuplikan Ketersediaan Stok Barang di Halaman Publik (<code>/stok</code> &amp; Beranda)</span>
+                </label>
+                <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer p-3 rounded-xl bg-sky-50/60 border border-sky-200 w-full">
+                    <input type="checkbox" name="settings[portal_feedback_notify_telegram]" value="1" @checked(($settings['portal_feedback_notify_telegram'] ?? '0') === '1')>
+                    <span>Kirim Notifikasi Telegram Opsional saat ada Kritik &amp; Saran Baru (dibatasi jeda anti-flood 60 detik)</span>
+                </label>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold cursor-pointer">Simpan Status Portal Publik</button>
+            </form>
+
             <!-- Backup & Restore JSON + Media ZIP + Telegram Resync -->
             <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
                 <h2 class="text-base font-extrabold text-[#134E5E]">Backup & Restore (Pure PHP JSON + Media ZIP — Tanpa mysqldump)</h2>

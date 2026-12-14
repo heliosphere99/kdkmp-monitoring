@@ -492,7 +492,7 @@ class MasterExcelService
         $guideRows = [
             ['kode_barcode', 'Opsional', 'Format Text (@). Isi SKU/Barcode unik. Kosongkan jika ingin auto-generate kode BRG-...', '8991002101234'],
             ['nama_barang *', 'WAJIB', 'Nama lengkap produk/komoditas beserta ukuran jika perlu.', 'Beras Premium Cap Delima 5 Kg'],
-            ['kategori *', 'WAJIB', 'Pilih salah satu: ' . implode(', ', Product::CATEGORIES), 'Sembako & Pangan'],
+            ['kategori *', 'WAJIB', 'Pilih salah satu: ' . implode(', ', Product::categoryNames(true)), 'Sembako'],
             ['sumber_barang', 'Opsional', 'Isi AGRINAS atau UMKM (default: AGRINAS).', 'AGRINAS'],
             ['satuan *', 'WAJIB', 'Satuan utama stok barang (tersedia: ' . ($unitsList ?: 'Pcs, Kg, Liter, Sak, Tabung, Dus') . '). Satuan baru otomatis dibuat.', 'Sak'],
             ['harga_beli', 'Opsional', 'Angka >= 0 (tanpa huruf, default: 0).', '68000'],
@@ -1129,13 +1129,16 @@ class MasterExcelService
                 $sku = $this->generateUniqueProductSku();
             }
 
+            $catRecord = Product::resolveCategoryRecord($p['kategori']);
+
             $product = Product::create([
                 'sku' => $sku,
                 'barcode' => $p['kode_barcode'] !== '' ? $p['kode_barcode'] : null,
                 'qr_payload' => 'KDKMP|' . $sku,
                 'nama' => $p['nama'],
                 'sumber_barang' => $p['sumber_barang'],
-                'kategori' => $p['kategori'],
+                'product_category_id' => $catRecord?->id,
+                'kategori' => $catRecord?->nama ?: $p['kategori'],
                 'is_subsidi' => in_array($p['kategori'], ['Gas LPG', 'Pupuk Subsidi'], true),
                 'tanpa_kadaluarsa' => empty($p['tanggal_kedaluwarsa']),
                 'unit_id' => $unitId,
@@ -1172,10 +1175,13 @@ class MasterExcelService
             $oldStokJual = (float) ($product->stok_jual ?? 0);
             $curGudang = (float) ($product->stok_gudang ?? 0);
 
+            $catRecord = Product::resolveCategoryRecord($p['kategori']);
+
             $updateData = [
                 'nama' => $p['nama'],
                 'sumber_barang' => $p['sumber_barang'],
-                'kategori' => $p['kategori'],
+                'product_category_id' => $catRecord?->id,
+                'kategori' => $catRecord?->nama ?: $p['kategori'],
                 'unit_id' => $unitId,
                 'harga_beli' => $p['harga_beli'],
                 'harga_jual' => $p['harga_jual'],
@@ -1350,6 +1356,11 @@ class MasterExcelService
             return null;
         }
         $lower = strtolower($raw);
+        foreach (Product::categoryNames(false) as $cat) {
+            if (strtolower($cat) === $lower) {
+                return $cat;
+            }
+        }
         foreach (Product::CATEGORIES as $cat) {
             if (strtolower($cat) === $lower) {
                 return $cat;

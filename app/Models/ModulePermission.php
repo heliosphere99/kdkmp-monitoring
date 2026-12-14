@@ -26,6 +26,7 @@ class ModulePermission extends Model
         'laporan_eksternal' => 'Laporan Eksternal',
         'analisis_tiktok' => 'Analisis Konten TikTok',
         'catatan_akun' => 'Catatan & Akun',
+        'portal' => 'Portal & Beranda',
         'pengaturan' => 'Master Pengaturan',
     ];
 

@@ -260,7 +260,7 @@
                                 </div>
                             </td>
                             <td class="px-3.5 py-2.5">
-                                <div class="font-semibold text-slate-700">{{ $p->kategori }}</div>
+                                <div class="font-semibold text-slate-700">{{ $p->kategori_display }}</div>
                                 <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold {{ $p->sumber_barang === 'AGRINAS' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800' }}">
                                     {{ $p->sumber_barang }}
                                 </span>

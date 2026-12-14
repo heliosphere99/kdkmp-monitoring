@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
 
 class Product extends Model
 {
@@ -30,6 +32,7 @@ class Product extends Model
         'nama',
         'sumber_barang',
         'supplier_id',
+        'product_category_id',
         'kategori',
         'is_subsidi',
         'tanpa_kadaluarsa',
@@ -77,6 +80,75 @@ class Product extends Model
         return $this->belongsTo(Supplier::class, 'supplier_id');
     }
 
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(ProductCategory::class, 'product_category_id');
+    }
+
+    /**
+     * Daftar nama kategori produk dinamis dari tabel product_categories
+     * dengan fallback aman ke Product::CATEGORIES.
+     *
+     * @return array<int, string>
+     */
+    public static function categoryNames(bool $onlyActive = true): array
+    {
+        try {
+            if (Schema::hasTable('product_categories')) {
+                $query = ProductCategory::query()->ordered();
+                if ($onlyActive) {
+                    $query->active();
+                }
+                $names = $query->pluck('nama')->filter()->values()->all();
+
+                if (! $onlyActive && Schema::hasColumn('products', 'kategori')) {
+                    $used = self::query()
+                        ->whereNotNull('kategori')
+                        ->where('kategori', '!=', '')
+                        ->distinct()
+                        ->pluck('kategori')
+                        ->all();
+                    foreach ($used as $u) {
+                        if (! collect($names)->contains(fn ($n) => strcasecmp((string) $n, (string) $u) === 0)) {
+                            $names[] = (string) $u;
+                        }
+                    }
+                }
+
+                if (! empty($names)) {
+                    return $names;
+                }
+            }
+        } catch (Throwable) {
+        }
+
+        return self::CATEGORIES;
+    }
+
+    public static function resolveCategoryRecord(?string $name = null, ?int $categoryId = null): ?ProductCategory
+    {
+        try {
+            if (! Schema::hasTable('product_categories')) {
+                return null;
+            }
+            if ($categoryId) {
+                $byId = ProductCategory::find($categoryId);
+                if ($byId) {
+                    return $byId;
+                }
+            }
+            $clean = trim((string) $name);
+            if ($clean !== '') {
+                return ProductCategory::query()
+                    ->whereRaw('LOWER(nama) = ?', [strtolower($clean)])
+                    ->first();
+            }
+        } catch (Throwable) {
+        }
+
+        return null;
+    }
+
     public function priceHistories(): HasMany
     {
         return $this->hasMany(ProductPriceHistory::class)->latest('created_at');
@@ -96,6 +168,26 @@ class Product extends Model
         $first = $photos[0];
         $path = is_array($first) ? ($first['local_path'] ?? null) : $first;
         return $path ? asset($path) : null;
+    }
+
+    public function getPublicPhotoUrlAttribute(): ?string
+    {
+        $photos = $this->photos ?? [];
+        if (empty($photos)) {
+            return null;
+        }
+        $first = $photos[0];
+        $localPath = is_array($first) ? ($first['local_path'] ?? null) : (is_string($first) ? $first : null);
+        if ($localPath) {
+            $clean = ltrim(str_replace('\\', '/', (string) $localPath), '/');
+            if (is_file(public_path($clean))) {
+                return asset($clean);
+            }
+        }
+
+        $tgId = is_array($first) ? ($first['telegram_file_id'] ?? ($first['file_id'] ?? null)) : null;
+
+        return $tgId ? route('portal.media', $tgId) : null;
     }
 
     public function getEkuivalenStokJualAttribute(): float
@@ -128,6 +220,11 @@ class Product extends Model
         return $query;
     }
 
+    public function getIsSubsidizedAttribute(): bool
+    {
+        return (bool) ($this->is_subsidi || $this->is_pupuk_subsidi);
+    }
+
     public function getSegmentKeyAttribute(): string
     {
         if ($this->sumber_barang === 'AGRINAS') {
@@ -146,6 +243,9 @@ class Product extends Model
 
     public function getKategoriDisplayAttribute(): string
     {
+        if ($this->relationLoaded('category') && $this->category) {
+            return $this->category->nama;
+        }
         if (! empty($this->kategori)) {
             return $this->kategori;
         }

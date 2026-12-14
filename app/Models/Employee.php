@@ -14,6 +14,8 @@ class Employee extends Model
         'no_pegawai',
         'jabatan',
         'is_active',
+        'show_on_public_portal',
+        'public_portal_sort_order',
         'tanggal_mulai_kerja',
         'nik_encrypted',
         'nik_hash',
@@ -53,6 +55,8 @@ class Employee extends Model
     {
         return [
             'is_active' => 'boolean',
+            'show_on_public_portal' => 'boolean',
+            'public_portal_sort_order' => 'integer',
             'domisili_sama_ktp' => 'boolean',
             'tanggal_mulai_kerja' => 'date',
             'tanggal_lahir' => 'date',

@@ -18,6 +18,9 @@ use App\Http\Controllers\MasterImportExportController;
 use App\Http\Controllers\MasterKtpKkScanController;
 use App\Http\Controllers\NoteAccountController;
 use App\Http\Controllers\OperasionalController;
+use App\Http\Controllers\PortalAdminController;
+use App\Http\Controllers\PortalArticleController;
+use App\Http\Controllers\PublicPortalController;
 use App\Http\Controllers\QcGudangController;
 use App\Http\Controllers\RackController;
 use App\Http\Controllers\RackDisplayController;
@@ -43,10 +46,32 @@ Route::prefix('install')->middleware('installed.redirect')->group(function () {
     Route::post('/manager', [InstallController::class, 'createManager'])->name('install.manager');
 });
 
-// Halaman Home & Buku Tamu Publik (Status-Aware Guest/Auth; tetap dicegat EnsureInstalled bila belum terinstal)
+// Halaman Home & Buku Tamu Publik (Status-Aware Portal OFF vs ON; tetap dicegat EnsureInstalled bila belum terinstal)
 Route::get('/', [GuestBookController::class, 'home'])->name('home');
 Route::post('/buku-tamu', [GuestBookController::class, 'store'])->middleware('throttle:10,1')->name('buku-tamu.store');
 Route::get('/buku-tamu/foto/{fileId}', [GuestBookController::class, 'photo'])->name('buku-tamu.foto');
+
+// Rute Portal Publik (Aktif hanya jika Saklar enable_public_portal = ON; jika OFF otomatis redirect ke /login atau /dashboard)
+Route::middleware('portal.active')->group(function () {
+    Route::get('/tentang', [PublicPortalController::class, 'about'])->name('portal.public.about');
+    Route::get('/stok', [PublicPortalController::class, 'stock'])->name('portal.public.stock');
+    Route::get('/artikel', [PublicPortalController::class, 'articles'])->name('portal.public.articles');
+    Route::get('/artikel/{slug}', [PublicPortalController::class, 'showArticle'])->name('portal.public.article.show');
+    Route::get('/infografis', [PublicPortalController::class, 'infographics'])->name('portal.public.infographics');
+    Route::get('/unduhan', [PublicPortalController::class, 'downloads'])->name('portal.public.downloads');
+    Route::get('/buku-tamu', [GuestBookController::class, 'publicPage'])->middleware('auth')->name('buku-tamu.index');
+    Route::post('/kritik-saran', [PublicPortalController::class, 'storeFeedback'])->name('portal.public.feedback.store');
+});
+
+// Proxy Media & Unduhan Portal Publik (Telegram Cloud — Published untuk umum / Draft untuk admin login)
+Route::get('/portal/media/karyawan/{employee}', [PublicPortalController::class, 'employeePhoto'])
+    ->name('portal.media.employee');
+Route::get('/portal/media/{fileId}', [PublicPortalController::class, 'media'])
+    ->where('fileId', '[A-Za-z0-9_-]+')
+    ->name('portal.media');
+Route::get('/download/telegram/{fileId}', [PublicPortalController::class, 'downloadDocument'])
+    ->where('fileId', '[A-Za-z0-9_-]+')
+    ->name('portal.download.telegram');
 
 // Maintenance Bypass
 Route::get('/maintenance-bypass/{token}', [AuthController::class, 'maintenanceBypass'])->name('maintenance.bypass');
@@ -149,6 +174,10 @@ Route::middleware('auth')->group(function () {
 
         Route::post('/kategori-pengeluaran', [MasterDataController::class, 'storeExpenseCategory'])->middleware('module:master,can_create')->name('master.kategori-pengeluaran.store');
         Route::delete('/kategori-pengeluaran/{expenseCategory}', [MasterDataController::class, 'destroyExpenseCategory'])->middleware('module:master,can_delete')->name('master.kategori-pengeluaran.destroy');
+
+        Route::post('/kategori-produk', [MasterDataController::class, 'storeProductCategory'])->middleware('module:master,can_create')->name('master.kategori-produk.store');
+        Route::put('/kategori-produk/{productCategory}', [MasterDataController::class, 'updateProductCategory'])->middleware('module:master,can_edit')->name('master.kategori-produk.update');
+        Route::delete('/kategori-produk/{productCategory}', [MasterDataController::class, 'destroyProductCategory'])->middleware('module:master,can_delete')->name('master.kategori-produk.destroy');
     });
 
     // Manajemen Rak & Susunan Barang Display (Stock Opname Helper)
@@ -300,6 +329,73 @@ Route::middleware('auth')->group(function () {
         Route::post('/', [NoteAccountController::class, 'store'])->middleware('module:catatan_akun,can_create')->name('store');
         Route::put('/{noteAccount}', [NoteAccountController::class, 'update'])->middleware('module:catatan_akun,can_edit')->name('update');
         Route::delete('/{noteAccount}', [NoteAccountController::class, 'destroy'])->middleware('module:catatan_akun,can_delete')->name('destroy');
+    });
+
+    // Manajemen Portal & Beranda Publik (8 Sub-Menu di Sidebar Dropdown)
+    Route::prefix('portal')->middleware('module:portal,can_view')->name('portal.')->group(function () {
+        Route::post('/toggle-stok-publik', [PortalAdminController::class, 'togglePublicStock'])
+            ->middleware('module:portal,can_edit')
+            ->name('toggle-stock');
+
+        // 1. Banner Beranda
+        Route::get('/banner', [PortalAdminController::class, 'banners'])->name('banners.index');
+        Route::post('/banner', [PortalAdminController::class, 'storeBanner'])->middleware('module:portal,can_create')->name('banners.store');
+        Route::put('/banner/{banner}', [PortalAdminController::class, 'updateBanner'])->middleware('module:portal,can_edit')->name('banners.update');
+        Route::post('/banner/{banner}/toggle', [PortalAdminController::class, 'toggleBannerStatus'])->middleware('module:portal,can_edit')->name('banners.toggle');
+        Route::delete('/banner/{banner}', [PortalAdminController::class, 'destroyBanner'])->middleware('module:portal,can_delete')->name('banners.destroy');
+
+        // 2. Artikel Publik
+        Route::get('/artikel', [PortalArticleController::class, 'index'])->name('articles.index');
+        Route::get('/artikel/tambah', [PortalArticleController::class, 'create'])->middleware('module:portal,can_create')->name('articles.create');
+        Route::post('/artikel/upload-image', [PortalArticleController::class, 'uploadImage'])->name('articles.upload-image');
+        Route::post('/artikel/delete-image', [PortalArticleController::class, 'deleteImage'])->name('articles.delete-image');
+        Route::get('/artikel/{article}/edit', [PortalArticleController::class, 'edit'])->middleware('module:portal,can_edit')->name('articles.edit');
+        Route::post('/artikel', [PortalArticleController::class, 'store'])->middleware('module:portal,can_create')->name('articles.store');
+        Route::put('/artikel/{article}', [PortalArticleController::class, 'update'])->middleware('module:portal,can_edit')->name('articles.update');
+        Route::post('/artikel/{article}/toggle', [PortalArticleController::class, 'toggleStatus'])->middleware('module:portal,can_edit')->name('articles.toggle');
+        Route::delete('/artikel/{article}', [PortalArticleController::class, 'destroy'])->middleware('module:portal,can_delete')->name('articles.destroy');
+
+        // 3. Infografis & Promo
+        Route::get('/infografis', [PortalAdminController::class, 'infographics'])->name('infographics.index');
+        Route::post('/infografis', [PortalAdminController::class, 'storeInfographic'])->middleware('module:portal,can_create')->name('infographics.store');
+        Route::put('/infografis/{infographic}', [PortalAdminController::class, 'updateInfographic'])->middleware('module:portal,can_edit')->name('infographics.update');
+        Route::post('/infografis/{infographic}/toggle', [PortalAdminController::class, 'toggleInfographicStatus'])->middleware('module:portal,can_edit')->name('infographics.toggle');
+        Route::delete('/infografis/{infographic}', [PortalAdminController::class, 'destroyInfographic'])->middleware('module:portal,can_delete')->name('infographics.destroy');
+
+        // 4. Pusat Unduhan
+        Route::get('/unduhan', [PortalAdminController::class, 'downloads'])->name('downloads.index');
+        Route::post('/unduhan', [PortalAdminController::class, 'storeDownload'])->middleware('module:portal,can_create')->name('downloads.store');
+        Route::put('/unduhan/{download}', [PortalAdminController::class, 'updateDownload'])->middleware('module:portal,can_edit')->name('downloads.update');
+        Route::post('/unduhan/{download}/toggle', [PortalAdminController::class, 'toggleDownloadStatus'])->middleware('module:portal,can_edit')->name('downloads.toggle');
+        Route::delete('/unduhan/{download}', [PortalAdminController::class, 'destroyDownload'])->middleware('module:portal,can_delete')->name('downloads.destroy');
+
+        // 5. Testimoni Warga & Mitra
+        Route::get('/testimoni', [PortalAdminController::class, 'testimonials'])->name('testimonials.index');
+        Route::post('/testimoni', [PortalAdminController::class, 'storeTestimonial'])->middleware('module:portal,can_create')->name('testimonials.store');
+        Route::put('/testimoni/{testimonial}', [PortalAdminController::class, 'updateTestimonial'])->middleware('module:portal,can_edit')->name('testimonials.update');
+        Route::post('/testimoni/{testimonial}/toggle', [PortalAdminController::class, 'toggleTestimonialStatus'])->middleware('module:portal,can_edit')->name('testimonials.toggle');
+        Route::delete('/testimoni/{testimonial}', [PortalAdminController::class, 'destroyTestimonial'])->middleware('module:portal,can_delete')->name('testimonials.destroy');
+
+        // 6. Profil, Tentang & Struktur
+        Route::get('/tentang-struktur', [PortalAdminController::class, 'aboutAndStructure'])->name('about.index');
+        Route::post('/tentang-struktur/profil', [PortalAdminController::class, 'saveAboutProfile'])->middleware('module:portal,can_edit')->name('about.profile.save');
+        Route::post('/tentang-struktur/pegawai/{employee}/toggle', [PortalAdminController::class, 'toggleEmployeePortalVisibility'])->middleware('module:portal,can_edit')->name('about.employee-toggle');
+        Route::post('/tentang-struktur/pegawai-urutan', [PortalAdminController::class, 'saveEmployeePortalOrder'])->middleware('module:portal,can_edit')->name('about.employee-order');
+        Route::post('/tentang-struktur/struktur', [PortalAdminController::class, 'storeStructure'])->middleware('module:portal,can_create')->name('about.structure.store');
+        Route::put('/tentang-struktur/struktur/{structure}', [PortalAdminController::class, 'updateStructure'])->middleware('module:portal,can_edit')->name('about.structure.update');
+        Route::delete('/tentang-struktur/struktur/{structure}', [PortalAdminController::class, 'destroyStructure'])->middleware('module:portal,can_delete')->name('about.structure.destroy');
+
+        // 7. Kelola FAQ
+        Route::get('/faq', [PortalAdminController::class, 'faqs'])->name('faqs.index');
+        Route::post('/faq', [PortalAdminController::class, 'storeFaq'])->middleware('module:portal,can_create')->name('faqs.store');
+        Route::put('/faq/{faq}', [PortalAdminController::class, 'updateFaq'])->middleware('module:portal,can_edit')->name('faqs.update');
+        Route::post('/faq/{faq}/toggle', [PortalAdminController::class, 'toggleFaqStatus'])->middleware('module:portal,can_edit')->name('faqs.toggle');
+        Route::delete('/faq/{faq}', [PortalAdminController::class, 'destroyFaq'])->middleware('module:portal,can_delete')->name('faqs.destroy');
+
+        // 8. Kritik & Saran Masuk
+        Route::get('/kritik-saran', [PortalAdminController::class, 'feedbacks'])->name('feedbacks.index');
+        Route::post('/kritik-saran/{feedback}/read', [PortalAdminController::class, 'markFeedbackRead'])->middleware('module:portal,can_edit')->name('feedbacks.read');
+        Route::delete('/kritik-saran/{feedback}', [PortalAdminController::class, 'destroyFeedback'])->middleware('module:portal,can_delete')->name('feedbacks.destroy');
     });
 
     // Arsip Surat Masuk & Surat Keluar (Telegram Cloud Storage + Proxy Viewer)

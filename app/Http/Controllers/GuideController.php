@@ -22,6 +22,7 @@ class GuideController extends Controller
             'rolePlaybooks' => $this->rolePlaybooks(),
             'dailyChecklist' => $this->dailyAntiDiscrepancyChecklist(),
             'troubleshooting' => $this->troubleshootingItems(),
+            'photoSpecs' => $this->portalPhotoSpecs(),
         ]);
     }
 
@@ -45,6 +46,7 @@ class GuideController extends Controller
             'rolePlaybooks' => $this->rolePlaybooks(),
             'dailyChecklist' => $this->dailyAntiDiscrepancyChecklist(),
             'troubleshooting' => $this->troubleshootingItems(),
+            'photoSpecs' => $this->portalPhotoSpecs(),
         ]));
     }
 
@@ -225,6 +227,99 @@ class GuideController extends Controller
                         'detail' => 'Manajer dapat mengatur Matriks Hak Akses per role/pegawai, memantau Log Aktivitas & status Online/IP/ISP seluruh user, melakukan tes & rotasi 10 Backup SQL otomatis ke Telegram Cloud, memperbarui aplikasi via ZIP (/pengaturan/update-app), serta Reset Data untuk instalasi koperasi baru.',
                     ],
                 ],
+            ],
+            [
+                'id' => 'portal-publik',
+                'no' => '7',
+                'title' => 'Portal Publik & Halaman Depan (Menu Portal & Beranda)',
+                'badge' => 'PUBLIK & TRANSPARANSI',
+                'badge_color' => 'teal',
+                'summary' => 'Kelola informasi publik koperasi melalui 8 sub-menu di bawah induk Portal & Beranda lengkap dengan Saklar Master On/Off dan perlindungan Anti-DDoS 5 lapis.',
+                'route_name' => 'portal.banners.index',
+                'route_label' => 'Kelola Portal & Beranda',
+                'steps' => [
+                    [
+                        'judul' => 'Saklar Master On/Off Portal Publik (/pengaturan?tab=integrasi)',
+                        'detail' => 'Secara bawaan instalasi baru, Portal Publik bernilai OFF (URL / masuk ke halaman Jam WIB & Buku Tamu internal, sedangkan /tentang, /stok, /artikel, /infografis, /unduhan otomatis dialihkan ke Login/Dashboard). Admin tetap bisa menyusun konten Draft sebelum mengubah saklar ke ON agar Beranda Publik & menu navbar Buku Tamu tampil ke masyarakat.',
+                    ],
+                    [
+                        'judul' => 'Status Cepat Draft vs Published & Standar Ukuran Foto',
+                        'detail' => 'Banner Beranda (1440x480 px, rasio 3:1) disimpan di public/uploads/banners/; Sampul Artikel (1280x720 px, 16:9), Infografis/Promo (1200x900 px / 4:3), Foto Testimoni & Struktur (400x400 px / 1:1), serta Pusat Unduhan (maks. 10 MB) disimpan di Telegram Cloud. Gunakan tombol Draft/Published untuk menerbitkan atau menarik konten seketika.',
+                    ],
+                    [
+                        'judul' => 'Katalog Stok Publik (/stok), Saklar On/Off Stok, Tentang & Peta (/tentang)',
+                        'detail' => 'Halaman /stok menampilkan foto barang (bila ada), harga jual, dan badge ketersediaan saja (Tersedia, Stok Menipis, Habis dari gabungan stok jual + gudang) tanpa angka stok eksak; tampilan menu /stok & cuplikannya di Beranda dapat dimatikan sewaktu-waktu langsung dari /master maupun menu Portal & Beranda bila pencatatan stok sedang berlangsung atau ada isu sensitif. Halaman /tentang membaca polygon GeoJSON dari Pengaturan (Leaflet OSM/Satelit), tidak pernah menampilkan NIB/NPWP, dan menampilkan Pengawas, Pengurus, serta Karyawan SDM yang dicentang show_on_public_portal via proxy foto aman.',
+                    ],
+                    [
+                        'judul' => 'Buku Tamu (Login) & Kritik Saran Anti-DDoS 5 Lapis',
+                        'detail' => 'Saat Portal Publik ON, menu Buku Tamu (/buku-tamu) hanya muncul setelah pengguna login. Form Kritik & Saran untuk masyarakat di Beranda dilindungi Rate Limiter (maks. 2/10 menit & 5/hari per IP), Honeypot, Time-Trap >= 3 detik, Captcha Matematika Session, serta sanitasi input; pesan baru tampil di sub-menu Kritik & Saran Masuk lengkap dengan badge belum dibaca.',
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    private function portalPhotoSpecs(): array
+    {
+        return [
+            [
+                'slot' => 'Banner Beranda',
+                'menu' => '/portal/banner',
+                'ukuran' => '1440 × 480 px',
+                'rasio' => '3:1 (Landscape Lebar)',
+                'lokasi' => 'Hosting (public/uploads/banners/) • Maks. 1 MB',
+                'tips' => 'Taruh objek/teks utama di bagian tengah-atas agar tidak tertutup overlay judul di sisi bawah.',
+            ],
+            [
+                'slot' => 'Thumbnail / Sampul Artikel',
+                'menu' => '/portal/artikel',
+                'ukuran' => '1280 × 720 px',
+                'rasio' => '16:9 (Landscape)',
+                'lokasi' => 'Telegram Cloud • Kompres <= 1 MB',
+                'tips' => 'Gunakan foto horizontal terang; kartu berita publik memotong rapi dalam rasio 16:9.',
+            ],
+            [
+                'slot' => 'Gambar Inline Isi Artikel (CKEditor)',
+                'menu' => '/portal/artikel',
+                'ukuran' => 'Lebar 800 – 1200 px',
+                'rasio' => '16:9 atau 4:3 (Fleksibel)',
+                'lokasi' => 'Telegram Cloud • Kompres <= 1 MB',
+                'tips' => 'Cocok untuk foto kegiatan atau bagan; server otomatis menyesuaikan lebar maks. 1280 px.',
+            ],
+            [
+                'slot' => 'Poster Infografis & Promo',
+                'menu' => '/portal/infografis',
+                'ukuran' => '1200 × 900 px (atau 1080 × 1080 px)',
+                'rasio' => '4:3 (atau 1:1 Persegi)',
+                'lokasi' => 'Telegram Cloud • Kompres <= 1 MB',
+                'tips' => 'Gunakan huruf besar & jelas; pratinjau kartu memakai rasio 4:3 dan zoom penuh saat diklik.',
+            ],
+            [
+                'slot' => 'Foto Barang / Katalog Stok Publik',
+                'menu' => '/master?tab=produk (/stok)',
+                'ukuran' => '800 × 600 px (atau 800 × 800 px)',
+                'rasio' => '4:3 (atau 1:1 Persegi)',
+                'lokasi' => 'Hosting (public/uploads/produk/) • Maks. 500 KB',
+                'tips' => 'Foto kemasan produk di latar rapi/bersih. Jika belum ada foto, kartu stok tetap tampil rapi tanpa kotak kosong.',
+            ],
+            [
+                'slot' => 'Foto Pengawas, Pengurus, Karyawan & Testimoni',
+                'menu' => '/portal/tentang-struktur & /sdm & /portal/testimoni',
+                'ukuran' => '400 × 400 px',
+                'rasio' => '1:1 (Persegi)',
+                'lokasi' => 'Telegram Cloud (Pas Foto) • Kompres <= 1 MB',
+                'tips' => 'Posisikan wajah tepat di tengah frame karena foto ditampilkan dalam bingkai bulat (avatar lingkaran).',
+            ],
+            [
+                'slot' => 'Logo Utama & Logo Kop Surat',
+                'menu' => '/pengaturan?tab=logo',
+                'ukuran' => '512 × 512 px',
+                'rasio' => '1:1 (PNG Transparan)',
+                'lokasi' => 'Hosting (public/uploads/logos/) • Maks. 500 KB',
+                'tips' => 'PNG latar transparan agar menyatu rapi di navbar portal putih, header dashboard, maupun Kop Surat A4.',
             ],
         ];
     }

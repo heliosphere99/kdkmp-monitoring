@@ -459,4 +459,243 @@ document.addEventListener('submit', (e) => {
     }
 });
 
+// Global AJAX Modal Submit: pertahankan modal terbuka & seluruh isian form saat terjadi error validasi/server
+(function () {
+    const ERROR_RING_CLASSES = ['border-rose-500', 'ring-2', 'ring-rose-200'];
+
+    function clearModalFormErrors(form) {
+        if (!form) return;
+        form.querySelectorAll('[data-modal-error-box]').forEach((el) => el.remove());
+        form.querySelectorAll('[data-modal-field-error="1"]').forEach((el) => {
+            el.classList.remove(...ERROR_RING_CLASSES);
+            delete el.dataset.modalFieldError;
+        });
+    }
+
+    function watchModalCloseForCleanup(form) {
+        const overlay = form.closest('.fixed.inset-0');
+        if (!overlay || overlay.dataset.kdkmpErrorObserver === '1') return;
+        overlay.dataset.kdkmpErrorObserver = '1';
+
+        const observer = new MutationObserver(() => {
+            const styleDisplay = overlay.style.display;
+            if (styleDisplay === 'none' || overlay.hasAttribute('hidden')) {
+                overlay.querySelectorAll('form').forEach((f) => clearModalFormErrors(f));
+            }
+        });
+        observer.observe(overlay, { attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
+    }
+
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function findInputForErrorKey(form, key) {
+        const cleanKey = String(key || '').trim();
+        if (!cleanKey || cleanKey === '_general') return null;
+
+        // Ubah dot-notation Laravel (mis. items.0.qty_diterima) -> items[0][qty_diterima]
+        const parts = cleanKey.split('.');
+        const bracketName = parts.length > 1
+            ? parts[0] + parts.slice(1).map((p) => `[${p}]`).join('')
+            : cleanKey;
+
+        const candidates = [cleanKey, bracketName, `${cleanKey}[]`];
+        for (const candidate of candidates) {
+            const found = Array.from(form.elements).find((el) => el.name === candidate && el.type !== 'hidden');
+            if (found) return found;
+        }
+        return null;
+    }
+
+    function renderModalErrors(form, messages, errorsObj) {
+        clearModalFormErrors(form);
+        watchModalCloseForCleanup(form);
+
+        const uniqueMsgs = Array.from(new Set(messages.filter(Boolean)));
+        if (uniqueMsgs.length === 0) {
+            uniqueMsgs.push('Gagal menyimpan data. Silakan periksa kembali isian Anda.');
+        }
+
+        const box = document.createElement('div');
+        box.setAttribute('data-modal-error-box', '1');
+        box.className = 'mb-3 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 shadow-2xs';
+
+        const listHtml = uniqueMsgs.length === 1
+            ? `<p class="font-semibold">${escapeHtml(uniqueMsgs[0])}</p>`
+            : `<ul class="list-disc pl-4 space-y-0.5 font-medium">${uniqueMsgs.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`;
+
+        box.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1">
+                    <div class="font-extrabold text-rose-800">⚠️ Data Belum Tersimpan (Periksa Isian Anda)</div>
+                    ${listHtml}
+                </div>
+                <button type="button" data-dismiss-modal-error class="text-rose-500 hover:text-rose-800 font-bold text-sm leading-none px-1 cursor-pointer" title="Tutup pesan">&times;</button>
+            </div>
+        `;
+        box.querySelector('[data-dismiss-modal-error]')?.addEventListener('click', () => box.remove());
+
+        form.prepend(box);
+
+        let firstInvalidEl = null;
+        if (errorsObj && typeof errorsObj === 'object') {
+            Object.keys(errorsObj).forEach((key) => {
+                const fieldEl = findInputForErrorKey(form, key);
+                if (fieldEl) {
+                    fieldEl.classList.add(...ERROR_RING_CLASSES);
+                    fieldEl.dataset.modalFieldError = '1';
+                    if (!firstInvalidEl) firstInvalidEl = fieldEl;
+                }
+            });
+        }
+
+        try {
+            box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if (firstInvalidEl && typeof firstInvalidEl.focus === 'function') {
+                firstInvalidEl.focus({ preventScroll: true });
+            }
+        } catch (err) {}
+    }
+
+    document.addEventListener('input', (e) => {
+        const target = e.target;
+        if (target?.dataset?.modalFieldError === '1') {
+            target.classList.remove(...ERROR_RING_CLASSES);
+            delete target.dataset.modalFieldError;
+        }
+    });
+
+    window.submitModalFormAjax = async function submitModalFormAjax(form, submitter = null) {
+        if (!form || form.dataset.kdkmpModalSubmitting === '1') return;
+        form.dataset.kdkmpModalSubmitting = '1';
+        clearModalFormErrors(form);
+
+        const submitButtons = Array.from(form.querySelectorAll('button[type="submit"], input[type="submit"]'));
+        const btnStates = submitButtons.map((btn) => ({
+            btn,
+            wasDisabled: btn.disabled,
+            originalText: btn.tagName === 'BUTTON' ? btn.innerHTML : btn.value,
+        }));
+
+        submitButtons.forEach((btn) => {
+            btn.disabled = true;
+            if (btn.tagName === 'BUTTON' && !btn.querySelector('span[x-show]')) {
+                btn.dataset.kdkmpOrigLabel = btn.innerHTML;
+                btn.textContent = 'Menyimpan...';
+            }
+        });
+
+        try {
+            const formData = new FormData(form);
+            if (submitter && submitter.name && !formData.has(submitter.name)) {
+                formData.append(submitter.name, submitter.value ?? '');
+            }
+
+            const actionUrl = form.getAttribute('action') || window.location.href;
+            const res = await fetch(actionUrl, {
+                method: 'POST',
+                body: formData,
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-Kdkmp-Modal-Ajax': '1',
+                },
+            });
+
+            const contentType = res.headers.get('content-type') || '';
+            let json = null;
+            if (contentType.includes('application/json')) {
+                json = await res.json().catch(() => null);
+            }
+
+            if (res.ok && json && json.ok) {
+                const targetUrl = json.redirect || window.location.href;
+                if (targetUrl === window.location.href) {
+                    window.location.reload();
+                } else {
+                    window.location.href = targetUrl;
+                }
+                return;
+            }
+
+            // Fallback bila server merespons HTML redirect langsung tanpa middleware JSON
+            if (res.ok && res.redirected && res.url && !contentType.includes('application/json')) {
+                window.location.href = res.url;
+                return;
+            }
+
+            const messages = [];
+            const errorsObj = (json && json.errors && typeof json.errors === 'object') ? json.errors : {};
+
+            Object.values(errorsObj).forEach((arr) => {
+                if (Array.isArray(arr)) {
+                    arr.forEach((m) => messages.push(String(m)));
+                } else if (arr) {
+                    messages.push(String(arr));
+                }
+            });
+
+            if (messages.length === 0) {
+                if (res.status === 419) {
+                    messages.push('Sesi keamanan halaman (CSRF) berakhir. Muat ulang halaman atau salin teks penting Anda terlebih dahulu.');
+                } else if (res.status === 413) {
+                    messages.push('Ukuran berkas yang diunggah melebihi batas maksimal server.');
+                } else if (res.status === 403) {
+                    messages.push((json && json.message) || 'Anda tidak memiliki izin untuk melakukan aksi ini.');
+                } else if (json && json.message) {
+                    messages.push(String(json.message));
+                } else {
+                    messages.push(`Gagal memproses permintaan (HTTP ${res.status}). Periksa kembali isian Anda.`);
+                }
+            }
+
+            renderModalErrors(form, messages, errorsObj);
+            window.showToast?.('error', messages[0], 'Validasi Gagal');
+            window.dispatchEvent(new CustomEvent('kdkmp-modal-ajax-error', {
+                detail: { form, status: res.status, errors: errorsObj, message: messages[0] },
+            }));
+        } catch (err) {
+            const netMsg = 'Koneksi ke server terputus atau gagal mengirim data. Isian modal Anda tetap aman, silakan coba klik Simpan lagi.';
+            renderModalErrors(form, [netMsg], {});
+            window.showToast?.('error', netMsg, 'Gagal Mengirim');
+            window.dispatchEvent(new CustomEvent('kdkmp-modal-ajax-error', {
+                detail: { form, status: 0, errors: {}, message: netMsg },
+            }));
+        } finally {
+            delete form.dataset.kdkmpModalSubmitting;
+            btnStates.forEach(({ btn, wasDisabled, originalText }) => {
+                btn.disabled = wasDisabled;
+                if (btn.dataset.kdkmpOrigLabel !== undefined) {
+                    btn.innerHTML = btn.dataset.kdkmpOrigLabel;
+                    delete btn.dataset.kdkmpOrigLabel;
+                } else if (btn.tagName === 'BUTTON' && !btn.querySelector('span[x-show]')) {
+                    btn.innerHTML = originalText;
+                }
+            });
+        }
+    };
+
+    document.addEventListener('submit', (e) => {
+        const form = e.target;
+        if (!form || e.defaultPrevented) return;
+        if (String(form.method || '').toUpperCase() === 'GET') return;
+        if (form.dataset.noModalAjax === '1' || form.dataset.confirm) return;
+
+        const actionAttr = String(form.getAttribute('action') || '');
+        if (actionAttr.endsWith('/logout')) return;
+
+        const isInsideModal = form.closest('.fixed.inset-0') !== null || form.hasAttribute('data-modal-ajax');
+        if (!isInsideModal) return;
+
+        e.preventDefault();
+        window.submitModalFormAjax(form, e.submitter || null);
+    });
+})();
+
 Alpine.start();

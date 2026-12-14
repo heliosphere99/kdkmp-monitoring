@@ -33,7 +33,7 @@
         },
         resetForm() {
             this.form = {
-                no_pegawai: '{{ $nextNoPegawai }}', jabatan: 'Kasir', is_active: true,
+                no_pegawai: '{{ $nextNoPegawai }}', jabatan: 'Kasir', is_active: true, show_on_public_portal: false,
                 tanggal_mulai_kerja: '{{ now()->toDateString() }}', nik: '', nama_lengkap: '',
                 jenis_kelamin: 'Laki-laki', agama: 'Islam', no_whatsapp: '', email: '',
                 tempat_lahir_kode: '', tempat_lahir_nama: '', tanggal_lahir: '',
@@ -206,6 +206,7 @@
                             'nama_lengkap' => $e->nama_lengkap,
                             'jabatan' => $e->jabatan,
                             'is_active' => (bool) $e->is_active,
+                            'show_on_public_portal' => (bool) $e->show_on_public_portal,
                             'jenis_kelamin' => $e->jenis_kelamin ?: '-',
                             'agama' => $e->agama ?: '-',
                             'tempat_lahir' => $e->tempat_lahir_nama ?: '-',
@@ -319,10 +320,14 @@
                         <label class="block text-xs font-bold mb-1">Mulai Kerja</label>
                         <input type="date" name="tanggal_mulai_kerja" x-model="form.tanggal_mulai_kerja" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
                     </div>
-                    <div class="flex items-end pb-2">
+                    <div class="flex flex-col justify-end gap-1.5 pb-1">
                         <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                             <input type="checkbox" name="is_active" value="1" x-model="form.is_active" class="rounded border-slate-300 text-[#134E5E]">
                             <span>Status Pegawai Aktif</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 text-[11px] font-semibold text-teal-800 cursor-pointer">
+                            <input type="checkbox" name="show_on_public_portal" value="1" x-model="form.show_on_public_portal" class="rounded border-slate-300 text-[#134E5E]">
+                            <span>Tampilkan di Portal Publik (Struktur)</span>
                         </label>
                     </div>
                 </div>
