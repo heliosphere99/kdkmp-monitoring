@@ -113,6 +113,7 @@
             @endif
         </div>
         <div class="text-center w-52">
+            <div class="text-slate-600">{{ kdkmp_tempat_tanggal_cetak($sale->tanggal_transaksi ?? now()) }}</div>
             <div class="text-slate-600">Kasir / Petugas Gerai,</div>
             <div class="h-14"></div>
             <div class="font-bold underline text-slate-800">{{ $sale->cashier?->name ?? 'Admin Gerai' }}</div>

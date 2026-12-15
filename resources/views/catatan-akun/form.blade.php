@@ -194,11 +194,20 @@
 
         <!-- Panel Khusus Akun -->
         <div x-show="type === 'akun'" x-cloak class="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 space-y-4">
-            <div class="text-xs font-extrabold text-amber-900">🔐 Kredensial Login Portal (Password Dienkripsi Otomatis di Database)</div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-200/70">
+                <div class="text-xs font-extrabold text-amber-900">🔐 Kredensial Login Portal (Password Dienkripsi Otomatis di Database)</div>
+                <button
+                    type="button"
+                    @click="generateStrongPassword()"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer transition shadow-2xs"
+                >
+                    ⚡ Generate Password Kuat
+                </button>
+            </div>
 
-            <div class="grid md:grid-cols-2 gap-4">
+            <div class="grid md:grid-cols-2 gap-4 items-start">
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Username / Email / ID Login *</label>
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5">Username / Email / ID Login *</label>
                     <input
                         type="text"
                         name="username"
@@ -213,18 +222,9 @@
                 </div>
 
                 <div>
-                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
-                        <label class="block text-xs font-bold text-slate-700">
-                            Password {{ $isEdit ? '(Kosongkan jika tidak diubah)' : '*' }}
-                        </label>
-                        <button
-                            type="button"
-                            @click="generateStrongPassword()"
-                            class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold cursor-pointer transition"
-                        >
-                            ⚡ Generate Password Kuat
-                        </button>
-                    </div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Password {{ $isEdit ? '' : '*' }}
+                    </label>
                     <div class="relative">
                         <input
                             :type="showPassword ? 'text' : 'password'"
@@ -245,6 +245,9 @@
                             <svg x-show="showPassword" x-cloak class="w-4 h-4 text-amber-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
                         </button>
                     </div>
+                    @if($isEdit)
+                        <p class="text-[11px] text-slate-500 mt-1">Kosongkan jika tidak ingin mengubah password.</p>
+                    @endif
                     @error('password')
                         <p class="text-[11px] font-semibold text-rose-600 mt-1">{{ $message }}</p>
                     @enderror

@@ -41,7 +41,7 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 ## Panduan Instalasi di cPanel Shared Hosting (Tanpa SSH)
 
 1. **Unduh Paket Rilis Lengkap:**
-   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-v1.7.0-full.zip`** (atau versi terbaru) yang sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root.
+   - Buka tab **Releases** di repositori GitHub ini dan unduh **`kdkmp-monitoring-v1.7.1-full.zip`** (atau versi terbaru) yang sudah menyertakan `vendor/`, aset hasil build `public/build/`, dan `.htaccess` root.
 2. **Ekstrak ke `public_html/`:**
    - Masuk ke **cPanel → File Manager**, buka direktori `public_html/` (atau subdirektori domain Anda).
    - Klik **Upload**, unggah file ZIP rilis penuh, lalu klik **Extract**.

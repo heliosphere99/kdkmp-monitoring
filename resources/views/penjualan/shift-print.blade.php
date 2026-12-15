@@ -163,7 +163,8 @@
             <div class="font-bold underline">{{ $shift->user?->name ?? 'Kasir Gerai' }}</div>
         </div>
         <div class="text-center">
-            <div>{{ $settings['gerai_kelurahan_nama'] ?? 'Lawatan' }}, {{ format_tanggal_id(now()) }} &bull; Diperiksa Manajer,</div>
+            <div>{{ kdkmp_tempat_tanggal_cetak() }}</div>
+            <div class="font-bold text-[#134E5E] mt-0.5">Diperiksa Manajer,</div>
             <div class="h-14"></div>
             <div class="font-bold underline">{{ auth()->user()->name ?? 'Manajer Gerai' }}</div>
         </div>

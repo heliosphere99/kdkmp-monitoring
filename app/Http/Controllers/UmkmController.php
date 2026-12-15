@@ -427,7 +427,7 @@ class UmkmController extends Controller
         $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
         $nowTz = now($tz);
         $printedAt = format_tanggal_id($nowTz, true);
-        $printedDateOnly = $nowTz->format('d/m/Y');
+        $printedDateOnly = format_tanggal_id_lengkap($nowTz);
         $printedBy = $request->user()->name;
         $kabupatenKota = $kopData['identitas']['kabupaten_kota'] ?? (trim((string) $configService->get('gerai_kabupaten_nama', '')) ?: 'Indonesia');
         $managerName = User::where('role_jabatan', 'Manajer')->where('is_active', true)->orderBy('id')->value('name') ?: 'Manajer KDKMP';

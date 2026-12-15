@@ -144,6 +144,7 @@
             <div class="font-bold underline text-slate-800">{{ $customerRow['nama'] ?? '( .................................. )' }}</div>
         </div>
         <div>
+            <div class="text-slate-600">{{ kdkmp_tempat_tanggal_cetak() }}</div>
             <div class="text-slate-600">Petugas / Pengurus Gerai,</div>
             <div class="h-14"></div>
             <div class="font-bold underline text-slate-800">{{ auth()->user()?->name ?? 'Admin Gerai' }}</div>

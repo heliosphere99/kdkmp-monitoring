@@ -147,6 +147,7 @@
                 @endif
             </div>
             <div class="col-span-5 text-center">
+                <div class="text-slate-700">{{ kdkmp_tempat_tanggal_cetak($stb->tanggal_terima ?? now()) }}</div>
                 <div class="font-semibold">Diterima Oleh,</div>
                 <div class="h-16"></div>
                 <div class="font-bold">({{ $stb->receiver?->name ?? '___________________' }})</div>

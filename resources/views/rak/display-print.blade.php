@@ -188,6 +188,7 @@
             <div class="font-bold underline text-slate-800">{{ auth()->user()?->name ?? '( ........................................ )' }}</div>
         </div>
         <div>
+            <div class="text-slate-600">{{ kdkmp_tempat_tanggal_cetak() }}</div>
             <div class="text-slate-600">Mengetahui, Manajer Gerai</div>
             <div class="h-14"></div>
             <div class="font-bold underline text-slate-800">{{ $managerName ?: '( ........................................ )' }}</div>

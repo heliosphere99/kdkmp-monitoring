@@ -84,7 +84,7 @@
 
     <div class="mt-8 flex justify-end text-[11px]">
         <div class="w-56 text-center">
-            <div>{{ $settings['gerai_kelurahan_nama'] ?? 'Lawatan' }}, {{ format_tanggal_id(now()) }}</div>
+            <div>{{ kdkmp_tempat_tanggal_cetak() }}</div>
             <div class="font-bold text-[#134E5E] mt-0.5">Manajer {{ $identitas['gerai_name'] ?? 'KDKMP' }}</div>
             <div class="h-14"></div>
             <div class="font-bold underline">{{ auth()->user()->name ?? 'Manajer Gerai' }}</div>

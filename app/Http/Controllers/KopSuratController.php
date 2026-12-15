@@ -48,7 +48,7 @@ class KopSuratController extends Controller
 
         $letter = [
             'nomor_surat' => $request->input('nomor_surat', '001/KDKMP-LWT/' . now()->format('m/Y')),
-            'tanggal_surat' => $request->input('tanggal_surat', format_tanggal_id(now())),
+            'tanggal_surat' => $request->input('tanggal_surat', format_tanggal_id_lengkap(now((string) $configService->get('timezone', 'Asia/Jakarta')))),
             'perihal' => $request->input('perihal', 'Pemberitahuan Resmi Operasional Gerai'),
             'kepada' => $request->input('kepada', 'Yth. Bapak/Ibu Anggota & Mitra KDKMP'),
             'isi_surat' => $request->input(

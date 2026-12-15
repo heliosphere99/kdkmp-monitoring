@@ -40,7 +40,7 @@ class GuideController extends Controller
             'kabupatenKota' => $kabupatenKota,
             'managerName' => $managerName,
             'printedAt' => format_tanggal_id($nowTz, true),
-            'printedDateOnly' => $nowTz->format('d/m/Y'),
+            'printedDateOnly' => format_tanggal_id_lengkap($nowTz),
             'printedBy' => $request->user()?->name ?? '-',
             'sections' => $this->guideSections($geraiName),
             'rolePlaybooks' => $this->rolePlaybooks(),

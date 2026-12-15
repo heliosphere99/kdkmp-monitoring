@@ -86,4 +86,18 @@
             @endforelse
         </tbody>
     </table>
+
+    <div class="mt-8 grid grid-cols-2 gap-8 text-[11px] text-center">
+        <div>
+            <div class="text-slate-600">Mengetahui, Pengawas / Ketua Koperasi</div>
+            <div class="h-14"></div>
+            <div class="font-bold underline text-slate-800">{{ $identitas['nama_ketua'] ?? (kdkmp_setting('nama_ketua') ?: '( .................................. )') }}</div>
+        </div>
+        <div>
+            <div class="text-slate-600">{{ kdkmp_tempat_tanggal_cetak() }}</div>
+            <div class="text-slate-600">Manajer / Petugas Gerai,</div>
+            <div class="h-14"></div>
+            <div class="font-bold underline text-slate-800">{{ auth()->user()?->name ?? 'Admin Gerai' }}</div>
+        </div>
+    </div>
 @endsection

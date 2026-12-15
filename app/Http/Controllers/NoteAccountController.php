@@ -93,7 +93,7 @@ class NoteAccountController extends Controller
         $nowTz = now($tz);
 
         $printedAt = format_tanggal_id($nowTz, true);
-        $printedDateOnly = format_tanggal_id($nowTz);
+        $printedDateOnly = format_tanggal_id_lengkap($nowTz);
         $printedBy = $request->user()?->name ?? 'Sistem';
         $kabupatenKota = $kopData['identitas']['kabupaten_kota']
             ?? (trim((string) $configService->get('gerai_kabupaten_nama', '')) ?: 'Indonesia');

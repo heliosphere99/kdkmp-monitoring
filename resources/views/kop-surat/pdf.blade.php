@@ -15,7 +15,7 @@
             <tr>
                 <td class="w-16 py-0.5 text-slate-600">Nomor</td>
                 <td class="py-0.5 font-semibold">: {{ $letter['nomor_surat'] }}</td>
-                <td class="py-0.5 text-right text-slate-700">{{ $settings['gerai_kelurahan_nama'] ?? 'Lawatan' }}, {{ $letter['tanggal_surat'] }}</td>
+                <td class="py-0.5 text-right text-slate-700">{{ $identitas['kabupaten_kota'] ?? kdkmp_kabupaten_kota() }}, {{ $letter['tanggal_surat'] }}</td>
             </tr>
             <tr>
                 <td class="py-0.5 text-slate-600">Perihal</td>

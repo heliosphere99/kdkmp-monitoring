@@ -79,3 +79,52 @@ if (! function_exists('format_tanggal_id')) {
         return $str;
     }
 }
+
+if (! function_exists('format_tanggal_id_lengkap')) {
+    function format_tanggal_id_lengkap(mixed $date, bool $withTime = false): string
+    {
+        if (! $date) {
+            return '-';
+        }
+        $c = $date instanceof Carbon ? $date->copy() : Carbon::parse($date);
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $c->setTimezone($tz);
+        $bulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+        $str = $c->day.' '.($bulan[$c->month] ?? $c->format('F')).' '.$c->year;
+        if ($withTime) {
+            $str .= ' '.$c->format('H:i').' '.kdkmp_tz_label();
+        }
+
+        return $str;
+    }
+}
+
+if (! function_exists('kdkmp_kabupaten_kota')) {
+    function kdkmp_kabupaten_kota(): string
+    {
+        $kab = trim((string) kdkmp_setting('gerai_kabupaten_nama', ''));
+        if ($kab !== '') {
+            return $kab;
+        }
+        $kec = trim((string) kdkmp_setting('gerai_kecamatan_nama', ''));
+        if ($kec !== '') {
+            return $kec;
+        }
+
+        return 'Indonesia';
+    }
+}
+
+if (! function_exists('kdkmp_tempat_tanggal_cetak')) {
+    function kdkmp_tempat_tanggal_cetak(mixed $date = null): string
+    {
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $target = $date ?: now($tz);
+
+        return kdkmp_kabupaten_kota().', '.format_tanggal_id_lengkap($target);
+    }
+}

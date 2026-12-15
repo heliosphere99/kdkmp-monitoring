@@ -61,6 +61,7 @@
             @endif
         </div>
         <div class="text-center w-52">
+            <div class="text-slate-600">{{ kdkmp_tempat_tanggal_cetak($retur->tanggal_retur ?? now()) }}</div>
             <div class="text-slate-600">Petugas Pencatat Retur,</div>
             <div class="h-14"></div>
             <div class="font-bold underline text-slate-800">{{ $retur->creator?->name ?? (auth()->user()?->name ?? 'Admin Gerai') }}</div>

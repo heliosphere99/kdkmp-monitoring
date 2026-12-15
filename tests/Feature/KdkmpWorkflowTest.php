@@ -6900,4 +6900,66 @@ TXT;
             ->assertSee('<div x-show="open"  class="mt-1 ml-3 pl-2.5 border-l border-white/20 space-y-0.5">', false)
             ->assertSee('data-sidebar-active="1"', false);
     }
+
+    public function test_catatan_akun_form_alignment_and_standardized_print_date_format(): void
+    {
+        $manager = User::factory()->create([
+            'role_jabatan' => 'Manajer',
+            'email' => 'manager-print-format@kdkmp.test',
+        ]);
+
+        app(\App\Services\DynamicConfigService::class)->set('gerai_kabupaten_nama', 'Kabupaten Tegal');
+
+        $this->assertSame('12 Desember 2026', format_tanggal_id_lengkap('2026-12-12'));
+        $this->assertSame('Kabupaten Tegal', kdkmp_kabupaten_kota());
+        $this->assertSame('Kabupaten Tegal, 12 Desember 2026', kdkmp_tempat_tanggal_cetak('2026-12-12'));
+
+        $this->actingAs($manager);
+
+        // UI/UX form tambah akun: tombol Generate Password Kuat di atas panel dan kolom Username & Password sejajar
+        $formHtml = $this->get(route('catatan-akun.create', ['type' => 'akun']))
+            ->assertOk()
+            ->getContent();
+
+        $posHeader = strpos($formHtml, 'Generate Password Kuat');
+        $posGrid = strpos($formHtml, 'grid md:grid-cols-2 gap-4 items-start');
+        $posUser = strpos($formHtml, 'Username / Email / ID Login *');
+        $posPass = strpos($formHtml, 'Password *');
+        $this->assertNotFalse($posHeader);
+        $this->assertNotFalse($posGrid);
+        $this->assertNotFalse($posUser);
+        $this->assertNotFalse($posPass);
+        $this->assertTrue($posHeader < $posGrid && $posGrid < $posUser && $posUser < $posPass);
+
+        $expectedPrefix = 'Kabupaten Tegal, ' . format_tanggal_id_lengkap(now((string) config('app.timezone', 'Asia/Jakarta')));
+
+        $noteAccount = \App\Models\NoteAccount::query()->create([
+            'type' => 'catatan',
+            'title' => 'Catatan Format Tanggal Cetak',
+            'content' => '<p>Uji cetak tanggal resmi.</p>',
+            'created_by' => $manager->id,
+            'updated_by' => $manager->id,
+        ]);
+
+        foreach ([
+            route('catatan-akun.print', $noteAccount),
+            route('umkm.pdf'),
+            route('log-aktivitas.pdf'),
+            route('panduan.pdf'),
+            route('kop-surat.pdf'),
+            route('laporan.pdf'),
+            route('surat.print'),
+            route('rak.display.print'),
+            route('master.konsumen.print'),
+            route('buku-tamu.print'),
+            route('analisis-tiktok.print'),
+            route('penjualan.barang.print'),
+            route('penjualan.statistik.print'),
+            route('penjualan.agrinas.pdf'),
+        ] as $printUrl) {
+            $this->get($printUrl)
+                ->assertOk()
+                ->assertSee($expectedPrefix);
+        }
+    }
 }

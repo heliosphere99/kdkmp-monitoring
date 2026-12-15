@@ -39,7 +39,7 @@
         showFooter: {{ $kopConfig['show_footer'] ? 'true' : 'false' }},
 
         nomorSurat: '001/KDKMP-LWT/{{ now()->format('m/Y') }}',
-        tanggalSurat: '{{ format_tanggal_id(now()) }}',
+        tanggalSurat: '{{ format_tanggal_id_lengkap(now()) }}',
         perihal: 'Pemberitahuan Resmi Operasional Gerai',
         kepada: 'Yth. Bapak/Ibu Anggota & Mitra KDKMP',
         isiSurat: `Dengan hormat,\n\nSehubungan dengan penyelenggaraan kegiatan operasional dan pelayanan koperasi, bersama surat ini kami sampaikan informasi resmi yang menggunakan Kop Surat otomatis dari data Master Identitas & Logo Gerai.\n\nDemikian surat ini kami sampaikan. Atas perhatian dan kerja sama yang baik, kami ucapkan terima kasih.`,
@@ -361,7 +361,7 @@
                                     <div><span class="inline-block w-16 text-slate-500">Perihal</span>: <strong x-text="perihal"></strong></div>
                                 </div>
                                 <div class="text-slate-700 sm:text-right">
-                                    <span>{{ $settings['gerai_kelurahan_nama'] ?? 'Lawatan' }}, </span><span x-text="tanggalSurat"></span>
+                                    <span>{{ kdkmp_kabupaten_kota() }}, </span><span x-text="tanggalSurat"></span>
                                 </div>
                             </div>
 
