@@ -170,6 +170,13 @@ class MasterKtpKkScanController extends Controller
                 'nik_masked' => $customer->nik_masked ?: '-',
                 'kk_masked' => $customer->kk_masked ?: '-',
                 'asal_wilayah' => $customer->asal_wilayah,
+                'rt' => $customer->rt,
+                'rw' => $customer->rw,
+                'no_whatsapp' => $customer->no_whatsapp ?: '',
+                'is_anggota_koperasi' => (bool) $customer->is_anggota_koperasi,
+                'is_petani_erdkk' => (bool) $customer->is_petani_erdkk,
+                'nama_poktan' => $customer->nama_poktan ?: '',
+                'kuota_pupuk_kg' => (float) ($customer->kuota_pupuk_kg ?? 0),
             ],
         ]);
     }

@@ -128,3 +128,18 @@ if (! function_exists('kdkmp_tempat_tanggal_cetak')) {
         return kdkmp_kabupaten_kota().', '.format_tanggal_id_lengkap($target);
     }
 }
+
+if (! function_exists('kdkmp_ai_enabled')) {
+    function kdkmp_ai_enabled(): bool
+    {
+        return app(\App\Services\GeminiAiService::class)->isFeatureEnabled();
+    }
+}
+
+if (! function_exists('kdkmp_ai_model')) {
+    function kdkmp_ai_model(): string
+    {
+        return trim((string) kdkmp_setting('gemini_model', \App\Services\GeminiAiService::DEFAULT_MODEL))
+            ?: \App\Services\GeminiAiService::DEFAULT_MODEL;
+    }
+}

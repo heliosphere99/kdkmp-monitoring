@@ -10,6 +10,7 @@
         'stok_jual' => (int) round((float) $p->stok_jual),
         'is_pupuk' => (bool) $p->is_pupuk_subsidi,
         'is_gas' => (bool) $p->is_gas_lpg,
+        'is_subsidi' => (bool) ($p->is_subsidi || $p->is_pupuk_subsidi),
         'thumb' => $p->thumbnail_url,
     ])->values();
     $productsMap = $productsList->keyBy('id');
@@ -38,6 +39,7 @@
 
 <div
     x-data="{
+        /* Form Transaksi Penjualan langsung terbuka tanpa wajib Buka/Tutup Shift */
         saleModal: false,
         editMode: false,
         formAction: '{{ route('penjualan.store') }}',
@@ -46,8 +48,9 @@
         detailData: null,
         detailWaPhone: '',
         quickCustModal: false,
+        quickCustWilayahNote: null,
         proofSectionOpen: false,
-        hasOpenShift: {{ $activeOpenShift ? 'true' : 'false' }},
+        hasOpenShift: true,
         productsList: @js($productsList),
         productsMap: @js($productsMap),
         customersList: @js($customersList),
@@ -56,7 +59,13 @@
         custOpen: false,
         custSearch: '',
         noNota: '{{ $nextNoNota }}',
+        agrinaInvoiceNumber: '',
         tanggalTransaksi: '{{ now($tz)->format('Y-m-d\TH:i') }}',
+        aiScanningReceipt: false,
+        aiDuplicateWarning: '',
+        aiUnmatchedItems: [],
+        aiTaxInfo: '',
+        aiReceiptNote: '',
         customerId: '',
         paymentMethodId: '{{ $paymentMethods->first()?->id ?? '' }}',
         uangDiterima: '',
@@ -73,7 +82,46 @@
             prodOpen: false,
             prodSearch: ''
         }],
-        quickCust: { nama_lengkap: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' },
+        quickCust: { nama_lengkap: '', nik: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' },
+        openAiKtpKkQuickCust() {
+            window.openAiKtpKkModal?.({
+                context: 'quick_customer',
+                docType: 'auto',
+                onSelect: (p) => {
+                    if (p.nama_lengkap) this.quickCust.nama_lengkap = p.nama_lengkap;
+                    const nikClean = p.nik ? String(p.nik).replace(/\D/g, '').slice(0, 16) : '';
+                    if (nikClean) this.quickCust.nik = nikClean;
+                    if (p.no_whatsapp) this.quickCust.no_whatsapp = p.no_whatsapp;
+                    if (p.rt) this.quickCust.rt = this.padRtRw(p.rt);
+                    if (p.rw) this.quickCust.rw = this.padRtRw(p.rw);
+                    const autoStatus = p.detected_asal_wilayah || p.wilayah_check?.asal_wilayah || '';
+                    if (autoStatus === 'Warga Desa' || autoStatus === 'Luar Desa') {
+                        this.quickCust.asal_wilayah = autoStatus;
+                    }
+                    this.quickCustWilayahNote = (p.wilayah_check && p.wilayah_check.badge_message) ? p.wilayah_check : null;
+                },
+                onSaved: (c) => {
+                    const rtRwStr = (c.rt || c.rw) ? ('RT ' + (c.rt || '-') + ' / RW ' + (c.rw || '-')) : '-';
+                    const entry = {
+                        id: String(c.id),
+                        nama: c.nama_lengkap,
+                        wilayah: c.asal_wilayah,
+                        rt_rw: rtRwStr,
+                        no_wa: c.no_whatsapp || '',
+                        nik_masked: c.nik_masked || '-',
+                        is_petani: !!c.is_petani_erdkk,
+                        is_anggota: !!c.is_anggota_koperasi,
+                        poktan: c.nama_poktan || '-',
+                        kuota: Math.round(Number(c.kuota_pupuk_kg || 0))
+                    };
+                    this.customersMap[entry.id] = entry;
+                    if (!this.customersList.some(x => String(x.id) === entry.id)) {
+                        this.customersList.unshift(entry);
+                    }
+                    this.customerId = entry.id;
+                }
+            });
+        },
         padRtRw(val) {
             const digits = String(val || '').replace(/\D/g, '').slice(0, 3);
             if (!digits) return '';
@@ -83,13 +131,14 @@
         },
 
         openCreateSale() {
-            if (!this.hasOpenShift) {
-                if (window.showToast) window.showToast('warning', 'Wajib melakukan Open Shift terlebih dahulu sebelum mencatat penjualan.');
-                return;
-            }
             this.editMode = false;
             this.formAction = '{{ route('penjualan.store') }}';
             this.noNota = '{{ $nextNoNota }}';
+            this.agrinaInvoiceNumber = '';
+            this.aiDuplicateWarning = '';
+            this.aiUnmatchedItems = [];
+            this.aiTaxInfo = '';
+            this.aiReceiptNote = '';
             this.tanggalTransaksi = '{{ now($tz)->format('Y-m-d\TH:i') }}';
             this.customerId = '';
             this.paymentMethodId = '{{ $paymentMethods->first()?->id ?? '' }}';
@@ -116,6 +165,11 @@
             this.editMode = true;
             this.formAction = sale.update_url;
             this.noNota = sale.no_nota;
+            this.agrinaInvoiceNumber = sale.agrina_invoice_number || '';
+            this.aiDuplicateWarning = '';
+            this.aiUnmatchedItems = [];
+            this.aiTaxInfo = '';
+            this.aiReceiptNote = '';
             this.tanggalTransaksi = sale.tanggal_input;
             this.customerId = sale.customer_id ? String(sale.customer_id) : '';
             this.paymentMethodId = sale.payment_method_id ? String(sale.payment_method_id) : '';
@@ -206,10 +260,101 @@
             row.qty = isNaN(v) || v < 1 ? 1 : v;
         },
         rowUnitPrice(row) {
-            if (this.editMode) {
-                return Number(row.harga_satuan || 0);
+            return Number(row.harga_satuan ?? this.productsMap[row.product_id]?.harga_jual ?? 0);
+        },
+        isRowPriceDiffers(row) {
+            if (!row.product_id || !this.productsMap[row.product_id]) return false;
+            const master = Number(this.productsMap[row.product_id].harga_jual || 0);
+            const curr = Number(row.harga_satuan ?? master);
+            return Math.abs(curr - master) > 0.01;
+        },
+        projectedRowStock(row) {
+            const p = this.productsMap[row.product_id];
+            if (!p) return null;
+            return Number(p.stok_jual || 0) - Number(row.qty || 0);
+        },
+        get hasSubsidiInCart() {
+            return this.items.some(r => {
+                const p = this.productsMap[r.product_id];
+                return !!(p && (p.is_subsidi || p.is_pupuk));
+            });
+        },
+        get showSubsidiCustomerReminder() {
+            return this.hasSubsidiInCart && !this.customerId;
+        },
+        async scanReceiptPhoto(e) {
+            const file = e?.target?.files?.[0];
+            if (!file || this.aiScanningReceipt) return;
+            this.aiScanningReceipt = true;
+            this.aiDuplicateWarning = '';
+            this.aiUnmatchedItems = [];
+            this.aiTaxInfo = '';
+            this.aiReceiptNote = '';
+            try {
+                const fd = new FormData();
+                fd.append('receipt_photo', file);
+                const res = await fetch('{{ route('penjualan.scan-struk-ai') }}', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content,
+                        'Accept': 'application/json',
+                    },
+                    body: fd,
+                });
+                const json = await res.json();
+                if (res.status === 429 && json.quota_exhausted) {
+                    this.saleModal = false;
+                    window.showGeminiQuotaExhaustedModal?.(json.exhausted_until_iso, json.message, json.reset_time_wib);
+                    return;
+                }
+                if (!res.ok || !json.ok) {
+                    window.showToast?.('error', json.message || 'Gagal membaca foto struk.');
+                    return;
+                }
+                if (json.agrina_invoice_number) {
+                    this.agrinaInvoiceNumber = json.agrina_invoice_number;
+                }
+                if (json.duplicate_warning && json.duplicate_warning.is_duplicate) {
+                    this.aiDuplicateWarning = json.duplicate_warning.message;
+                }
+                if (json.tanggal_transaksi) {
+                    this.tanggalTransaksi = json.tanggal_transaksi;
+                }
+                if (json.payment_method_id) {
+                    this.paymentMethodId = String(json.payment_method_id);
+                }
+                if (json.cash_received !== null && json.cash_received !== undefined) {
+                    this.uangDiterima = Number(json.cash_received);
+                }
+                const taxParts = [];
+                if (json.dpp !== null && json.dpp !== undefined) taxParts.push('DPP: ' + this.formatRp(json.dpp));
+                if (json.ppn !== null && json.ppn !== undefined) taxParts.push('PPN: ' + this.formatRp(json.ppn));
+                if (json.change_amount !== null && json.change_amount !== undefined) taxParts.push('Kembali Struk: ' + this.formatRp(json.change_amount));
+                this.aiTaxInfo = taxParts.join(' • ');
+
+                if (Array.isArray(json.items) && json.items.length > 0) {
+                    this.items = json.items.map((it, idx) => ({
+                        uid: 'ai-' + idx + '-' + Date.now(),
+                        product_id: String(it.product_id),
+                        qty: parseInt(it.qty || 1, 10),
+                        harga_satuan: Number(it.harga_satuan || 0),
+                        master_harga_jual: Number(it.master_harga_jual || 0),
+                        price_differs: !!it.price_differs,
+                        ai_price_override: true,
+                        raw_name: it.raw_name || '',
+                        prodOpen: false,
+                        prodSearch: '',
+                    }));
+                }
+                this.aiUnmatchedItems = Array.isArray(json.unmatched_items) ? json.unmatched_items : [];
+                this.aiReceiptNote = `Struk berhasil dibaca (${json.model || 'Gemini AI'}, ${json.latency_ms || 0} ms). Periksa seluruh kolom lalu klik Simpan.`;
+                window.showToast?.('success', 'Data struk berhasil diisi ke form!');
+            } catch (err) {
+                window.showToast?.('error', 'Gangguan jaringan saat memindai foto struk.');
+            } finally {
+                this.aiScanningReceipt = false;
+                if (e && e.target) e.target.value = '';
             }
-            return Number(this.productsMap[row.product_id]?.harga_jual || 0);
         },
         get totalAgrinas() {
             return this.items.reduce((sum, r) => {
@@ -268,48 +413,14 @@
                 this.customersList.unshift(entry);
                 this.customerId = entry.id;
                 this.quickCustModal = false;
-                this.quickCust = { nama_lengkap: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' };
+                this.quickCustWilayahNote = null;
+                this.quickCust = { nama_lengkap: '', nik: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '', is_anggota_koperasi: false, is_petani_erdkk: false, nama_poktan: '' };
                 window.showToast('success', `Konsumen ${c.nama_lengkap} ditambahkan.`);
             } catch (e) { window.showToast('error', 'Terjadi kesalahan jaringan.'); }
         }
     }"
     class="space-y-4"
 >
-    <!-- Banner Wajib Open Shift -->
-    @if(!$activeOpenShift)
-        <div class="rounded-2xl border border-rose-300 bg-rose-50 px-5 py-4 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div class="flex items-start gap-3">
-                <span class="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 inline-flex items-center justify-center flex-shrink-0 text-base">🔒</span>
-                <div class="text-xs text-rose-900">
-                    <div class="font-extrabold text-rose-800 uppercase tracking-wide">Wajib Open Shift Terlebih Dahulu</div>
-                    <p class="mt-0.5">Transaksi penjualan terkunci sebelum Anda melakukan <strong>Open Shift Harian</strong>. Klik tombol di kanan untuk membuka shift sekarang.</p>
-                </div>
-            </div>
-            @if(kdkmp_can('penjualan', 'can_create'))
-                <form action="{{ route('penjualan.shift.open') }}" method="POST" @submit.prevent="window.confirmOpenShiftForm($el)" class="flex flex-wrap items-end gap-2 flex-shrink-0">
-                    @csrf
-                    <input type="hidden" name="tanggal" value="{{ now($tz)->toDateString() }}">
-                    <div>
-                        <label class="block text-[10px] font-bold text-rose-800 mb-0.5">Modal Awal Kas (Rp)</label>
-                        <input type="number" name="modal_awal" min="0" step="1000" value="0" placeholder="0" class="w-36 rounded-xl border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800">
-                    </div>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer">
-                        🔓 Open Shift Hari Ini
-                    </button>
-                </form>
-            @endif
-        </div>
-    @else
-        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2 text-emerald-900">
-                <span class="w-2.5 h-2.5 rounded-full bg-[#16A34A] animate-pulse"></span>
-                <span><strong>Shift Aktif:</strong> {{ $activeOpenShift->shift_nama }}</span>
-                <span class="text-emerald-700">&bull; Dibuka oleh {{ $activeOpenShift->opener?->name ?? $activeOpenShift->user?->name }}</span>
-            </div>
-            <a href="{{ route('penjualan.index', ['tab' => 'tutup-shift']) }}" class="text-[#134E5E] font-bold hover:underline">Lihat Rekap / Tutup Shift &rarr;</a>
-        </div>
-    @endif
-
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
             <div>
@@ -333,8 +444,7 @@
                     <button
                         type="button"
                         @click="openCreateSale()"
-                        :disabled="!hasOpenShift"
-                        class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs cursor-pointer transition"
+                        class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs cursor-pointer transition"
                     >
                         + Catat Transaksi Penjualan
                     </button>
@@ -464,6 +574,7 @@
                             $salePayload = [
                                 'id' => $s->id,
                                 'no_nota' => $s->no_nota,
+                                'agrina_invoice_number' => $s->agrina_invoice_number ?? '',
                                 'tanggal_text' => format_tanggal_id($s->tanggal_transaksi, true),
                                 'tanggal_input' => $s->tanggal_transaksi?->setTimezone($tz)->format('Y-m-d\TH:i') ?? now($tz)->format('Y-m-d\TH:i'),
                                 'kasir' => $s->cashier?->name ?? '-',
@@ -544,6 +655,9 @@
                             <td class="px-3 py-2.5 text-center">{{ $sales->firstItem() + $i }}</td>
                             <td class="px-3.5 py-2.5 font-mono">
                                 <div class="font-bold text-[#134E5E]">{{ $s->no_nota }}</div>
+                                @if($s->agrina_invoice_number)
+                                    <div class="text-[10px] font-mono text-indigo-700">Ref POS: {{ $s->agrina_invoice_number }}</div>
+                                @endif
                                 <div class="flex flex-wrap items-center gap-1 mt-0.5 font-sans">
                                     <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">{{ $s->items->count() }} Item</span>
                                     @if($s->has_pupuk_subsidi)
@@ -628,6 +742,7 @@
                 <div>
                     <span class="px-2.5 py-0.5 rounded-full bg-teal-50 text-[#134E5E] text-[10px] font-bold">Detail Transaksi Penjualan</span>
                     <h3 class="font-extrabold text-base text-[#134E5E] mt-1 font-mono" x-text="detailData?.no_nota"></h3>
+                    <div x-show="detailData?.agrina_invoice_number" class="text-[11px] font-mono text-indigo-700 font-semibold" x-text="'No. Invoice Agrinas: ' + (detailData?.agrina_invoice_number || '')"></div>
                     <p class="text-xs text-slate-500" x-text="(detailData?.tanggal_text || '') + ' • Kasir: ' + (detailData?.kasir || '-')"></p>
                 </div>
                 <button type="button" @click="detailModal = false" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold cursor-pointer">✕</button>
@@ -635,9 +750,9 @@
 
             <div class="grid sm:grid-cols-2 gap-3 text-xs">
                 <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                    <div class="font-extrabold text-slate-700 text-[11px] uppercase">Konsumen &amp; Shift</div>
+                    <div class="font-extrabold text-slate-700 text-[11px] uppercase">Konsumen &amp; Pembeli</div>
                     <div>Nama: <strong x-text="detailData?.customer_nama"></strong> (<span x-text="detailData?.customer_wilayah"></span>)</div>
-                    <div>Shift: <strong x-text="detailData?.shift_nama"></strong></div>
+                    <div>Kasir: <strong x-text="detailData?.kasir || '-'"></strong></div>
                     <div x-show="detailData?.has_pupuk" class="pt-1 text-emerald-800">
                         🌾 Pupuk e-RDKK: <strong x-text="detailData?.musim_tanam"></strong> (<span x-text="detailData?.status_pengambilan_pupuk"></span>)
                         <span x-show="detailData?.nama_pengambil" x-text="' — Pengambil: ' + detailData?.nama_pengambil"></span>
@@ -745,10 +860,47 @@
                 @csrf
                 <template x-if="editMode"><input type="hidden" name="_method" value="PUT"></template>
 
-                <div class="grid sm:grid-cols-3 gap-3">
+                @if(kdkmp_ai_enabled())
+                    <div x-show="!editMode" class="rounded-2xl border border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                            <div class="text-xs">
+                                <div class="font-extrabold text-amber-950 flex flex-wrap items-center gap-1.5">
+                                    <span>Asisten Kasir Gemini AI (Opsional)</span>
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950 font-mono text-[10px] font-bold">{{ kdkmp_ai_model() }}</span>
+                                </div>
+                                <div class="text-[11px] text-amber-900">Unggah foto struk POS Agrinas untuk mengisi otomatis No. Invoice Agrinas, waktu, item, harga, &amp; pembayaran.</div>
+                            </div>
+                            <label class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold shadow-2xs cursor-pointer transition shrink-0">
+                                <span x-show="!aiScanningReceipt">🧾 Isi Otomatis dari Foto Struk (AI)</span>
+                                <span x-show="aiScanningReceipt" x-cloak>⏳ Membaca Struk...</span>
+                                <input type="file" accept="image/*" capture="environment" @change="scanReceiptPhoto($event)" :disabled="aiScanningReceipt" class="hidden">
+                            </label>
+                        </div>
+
+                        <div x-show="aiDuplicateWarning" x-cloak class="p-3 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 text-xs font-extrabold" x-text="aiDuplicateWarning"></div>
+                        <div x-show="aiReceiptNote" x-cloak class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2" x-text="aiReceiptNote"></div>
+                        <div x-show="aiTaxInfo" x-cloak class="text-[11px] font-bold text-[#134E5E] bg-white border border-slate-200 rounded-xl px-3 py-1.5" x-text="'Info Struk: ' + aiTaxInfo"></div>
+                        <template x-if="aiUnmatchedItems.length > 0">
+                            <div class="p-3 rounded-xl border border-amber-400 bg-white text-[11px] space-y-1">
+                                <div class="font-extrabold text-amber-800">⚠️ Item di Struk Belum Cocok Otomatis ke Master Produk (silakan tambah/pilih manual di bawah):</div>
+                                <ul class="list-disc pl-4 space-y-0.5 text-slate-700">
+                                    <template x-for="(um, uIdx) in aiUnmatchedItems" :key="uIdx">
+                                        <li x-text="`${um.raw_name}${um.raw_code ? ' (' + um.raw_code + ')' : ''} — Qty ${um.qty} × ${formatRp(um.unit_price)}`"></li>
+                                    </template>
+                                </ul>
+                            </div>
+                        </template>
+                    </div>
+                @endif
+
+                <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
-                        <label class="block text-xs font-bold mb-1">No. Nota *</label>
+                        <label class="block text-xs font-bold mb-1">No. Nota Internal *</label>
                         <input type="text" name="no_nota" x-model="noNota" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold mb-1">No. Invoice Agrinas <span class="font-normal text-slate-400">(Opsional)</span></label>
+                        <input type="text" name="agrina_invoice_number" x-model="agrinaInvoiceNumber" placeholder="Contoh: CO-131226-..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono">
                     </div>
                     <div>
                         <label class="block text-xs font-bold mb-1">Tanggal &amp; Jam ({{ kdkmp_tz_label() }}) *</label>
@@ -772,6 +924,9 @@
                                 </div>
                             </div>
                             <button type="button" @click="quickCustModal = true" title="Tambah Konsumen Cepat" class="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex-shrink-0">+ Baru</button>
+                        </div>
+                        <div x-show="showSubsidiCustomerReminder" x-cloak class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-[10.5px] font-semibold text-amber-900">
+                            ⚠️ Transaksi memuat barang subsidi — silakan pilih data Customer/NIK dari database jika diperlukan.
                         </div>
 
                         <div x-show="custOpen" x-cloak class="absolute left-0 right-0 mt-1 z-[75] bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden">
@@ -857,17 +1012,17 @@
                             </div>
 
                             <div class="sm:col-span-2">
-                                <label class="block text-[11px] font-bold mb-1" x-text="editMode ? 'Harga Satuan (Edit)' : 'Harga Jual 🔒'"></label>
-                                <template x-if="editMode">
-                                    <input type="number" step="1" min="0" :name="`items[${rIdx}][harga_satuan]`" x-model.number="row.harga_satuan" required
-                                           class="w-full rounded-xl border border-amber-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-800">
-                                </template>
-                                <template x-if="!editMode">
-                                    <div>
-                                        <input type="hidden" :name="`items[${rIdx}][harga_satuan]`" :value="productsMap[row.product_id]?.harga_jual || 0">
-                                        <div class="w-full rounded-xl border border-slate-200 bg-slate-100 px-2.5 py-2 text-xs font-bold text-slate-700 cursor-not-allowed select-none truncate" x-text="formatRp(productsMap[row.product_id]?.harga_jual || 0)"></div>
-                                    </div>
-                                </template>
+                                <label class="block text-[11px] font-bold mb-1">Harga Satuan (Edit)</label>
+                                <input type="hidden" x-show="row.ai_price_override" :name="`items[${rIdx}][ai_price_override]`" value="1">
+                                <input type="number" step="1" min="0" :name="`items[${rIdx}][harga_satuan]`" x-model.number="row.harga_satuan" required
+                                       class="w-full rounded-xl border bg-white px-2.5 py-2 text-xs font-bold text-slate-800"
+                                       :class="isRowPriceDiffers(row) ? 'border-amber-400 bg-amber-50/40' : 'border-slate-300'">
+                                <div x-show="isRowPriceDiffers(row)" x-cloak class="text-[10px] font-bold text-amber-700 mt-0.5 leading-tight">
+                                    ⚠️ Harga berbeda dengan master saat ini (<span x-text="formatRp(productsMap[row.product_id]?.harga_jual || 0)"></span>)
+                                </div>
+                                <div x-show="projectedRowStock(row) !== null && projectedRowStock(row) < 0" x-cloak class="text-[10px] font-semibold text-rose-600 mt-0.5 leading-tight">
+                                    Info: Stok jadi <span x-text="projectedRowStock(row)"></span> (tetap tersimpan, sesuaikan nanti di STB/Koreksi)
+                                </div>
                             </div>
 
                             <div class="sm:col-span-2 text-right pb-2 font-bold text-xs text-[#134E5E]" x-text="formatRp((row.qty || 0) * rowUnitPrice(row))"></div>
@@ -1006,10 +1161,22 @@
     <!-- Modal Cepat + Tambah Konsumen -->
     <div x-show="quickCustModal" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60">
         <div @click.outside="quickCustModal=false" class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3">
-            <h4 class="font-bold text-sm text-[#134E5E]">+ Tambah Konsumen Cepat</h4>
+            <div class="flex items-center justify-between gap-2">
+                <h4 class="font-bold text-sm text-[#134E5E]">+ Tambah Konsumen Cepat</h4>
+                @if(kdkmp_ai_enabled())
+                    <button type="button" @click="openAiKtpKkQuickCust()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold cursor-pointer">
+                        <span>🪪 Scan KTP / KK (AI)</span>
+                        <span class="px-1 py-0.5 rounded bg-amber-200/80 text-amber-950 font-mono text-[9px] font-bold">{{ kdkmp_ai_model() }}</span>
+                    </button>
+                @endif
+            </div>
             <div>
                 <label class="block text-xs font-bold mb-1">Nama Lengkap *</label>
                 <input type="text" x-model="quickCust.nama_lengkap" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-bold mb-1">NIK (16 Digit — Opsional)</label>
+                <input type="text" maxlength="16" x-model="quickCust.nik" placeholder="16 digit angka" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
             </div>
             <div class="grid grid-cols-2 gap-2">
                 <div>
@@ -1018,6 +1185,11 @@
                         <option value="Warga Desa">Warga Desa</option>
                         <option value="Luar Desa">Luar Desa</option>
                     </select>
+                    <template x-if="quickCustWilayahNote && quickCustWilayahNote.badge_message">
+                        <div class="mt-1 px-2 py-0.5 rounded text-[10px] font-bold border leading-tight"
+                             :class="quickCustWilayahNote.matched ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'"
+                             x-text="quickCustWilayahNote.short_badge || quickCustWilayahNote.badge_message"></div>
+                    </template>
                 </div>
                 <div>
                     <label class="block text-xs font-bold mb-1">No. WhatsApp</label>

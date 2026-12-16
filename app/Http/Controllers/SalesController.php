@@ -30,6 +30,9 @@ class SalesController extends Controller
     public function index(Request $request, SalesAnalyticsService $analytics)
     {
         $tab = $request->query('tab', 'penjualan');
+        if ($tab === 'tutup-shift') {
+            $tab = 'penjualan';
+        }
         $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
             ? (int) $request->query('per_page', 10) : 10;
         $q = trim((string) $request->query('q', ''));
@@ -61,14 +64,13 @@ class SalesController extends Controller
 
         $sales = null;
         $shifts = null;
-        $activeOpenShift = ShiftReconciliation::with('opener')
-            ->where('status', 'open')
-            ->latest('tanggal')
-            ->first();
+        $activeOpenShift = null;
         $pendingShiftSummary = null;
         $pendingNonTunaiSales = collect();
         $transfers = null;
         $rekapAgrinas = null;
+        $unpaidAgrinasDays = collect();
+        $dailyAgrinasForSelect = collect();
         $unpaidAgrinasShifts = collect();
         $closedShiftsForSelect = collect();
         $unclosedAgrinasTotal = 0.0;
@@ -96,6 +98,7 @@ class SalesController extends Controller
             if ($q !== '') {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('no_nota', 'like', "%{$q}%")
+                        ->orWhere('agrina_invoice_number', 'like', "%{$q}%")
                         ->orWhereHas('customer', fn ($c) => $c->where('nama_lengkap', 'like', "%{$q}%"));
                 });
             }
@@ -184,57 +187,6 @@ class SalesController extends Controller
             $salesStatsRows = $res['rows'];
             $salesStatsPaginated = $analytics->paginateCollection($res['rows'], $perPage, $request);
             $salesStatsSummary = $res['summary'];
-        } elseif ($tab === 'tutup-shift') {
-
-            $openSales = Sale::with(['customer', 'cashier', 'paymentMethod', 'items.product.unit'])
-                ->where('shift_reconciled', false)
-                ->latest('tanggal_transaksi')
-                ->get();
-
-            $pendingShiftSummary = $this->computeShiftMetrics($openSales);
-            $pendingNonTunaiSales = $openSales->where('tipe_pembayaran', 'non_tunai')->values();
-            $pendingShiftWaPayload = $this->buildSalesReportWaPayload($openSales, [
-                'nama_shift' => $activeOpenShift?->shift_nama ?? ('Shift Berjalan — ' . format_tanggal_id(now($tz))),
-                'periode' => $activeOpenShift?->tanggal ? format_tanggal_id($activeOpenShift->tanggal) : format_tanggal_id(now($tz)),
-                'tanggal' => $activeOpenShift?->tanggal ? format_tanggal_id($activeOpenShift->tanggal) : format_tanggal_id(now($tz)),
-                'jam' => now($tz)->format('H:i') . ' ' . kdkmp_tz_label(),
-                'kasir' => $activeOpenShift?->opener?->name ?? $activeOpenShift?->user?->name ?? ($request->user()?->name ?? '-'),
-                'catatan' => 'Laporan sementara sesi shift berjalan (belum tutup shift).',
-            ]);
-
-            $shiftQuery = ShiftReconciliation::with(['user', 'opener', 'agrinasTransfers', 'sales.customer', 'sales.paymentMethod', 'sales.items.product.unit'])
-                ->where('status', 'closed');
-            if ($q !== '') {
-                $shiftQuery->where('shift_nama', 'like', "%{$q}%");
-            }
-            if ($tgl = $request->query('tanggal')) {
-                $shiftQuery->whereDate('tanggal', $tgl);
-            }
-            $shifts = $shiftQuery->latest('tanggal')->latest('closed_at')->paginate($perPage)->withQueryString();
-            $shifts->getCollection()->transform(function (ShiftReconciliation $sh) use ($tz) {
-                $breakdowns = $this->buildShiftBreakdowns($sh);
-                $sh->items_breakdown = $breakdowns['items'];
-                $sh->customers_breakdown = $breakdowns['customers'];
-                $sh->wa_payload = $this->buildSalesReportWaPayload($sh->sales, [
-                    'nama_shift' => $sh->shift_nama,
-                    'periode' => format_tanggal_id($sh->tanggal),
-                    'tanggal' => format_tanggal_id($sh->tanggal),
-                    'jam' => $sh->closed_at ? $sh->closed_at->copy()->setTimezone($tz)->format('H:i') . ' ' . kdkmp_tz_label() : now($tz)->format('H:i') . ' ' . kdkmp_tz_label(),
-                    'kasir' => $sh->user?->name ?? '-',
-                    'total_nominal' => (float) $sh->total_penjualan_sistem,
-                    'total_tunai' => (float) $sh->total_tunai_sistem,
-                    'total_non_tunai' => (float) $sh->total_non_tunai_sistem,
-                    'total_agrinas' => (float) $sh->total_agrinas,
-                    'total_umkm' => (float) $sh->total_umkm,
-                    'total_keuntungan' => (float) $sh->total_keuntungan,
-                    'tunai_fisik_laci' => (float) $sh->tunai_fisik_laci,
-                    'selisih_kas' => (float) $sh->selisih,
-                    'rincian_pembayaran_array' => $sh->rincian_pembayaran ?? [],
-                    'catatan' => $sh->catatan ?: '-',
-                ]);
-
-                return $sh;
-            });
         } elseif ($tab === 'setoran-agrinas') {
             $totalOmzetAgrinas = (float) Sale::sum('total_agrinas');
             $totalTunaiAgrinas = (float) Sale::where('tipe_pembayaran', 'tunai')->sum('total_agrinas');
@@ -248,30 +200,44 @@ class SalesController extends Controller
                 'belum_disetor' => $totalTunaiAgrinas - $totalSetorAgrinas,
             ];
 
-            $closedAgrinasShifts = ShiftReconciliation::with(['agrinasTransfers', 'sales'])
-                ->where('status', 'closed')
-                ->orderByDesc('tanggal')
-                ->orderByDesc('closed_at')
-                ->get()
-                ->map(function ($sh) {
-                    $wajibTunai = $sh->sales->isNotEmpty()
-                        ? (float) $sh->sales->where('tipe_pembayaran', 'tunai')->sum('total_agrinas')
-                        : (float) $sh->total_agrinas;
-                    $nonTunaiAuto = (float) $sh->sales->where('tipe_pembayaran', 'non_tunai')->sum('total_agrinas');
-                    $disetor = (float) $sh->agrinasTransfers->sum('nominal');
-                    $sisa = max(0, $wajibTunai - $disetor);
-                    $sh->agrinas_wajib = $wajibTunai;
-                    $sh->agrinas_non_tunai = $nonTunaiAuto;
-                    $sh->agrinas_disetor = $disetor;
-                    $sh->agrinas_sisa = $sisa;
-                    return $sh;
+            $salesByDate = Sale::where('total_agrinas', '>', 0)
+                ->orderByDesc('tanggal_transaksi')
+                ->get(['id', 'tanggal_transaksi', 'tipe_pembayaran', 'total_agrinas'])
+                ->groupBy(fn (Sale $s) => Carbon::parse($s->tanggal_transaksi)->timezone($tz)->toDateString());
+
+            $transfersByDate = AgrinasTransfer::with('shiftReconciliation')
+                ->get(['id', 'shift_reconciliation_id', 'tanggal_shift', 'nominal'])
+                ->groupBy(function (AgrinasTransfer $t) {
+                    return $t->tanggal_shift?->toDateString()
+                        ?? $t->shiftReconciliation?->tanggal?->toDateString()
+                        ?? '';
                 });
 
-            $unpaidAgrinasShifts = $closedAgrinasShifts->filter(fn ($sh) => $sh->agrinas_wajib > 0 && $sh->agrinas_sisa > 0)->values();
-            $closedShiftsForSelect = $closedAgrinasShifts->values();
-            $unclosedAgrinasTotal = (float) Sale::where('shift_reconciled', false)
-                ->where('tipe_pembayaran', 'tunai')
-                ->sum('total_agrinas');
+            $dailyAgrinasRows = $salesByDate->map(function ($daySales, string $dateStr) use ($transfersByDate) {
+                $omzetTotal = (float) $daySales->sum('total_agrinas');
+                $wajibTunai = (float) $daySales->where('tipe_pembayaran', 'tunai')->sum('total_agrinas');
+                $nonTunaiAuto = (float) $daySales->where('tipe_pembayaran', 'non_tunai')->sum('total_agrinas');
+                $disetor = (float) ($transfersByDate->get($dateStr)?->sum('nominal') ?? 0);
+                $sisa = max(0.0, $wajibTunai - $disetor);
+
+                return (object) [
+                    'tanggal' => Carbon::parse($dateStr),
+                    'tanggal_str' => $dateStr,
+                    'tanggal_label' => format_tanggal_id($dateStr),
+                    'trx_count' => $daySales->count(),
+                    'omzet_total' => $omzetTotal,
+                    'agrinas_wajib' => $wajibTunai,
+                    'agrinas_non_tunai' => $nonTunaiAuto,
+                    'agrinas_disetor' => $disetor,
+                    'agrinas_sisa' => $sisa,
+                ];
+            })->sortByDesc('tanggal_str')->values();
+
+            $unpaidAgrinasDays = $dailyAgrinasRows->filter(fn ($d) => $d->agrinas_wajib > 0 && $d->agrinas_sisa > 0)->values();
+            $dailyAgrinasForSelect = $dailyAgrinasRows->values();
+            $unpaidAgrinasShifts = $unpaidAgrinasDays;
+            $closedShiftsForSelect = $dailyAgrinasForSelect;
+            $unclosedAgrinasTotal = 0.0;
 
             $tfQuery = AgrinasTransfer::with(['creator', 'verifier', 'shiftReconciliation']);
             if ($q !== '') {
@@ -285,7 +251,10 @@ class SalesController extends Controller
                 $tfQuery->where('status_verifikasi', $status);
             }
             if ($tglShift = $request->query('tanggal_shift')) {
-                $tfQuery->whereDate('tanggal_shift', $tglShift);
+                $tfQuery->where(function ($sub) use ($tglShift) {
+                    $sub->whereDate('tanggal_shift', $tglShift)
+                        ->orWhereHas('shiftReconciliation', fn ($sq) => $sq->whereDate('tanggal', $tglShift));
+                });
             }
             if (in_array($sort, ['tanggal_transfer', 'tanggal_shift', 'nominal', 'bank_tujuan', 'status_verifikasi'], true)) {
                 $tfQuery->orderBy($sort, $dir);
@@ -295,7 +264,7 @@ class SalesController extends Controller
             $transfers = $tfQuery->paginate($perPage)->withQueryString();
         }
 
-        $activeShiftModalAwal = $this->parseModalAwalFromCatatan($activeOpenShift?->catatan);
+        $activeShiftModalAwal = 0.0;
 
         return view('penjualan.index', compact(
             'tab',
@@ -312,6 +281,8 @@ class SalesController extends Controller
             'pendingNonTunaiSales',
             'transfers',
             'rekapAgrinas',
+            'unpaidAgrinasDays',
+            'dailyAgrinasForSelect',
             'unpaidAgrinasShifts',
             'closedShiftsForSelect',
             'unclosedAgrinasTotal',
@@ -340,10 +311,35 @@ class SalesController extends Controller
         ));
     }
 
+    public function scanReceiptAi(Request $request, \App\Services\GeminiParserService $parser)
+    {
+        $request->validate([
+            'receipt_photo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ], [
+            'receipt_photo.required' => 'Pilih foto struk penjualan POS terlebih dahulu.',
+            'receipt_photo.mimes' => 'Format foto struk harus JPG, JPEG, PNG, atau WEBP.',
+            'receipt_photo.max' => 'Ukuran foto maksimal 10 MB.',
+        ]);
+
+        try {
+            $parsed = $parser->parsePosReceiptImage($request->file('receipt_photo'), $request->user());
+
+            return response()->json($parsed);
+        } catch (\App\Exceptions\GeminiQuotaExhaustedException $e) {
+            return response()->json($e->toArray(), 429);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => \App\Services\SecuritySanitizer::friendlyError($e, 'Gagal memindai foto struk dengan AI.'),
+            ], 422);
+        }
+    }
+
     public function storeSale(Request $request, HybridMediaService $media)
     {
         $data = $request->validate([
             'no_nota' => 'required|string|max:60|unique:sales,no_nota',
+            'agrina_invoice_number' => 'nullable|string|max:100',
             'tanggal_transaksi' => 'required|date',
             'customer_id' => 'nullable|exists:customers,id',
             'payment_method_id' => 'required|exists:payment_methods,id',
@@ -361,17 +357,8 @@ class SalesController extends Controller
             'items.*.product_id' => 'required|exists:products,id',
             'items.*.qty' => 'required|integer|min:1',
             'items.*.harga_satuan' => 'nullable|numeric|min:0',
+            'items.*.ai_price_override' => 'nullable|boolean',
         ]);
-
-        $saleDate = Carbon::parse($data['tanggal_transaksi'])->toDateString();
-        $openShift = ShiftReconciliation::where('status', 'open')
-            ->whereDate('tanggal', $saleDate)
-            ->first()
-            ?? ShiftReconciliation::where('status', 'open')->latest('tanggal')->first();
-
-        if (! $openShift) {
-            return back()->withInput()->with('error', 'Penjualan tidak dapat dilakukan sebelum Open Shift! Silakan lakukan Open Shift terlebih dahulu.');
-        }
 
         $paymentMethod = PaymentMethod::findOrFail($data['payment_method_id']);
         $customer = ! empty($data['customer_id']) ? Customer::find($data['customer_id']) : null;
@@ -384,8 +371,10 @@ class SalesController extends Controller
         foreach ($data['items'] as $row) {
             $product = Product::findOrFail($row['product_id']);
             $qty = max(1, (int) $row['qty']);
-            // Harga default mengikuti Master Produk pada saat input kasir baru
-            $harga = (float) $product->harga_jual;
+            // Harga satuan editable di mode manual maupun AI; tidak menimpa harga jual Master Produk
+            $harga = (isset($row['harga_satuan']) && $row['harga_satuan'] !== '' && $row['harga_satuan'] !== null)
+                ? max(0.0, (float) $row['harga_satuan'])
+                : (float) $product->harga_jual;
             $sub = $qty * $harga;
 
             if ($product->sumber_barang === 'AGRINAS') {
@@ -424,9 +413,11 @@ class SalesController extends Controller
             : [];
 
         $sale = null;
-        DB::transaction(function () use ($request, $data, $openShift, $paymentMethod, $totalAgrinas, $totalUmkm, $totalGrand, $uangDiterima, $kembalian, $hasPupuk, $pupukPhotos, $preparedItems, &$sale) {
+        $minusWarnings = [];
+        DB::transaction(function () use ($request, $data, $paymentMethod, $totalAgrinas, $totalUmkm, $totalGrand, $uangDiterima, $kembalian, $hasPupuk, $pupukPhotos, $preparedItems, &$sale, &$minusWarnings) {
             $sale = Sale::create([
                 'no_nota' => strtoupper(trim($data['no_nota'])),
+                'agrina_invoice_number' => trim((string) ($data['agrina_invoice_number'] ?? '')) ?: null,
                 'tanggal_transaksi' => $data['tanggal_transaksi'],
                 'customer_id' => ($data['customer_id'] ?? null) ?: null,
                 'user_id' => $request->user()->id,
@@ -442,7 +433,8 @@ class SalesController extends Controller
                 'status_pengambilan_pupuk' => $hasPupuk ? ($data['status_pengambilan_pupuk'] ?? 'Diambil Langsung') : null,
                 'nama_pengambil' => $hasPupuk ? ($data['nama_pengambil'] ?? null) : null,
                 'foto_penyerahan_pupuk' => $pupukPhotos,
-                'shift_reconciliation_id' => $openShift->id,
+                'shift_reconciled' => false,
+                'shift_reconciliation_id' => null,
                 'catatan' => $data['catatan'] ?? null,
                 'external_app_source' => trim((string) ($data['external_app_source'] ?? '')) ?: null,
                 'external_ref_number' => trim((string) ($data['external_ref_number'] ?? '')) ?: null,
@@ -461,10 +453,15 @@ class SalesController extends Controller
                 ]);
 
                 $this->adjustStockAndGas($prod, (int) $item['qty'], "Penjualan {$sale->no_nota}", $request->user()->id, $data['tanggal_transaksi']);
+                $freshProd = $prod->fresh();
+                if ($freshProd && (float) $freshProd->stok_jual <= 0) {
+                    $stokFmt = rtrim(rtrim(number_format((float) $freshProd->stok_jual, 2, ',', '.'), '0'), ',');
+                    $minusWarnings[] = "{$freshProd->nama} (Stok: {$stokFmt})";
+                }
             }
         });
 
-        $warningMsg = null;
+        $warnings = [];
         if ($sale && $request->hasFile('proof_files')) {
             $sale->load(['customer', 'items.product']);
             $sourceLabel = $sale->external_app_source ?: 'Aplikasi Luar';
@@ -483,8 +480,11 @@ class SalesController extends Controller
                     'total_proof_size' => $uploaded['total_size'],
                 ]);
             } catch (\Throwable $e) {
-                $warningMsg = "Transaksi {$sale->no_nota} tersimpan, namun unggah bukti Telegram gagal: ".$e->getMessage();
+                $warnings[] = "Transaksi {$sale->no_nota} tersimpan, namun unggah bukti Telegram gagal: ".\App\Services\SecuritySanitizer::friendlyError($e, 'Koneksi Telegram Cloud gagal.');
             }
+        }
+        if (! empty($minusWarnings)) {
+            $warnings[] = 'Info Stok Kosong/Minus: '.implode(', ', array_unique($minusWarnings)).'. Transaksi tetap tersimpan — silakan rapikan lewat STB atau Koreksi Stok di Master Produk.';
         }
 
         if ($sale) {
@@ -495,7 +495,7 @@ class SalesController extends Controller
         $redirect = redirect()->route('penjualan.index', ['tab' => 'penjualan'])
             ->with('success', "Transaksi penjualan {$data['no_nota']} berhasil disimpan.");
 
-        return $warningMsg ? $redirect->with('warning', $warningMsg) : $redirect;
+        return ! empty($warnings) ? $redirect->with('warning', implode(' ', $warnings)) : $redirect;
     }
 
     public function uploadProof(Request $request, Sale $sale, HybridMediaService $media)
@@ -547,9 +547,10 @@ class SalesController extends Controller
                 ? response()->json(['ok' => false, 'message' => $errMsg], 422)
                 : back()->withErrors($ve->errors());
         } catch (\Throwable $e) {
+            $safeErr = \App\Services\SecuritySanitizer::friendlyError($e, 'Gagal mengunggah bukti transaksi ke Telegram Cloud.');
             return $request->expectsJson()
-                ? response()->json(['ok' => false, 'message' => $e->getMessage()], 502)
-                : back()->with('error', $e->getMessage());
+                ? response()->json(['ok' => false, 'message' => $safeErr], 502)
+                : back()->with('error', $safeErr);
         }
 
         $sale->update([
@@ -577,7 +578,7 @@ class SalesController extends Controller
         try {
             $stream = $media->streamFileFromTelegram((string) $proof['file_id']);
         } catch (\Throwable $e) {
-            abort(502, $e->getMessage());
+            abort(502, \App\Services\SecuritySanitizer::friendlyError($e, 'Gagal memuat file bukti dari Telegram Cloud.'));
         }
 
         $rawName = (string) ($proof['original_name'] ?? 'bukti-transaksi');
@@ -673,6 +674,7 @@ class SalesController extends Controller
     {
         $data = $request->validate([
             'no_nota' => 'required|string|max:60|unique:sales,no_nota,'.$sale->id,
+            'agrina_invoice_number' => 'nullable|string|max:100',
             'tanggal_transaksi' => 'required|date',
             'customer_id' => 'nullable|exists:customers,id',
             'payment_method_id' => 'required|exists:payment_methods,id',
@@ -744,7 +746,8 @@ class SalesController extends Controller
                 : ($sale->foto_penyerahan_pupuk ?? []))
             : [];
 
-        DB::transaction(function () use ($request, $sale, $data, $paymentMethod, $totalAgrinas, $totalUmkm, $totalGrand, $uangDiterima, $kembalian, $hasPupuk, $pupukPhotos, $preparedItems) {
+        $minusWarnings = [];
+        DB::transaction(function () use ($request, $sale, $data, $paymentMethod, $totalAgrinas, $totalUmkm, $totalGrand, $uangDiterima, $kembalian, $hasPupuk, $pupukPhotos, $preparedItems, &$minusWarnings) {
             $sale->load('items.product');
             foreach ($sale->items as $oldItem) {
                 if ($oldItem->product) {
@@ -755,6 +758,7 @@ class SalesController extends Controller
 
             $sale->update([
                 'no_nota' => strtoupper(trim($data['no_nota'])),
+                'agrina_invoice_number' => trim((string) ($data['agrina_invoice_number'] ?? '')) ?: null,
                 'tanggal_transaksi' => $data['tanggal_transaksi'],
                 'customer_id' => ($data['customer_id'] ?? null) ?: null,
                 'payment_method_id' => $paymentMethod->id,
@@ -791,12 +795,21 @@ class SalesController extends Controller
                 ]);
 
                 $this->adjustStockAndGas($prod, (int) $item['qty'], "Koreksi Penjualan {$sale->no_nota}", $request->user()->id, $data['tanggal_transaksi']);
+                $freshProd = $prod->fresh();
+                if ($freshProd && (float) $freshProd->stok_jual <= 0) {
+                    $stokFmt = rtrim(rtrim(number_format((float) $freshProd->stok_jual, 2, ',', '.'), '0'), ',');
+                    $minusWarnings[] = "{$freshProd->nama} (Stok: {$stokFmt})";
+                }
             }
 
             $this->recalculateShiftMetricsIfLinked($sale->shift_reconciliation_id);
         });
 
-        return back()->with('success', "Transaksi penjualan {$sale->no_nota} berhasil dikoreksi / diperbarui.");
+        $redirect = back()->with('success', "Transaksi penjualan {$sale->no_nota} berhasil dikoreksi / diperbarui.");
+
+        return ! empty($minusWarnings)
+            ? $redirect->with('warning', 'Info Stok Kosong/Minus: '.implode(', ', array_unique($minusWarnings)).'. Silakan rapikan lewat STB atau Koreksi Stok di Master Produk.')
+            : $redirect;
     }
 
     public function destroySale(Request $request, Sale $sale)
@@ -1259,7 +1272,9 @@ class SalesController extends Controller
         $shift = ! empty($data['shift_reconciliation_id'])
             ? ShiftReconciliation::find($data['shift_reconciliation_id'])
             : null;
-        $tanggalShift = $shift?->tanggal?->toDateString() ?: (($data['tanggal_shift'] ?? null) ?: null);
+        $tanggalShift = ! empty($data['tanggal_shift'])
+            ? $data['tanggal_shift']
+            : ($shift?->tanggal?->toDateString() ?: null);
 
         $photos = $media->processUploaderItems([], $request->input('photos', []), 'setoran-agrinas', "Transfer Agrinas Rp ".number_format($data['nominal'], 0, ',', '.'), 5);
 
@@ -1299,7 +1314,9 @@ class SalesController extends Controller
         $shift = ! empty($data['shift_reconciliation_id'])
             ? ShiftReconciliation::find($data['shift_reconciliation_id'])
             : null;
-        $tanggalShift = $shift?->tanggal?->toDateString() ?: (($data['tanggal_shift'] ?? null) ?: null);
+        $tanggalShift = ! empty($data['tanggal_shift'])
+            ? $data['tanggal_shift']
+            : ($shift?->tanggal?->toDateString() ?: null);
 
         $photos = $media->processUploaderItems($transfer->photos ?? [], $request->input('photos', []), 'setoran-agrinas', "Update Transfer Agrinas #{$transfer->id}", 5);
 
@@ -1377,16 +1394,16 @@ class SalesController extends Controller
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Setoran Agrinas');
 
-        $headers = ['No', 'Tanggal Transfer', 'Untuk Close Shift (Tgl)', 'Bank Tujuan', 'No. Rekening', 'No. Referensi', 'Nominal (Rp)', 'Status', 'Petugas', 'Catatan'];
+        $headers = ['No', 'Tanggal Transfer', 'Untuk Penjualan (Tgl)', 'Bank Tujuan', 'No. Rekening', 'No. Referensi', 'Nominal (Rp)', 'Status', 'Petugas', 'Catatan'];
         foreach ($headers as $idx => $h) {
             $sheet->setCellValue([$idx + 1, 1], $h);
         }
 
         $rowNum = 2;
         foreach ($transfers as $i => $t) {
-            $shiftLabel = $t->shiftReconciliation
-                ? ($t->shiftReconciliation->shift_nama.' ('.format_tanggal_id($t->shiftReconciliation->tanggal).')')
-                : ($t->tanggal_shift ? format_tanggal_id($t->tanggal_shift) : '-');
+            $shiftLabel = $t->tanggal_shift
+                ? format_tanggal_id($t->tanggal_shift)
+                : ($t->shiftReconciliation ? format_tanggal_id($t->shiftReconciliation->tanggal) : '-');
             $sheet->setCellValue([1, $rowNum], $i + 1);
             $sheet->setCellValue([2, $rowNum], format_tanggal_id($t->tanggal_transfer, true));
             $sheet->setCellValue([3, $rowNum], $shiftLabel);
@@ -1650,7 +1667,7 @@ class SalesController extends Controller
     private function adjustStockAndGas(Product $prod, int $qtySoldDelta, string $note, int $userId, mixed $tanggal): void
     {
         if ($qtySoldDelta > 0) {
-            $prod->decrement('stok_jual', min((float) $prod->stok_jual, $qtySoldDelta));
+            $prod->decrement('stok_jual', $qtySoldDelta);
         } elseif ($qtySoldDelta < 0) {
             $prod->increment('stok_jual', abs($qtySoldDelta));
         }
@@ -1662,12 +1679,12 @@ class SalesController extends Controller
             );
 
             if ($qtySoldDelta > 0) {
-                $balance->isi_layak_jual = max(0, $balance->isi_layak_jual - $qtySoldDelta);
+                $balance->isi_layak_jual -= $qtySoldDelta;
                 $balance->kosong_layak_tukar += $qtySoldDelta;
             } else {
                 $abs = abs($qtySoldDelta);
                 $balance->isi_layak_jual += $abs;
-                $balance->kosong_layak_tukar = max(0, $balance->kosong_layak_tukar - $abs);
+                $balance->kosong_layak_tukar -= $abs;
             }
             $balance->save();
 

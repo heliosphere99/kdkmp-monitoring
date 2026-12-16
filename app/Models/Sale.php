@@ -18,6 +18,7 @@ class Sale extends Model
 
     protected $fillable = [
         'no_nota',
+        'agrina_invoice_number',
         'tanggal_transaksi',
         'customer_id',
         'user_id',

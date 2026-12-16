@@ -50,6 +50,19 @@ class GuideController extends Controller
         ]));
     }
 
+    public function geminiGuide(DynamicConfigService $configService)
+    {
+        $settings = $configService->all();
+        $geraiName = $settings['gerai_name'] ?: 'KDKMP Monitoring';
+
+        return view('panduan.gemini-ai', [
+            'geraiName' => $geraiName,
+            'aiEnabled' => (string) ($settings['ai_enabled'] ?? '0') === '1',
+            'aiModel' => (string) ($settings['gemini_model'] ?? \App\Services\GeminiAiService::DEFAULT_MODEL),
+            'hasApiKey' => app(\App\Services\GeminiAiService::class)->hasApiKey(),
+        ]);
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */

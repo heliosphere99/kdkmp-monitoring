@@ -698,4 +698,92 @@ document.addEventListener('submit', (e) => {
     });
 })();
 
+// Global Helper: Hitung mundur HH:MM & Notifikasi Keras Auto-Shutoff Kuota Gemini AI
+window.formatGeminiCountdown = function (exhaustedUntilIso) {
+    if (!exhaustedUntilIso) return '00:00';
+    const targetMs = Date.parse(exhaustedUntilIso);
+    if (Number.isNaN(targetMs)) return '00:00';
+    const diffSec = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+    if (diffSec <= 0) return '00:00';
+    const hours = Math.floor(diffSec / 3600);
+    let minutes = Math.floor((diffSec % 3600) / 60);
+    if (hours === 0 && minutes === 0) minutes = 1;
+    return String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0');
+};
+
+window.showGeminiQuotaExhaustedModal = function (exhaustedUntilIso, customMessage, resetTimeWib) {
+    const targetLabel = resetTimeWib || 'pukul 15.00 WIB (00:00 waktu Pasifik)';
+    const extraNotice = customMessage
+        ? `<div class="mt-2 rounded-lg bg-rose-100/80 border border-rose-200 px-3 py-2 text-[11px] font-semibold text-rose-800">${String(customMessage).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>`
+        : '';
+
+    const initialHhMm = window.formatGeminiCountdown(exhaustedUntilIso);
+
+    const htmlBody = `
+        <div class="text-left space-y-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
+            <div class="rounded-xl border-2 border-rose-500 bg-rose-50 p-3.5 text-rose-950 space-y-2">
+                <p class="font-semibold">
+                    Batas pemakaian gratis Gemini API hari ini telah tercapai. Demi mencegah biaya tambahan atau error berulang, seluruh fitur AI dimatikan sementara dan dapat diaktifkan kembali dalam
+                    <strong id="kdkmp-gemini-swal-countdown" class="inline-block px-2 py-0.5 rounded-md bg-rose-600 text-white font-mono text-sm tracking-wider">${initialHhMm}</strong>
+                    (<span class="font-bold">${targetLabel}</span>).
+                </p>
+                <p class="text-xs text-rose-900">
+                    Silakan lanjutkan pengisian data secara manual.
+                </p>
+                ${extraNotice}
+            </div>
+        </div>
+    `;
+
+    let timerId = null;
+    const startTick = () => {
+        const el = document.getElementById('kdkmp-gemini-swal-countdown');
+        if (el) {
+            el.textContent = window.formatGeminiCountdown(exhaustedUntilIso);
+        }
+        timerId = window.setInterval(() => {
+            const targetEl = document.getElementById('kdkmp-gemini-swal-countdown');
+            if (!targetEl) return;
+            targetEl.textContent = window.formatGeminiCountdown(exhaustedUntilIso);
+        }, 1000);
+    };
+
+    if (typeof window.Swal === 'undefined') {
+        alert(`KUOTA HARIAN AI HABIS — FITUR AI DIMATIKAN OTOMATIS\n\nDapat diaktifkan kembali dalam ${initialHhMm} (${targetLabel}). Silakan lanjutkan pengisian data secara manual.`);
+        return Promise.resolve();
+    }
+
+    const promise = window.Swal.fire({
+        icon: 'error',
+        title: 'KUOTA HARIAN AI HABIS — FITUR AI DIMATIKAN OTOMATIS',
+        html: htmlBody,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        confirmButtonText: 'Mengerti, Gunakan Input Manual',
+        confirmButtonColor: '#DC2626',
+        showCancelButton: false,
+        didOpen: () => startTick(),
+        willClose: () => {
+            if (timerId) {
+                clearInterval(timerId);
+                timerId = null;
+            }
+        },
+    });
+
+    // Pastikan countdown tetap berjalan pada fallback Swal offline
+    window.setTimeout(() => {
+        if (!timerId && document.getElementById('kdkmp-gemini-swal-countdown')) {
+            startTick();
+        }
+    }, 30);
+
+    return promise.finally(() => {
+        if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+        }
+    });
+};
+
 Alpine.start();

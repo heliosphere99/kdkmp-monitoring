@@ -11,6 +11,7 @@
         revealOpen: false,
         revealNikValue: '',
         revealNama: '',
+        wilayahAiNote: null,
         actionUrl: '{{ route('sdm.store') }}',
         openDetail(d) {
             this.detailData = d;
@@ -48,12 +49,14 @@
         },
         openAdd() {
             this.editMode = false;
+            this.wilayahAiNote = null;
             this.actionUrl = '{{ route('sdm.store') }}';
             this.resetForm();
             this.modalOpen = true;
         },
         async openEdit(emp) {
             this.editMode = true;
+            this.wilayahAiNote = null;
             this.actionUrl = window.appUrl(`/sdm/${emp.id}`);
             this.resetForm();
             Object.assign(this.form, emp);
@@ -144,6 +147,78 @@
             this.revealNama = nama;
             this.revealNikValue = json.nik;
             this.revealOpen = true;
+        },
+        openAiKtpKkScan() {
+            window.openAiKtpKkModal?.({
+                context: 'sdm',
+                docType: 'auto',
+                onSelect: async (p) => {
+                    const nikClean = p.nik ? String(p.nik).replace(/\D/g, '').slice(0, 16) : '';
+                    if (nikClean) this.form.nik = nikClean;
+                    if (p.nama_lengkap) this.form.nama_lengkap = p.nama_lengkap;
+                    if (p.jenis_kelamin) this.form.jenis_kelamin = p.jenis_kelamin;
+                    if (p.agama) this.form.agama = p.agama;
+                    if (p.tanggal_lahir) this.form.tanggal_lahir = p.tanggal_lahir;
+                    this.wilayahAiNote = (p.wilayah_check && p.wilayah_check.short_badge) ? p.wilayah_check : null;
+                    const addrParts = [p.alamat, (p.rt && p.rw) ? `RT ${p.rt}/RW ${p.rw}` : (p.rt_rw || '')].filter(Boolean);
+                    if (addrParts.length > 0) this.form.ktp_alamat_detail = addrParts.join(', ');
+
+                    const normReg = (s) => String(s || '')
+                        .toLowerCase()
+                        .replace(/\b(provinsi|prov|kabupaten|kab|kota|kecamatan|kec|kelurahan|kel|desa|ds|kel\/desa)\b/gi, ' ')
+                        .replace(/[^a-z0-9\s]/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+
+                    if (p.tempat_lahir) {
+                        this.form.tempat_lahir_nama = p.tempat_lahir;
+                        try {
+                            const regAll = (await this.fetchWilayah('/wilayah/regencies-all')).data || [];
+                            const needle = normReg(p.tempat_lahir);
+                            const hit = regAll.find(r => normReg(r.name) === needle || normReg(r.name).includes(needle));
+                            if (hit) {
+                                this.form.tempat_lahir_kode = hit.code;
+                                this.form.tempat_lahir_nama = hit.name;
+                            }
+                        } catch (e) {}
+                    }
+                    const pProv = normReg(p.provinsi);
+                    if (pProv && this.provinces.length > 0) {
+                        const provHit = this.provinces.find(x => normReg(x.name) === pProv || normReg(x.name).includes(pProv));
+                        if (provHit) {
+                            this.form.ktp_provinsi_kode = provHit.code;
+                            this.form.ktp_provinsi_nama = provHit.name;
+                            this.ktpKabs = (await this.fetchWilayah(`/wilayah/regencies/${provHit.code}`)).data || [];
+                            const pKab = normReg(p.kab_kota);
+                            if (pKab && this.ktpKabs.length > 0) {
+                                const kabHit = this.ktpKabs.find(x => normReg(x.name) === pKab || normReg(x.name).includes(pKab));
+                                if (kabHit) {
+                                    this.form.ktp_kabupaten_kode = kabHit.code;
+                                    this.form.ktp_kabupaten_nama = kabHit.name;
+                                    this.ktpKecs = (await this.fetchWilayah(`/wilayah/districts/${kabHit.code}`)).data || [];
+                                    const pKec = normReg(p.kecamatan);
+                                    if (pKec && this.ktpKecs.length > 0) {
+                                        const kecHit = this.ktpKecs.find(x => normReg(x.name) === pKec || normReg(x.name).includes(pKec));
+                                        if (kecHit) {
+                                            this.form.ktp_kecamatan_kode = kecHit.code;
+                                            this.form.ktp_kecamatan_nama = kecHit.name;
+                                            this.ktpKels = (await this.fetchWilayah(`/wilayah/villages/${kecHit.code}`)).data || [];
+                                            const pKel = normReg(p.kel_desa);
+                                            if (pKel && this.ktpKels.length > 0) {
+                                                const kelHit = this.ktpKels.find(x => normReg(x.name) === pKel || normReg(x.name).includes(pKel));
+                                                if (kelHit) {
+                                                    this.form.ktp_kelurahan_kode = kelHit.code;
+                                                    this.form.ktp_kelurahan_nama = kelHit.name;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            });
         }
     }"
     class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5"
@@ -293,9 +368,17 @@
     <!-- Modal Add / Edit SDM -->
     <div x-show="modalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 overflow-y-auto">
         <div @click.outside="modalOpen=false" class="bg-white rounded-3xl max-w-4xl w-full p-6 my-8 max-h-[92vh] overflow-y-auto">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <h3 class="font-extrabold text-base text-[#134E5E]" x-text="editMode ? 'Edit Data Pegawai & Akun' : 'Tambah Pegawai & Akun Baru'"></h3>
-                <button type="button" @click="modalOpen=false" class="text-slate-400">✕</button>
+                <div class="flex items-center gap-2">
+                    @if(kdkmp_ai_enabled())
+                        <button type="button" @click="openAiKtpKkScan()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold cursor-pointer">
+                            <span>🪪 Scan KTP / KK (AI)</span>
+                            <span class="px-1 py-0.5 rounded bg-amber-200/80 text-amber-950 font-mono text-[9px] font-bold">{{ kdkmp_ai_model() }}</span>
+                        </button>
+                    @endif
+                    <button type="button" @click="modalOpen=false" class="text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
+                </div>
             </div>
 
             <form :action="actionUrl" method="POST" class="mt-4 space-y-5">
@@ -386,7 +469,14 @@
                 <!-- 3. Alamat KTP & Domisili (api.kodewilayah.web.id + Select2 UI) -->
                 <div class="grid sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
                     <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                        <div class="text-xs font-extrabold text-[#134E5E]">Alamat KTP (Wilayah Indonesia)</div>
+                        <div class="flex flex-wrap items-center justify-between gap-1.5">
+                            <span class="text-xs font-extrabold text-[#134E5E]">Alamat KTP (Wilayah Indonesia)</span>
+                            <template x-if="wilayahAiNote && wilayahAiNote.short_badge">
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border"
+                                      :class="wilayahAiNote.matched ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'"
+                                      x-text="wilayahAiNote.short_badge"></span>
+                            </template>
+                        </div>
                         <x-select2-wilayah
                             codeModel="form.ktp_provinsi_kode"
                             nameModel="form.ktp_provinsi_nama"

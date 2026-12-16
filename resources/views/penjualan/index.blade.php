@@ -8,7 +8,6 @@
             'riwayat-konsumen' => 'Riwayat Pembelian Customer',
             'penjualan-barang' => 'Penjualan Barang (Terlaris)',
             'statistik' => 'Statistik Penjualan',
-            'tutup-shift' => 'Rekonsiliasi Tutup Shift',
             'setoran-agrinas' => 'Bukti Transfer Rekening Agrinas',
         ];
     @endphp

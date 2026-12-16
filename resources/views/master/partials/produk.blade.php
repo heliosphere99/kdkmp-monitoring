@@ -1,6 +1,39 @@
 <div
     x-data="{
         modalOpen: false,
+        selectedIds: [],
+        pageIds: @js($products->pluck('id')->map(fn($id) => (int) $id)->values()->all()),
+        get allSelected() {
+            return this.pageIds.length > 0 && this.pageIds.every(id => this.selectedIds.includes(id));
+        },
+        toggleSelectAll() {
+            if (this.allSelected) {
+                this.selectedIds = this.selectedIds.filter(id => !this.pageIds.includes(id));
+            } else {
+                this.selectedIds = Array.from(new Set([...this.selectedIds, ...this.pageIds]));
+            }
+        },
+        submitBulkDelete() {
+            if (this.selectedIds.length === 0) return;
+            const runSubmit = () => this.$refs.bulkDeleteForm.submit();
+            if (window.Swal) {
+                Swal.fire({
+                    title: `Hapus ${this.selectedIds.length} produk terpilih?`,
+                    text: 'Produk yang masih terhubung dengan Penjualan POS, STB, Retur, Batch, Kartu Stok, Rak Gudang, atau Tabung Gas otomatis dilindungi & dilewati.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#e11d48',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: 'Ya, Hapus Terpilih',
+                    cancelButtonText: 'Batal',
+                }).then(res => { if (res.isConfirmed) runSubmit(); });
+            } else if (confirm(`Hapus ${this.selectedIds.length} produk terpilih?`)) {
+                runSubmit();
+            }
+        },
+        stockModalOpen: false,
+        stockActionUrl: '',
+        stockForm: { nama: '', sku: '', satuan: '', old_jual: 0, old_gudang: 0, stok_jual: 0, stok_gudang: 0, catatan_koreksi: '' },
         catManagerOpen: false,
         catEditMode: false,
         catActionUrl: '{{ route('master.kategori-produk.store') }}',
@@ -47,6 +80,7 @@
             stok_jual: 0,
             stok_kritis: {{ (float) kdkmp_setting('stok_kritis_default', 5) }},
             alasan_harga: '',
+            catatan_stok: '',
             photos: []
         },
         openAdd() {
@@ -57,9 +91,23 @@
                 unit_id: '{{ $units->first()?->id ?? '' }}', keterangan_kemasan: '',
                 isi_konversi: 1, satuan_kecil_info: '', is_gas_lpg: false, ukuran_gas: '3 kg',
                 is_pupuk_subsidi: false, harga_beli: '', harga_jual: 0, stok_gudang: 0, stok_jual: 0,
-                stok_kritis: {{ (float) kdkmp_setting('stok_kritis_default', 5) }}, alasan_harga: '', photos: []
+                stok_kritis: {{ (float) kdkmp_setting('stok_kritis_default', 5) }}, alasan_harga: '', catatan_stok: '', photos: []
             };
             this.modalOpen = true;
+        },
+        openStockAdjust(p) {
+            this.stockActionUrl = window.appUrl(`/master/produk/${p.id}/koreksi-stok`);
+            this.stockForm = {
+                nama: p.nama,
+                sku: p.sku,
+                satuan: p.unit?.nama || '',
+                old_jual: Number(p.stok_jual || 0),
+                old_gudang: Number(p.stok_gudang || 0),
+                stok_jual: Number(p.stok_jual || 0),
+                stok_gudang: Number(p.stok_gudang || 0),
+                catatan_koreksi: ''
+            };
+            this.stockModalOpen = true;
         },
         openAddCategory() {
             this.catEditMode = false;
@@ -105,6 +153,7 @@
                 stok_jual: p.stok_jual,
                 stok_kritis: p.stok_kritis,
                 alasan_harga: '',
+                catatan_stok: '',
                 photos: p.photos || []
             };
             this.modalOpen = true;
@@ -183,6 +232,12 @@
                 📥 Template
             </a>
             @if(kdkmp_can('master', 'can_create'))
+                @if(kdkmp_ai_enabled())
+                    <button type="button" @click="$dispatch('open-ai-product-scan')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-bold transition cursor-pointer">
+                        <span>📸 Scan Foto Daftar Barang POS (AI)</span>
+                        <span class="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950 font-mono text-[10px] font-bold">{{ kdkmp_ai_model() }}</span>
+                    </button>
+                @endif
                 <button type="button" @click="$dispatch('open-excel-import-barang')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-600 text-teal-800 hover:bg-teal-50 text-xs font-bold transition cursor-pointer">
                     📤 Import Excel
                 </button>
@@ -241,11 +296,55 @@
         </select>
     </form>
 
+    <!-- Bulk Delete Report & Action Bar -->
+    @if(session('bulk_delete_report.module') === 'produk')
+        @php $rep = session('bulk_delete_report'); @endphp
+        <div class="mb-4 rounded-xl border {{ ($rep['skipped_count'] ?? 0) > 0 ? 'border-amber-300 bg-amber-50/90 text-amber-950' : 'border-emerald-300 bg-emerald-50 text-emerald-950' }} p-3.5 text-xs space-y-1.5">
+            <div class="font-extrabold">
+                Ringkasan Hapus Massal Produk: {{ $rep['deleted_count'] ?? 0 }} berhasil dihapus, {{ $rep['skipped_count'] ?? 0 }} dilewati (dilindungi).
+            </div>
+            @if(!empty($rep['skipped']))
+                <ul class="list-disc pl-5 space-y-0.5 text-[11px] font-medium">
+                    @foreach($rep['skipped'] as $skipReason)
+                        <li>{{ $skipReason }}</li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    @endif
+
+    @if(kdkmp_can('master', 'can_delete'))
+        <form x-ref="bulkDeleteForm" action="{{ route('master.produk.bulk-destroy') }}" method="POST" class="hidden">
+            @csrf
+            <template x-for="id in selectedIds" :key="'bulk-p-' + id">
+                <input type="hidden" name="ids[]" :value="id">
+            </template>
+        </form>
+        <div x-show="selectedIds.length > 0" x-cloak class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs">
+            <div class="font-bold text-rose-900">
+                <span x-text="selectedIds.length"></span> produk dipilih
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" @click="selectedIds = []" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer">
+                    Batal Pilih
+                </button>
+                <button type="button" @click="submitBulkDelete()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-xs cursor-pointer">
+                    🗑️ Hapus Terpilih (<span x-text="selectedIds.length"></span>)
+                </button>
+            </div>
+        </div>
+    @endif
+
     <!-- Data Table -->
     <div class="overflow-x-auto rounded-xl border border-slate-200">
         <table class="w-full text-xs simkop-table">
             <thead>
                 <tr>
+                    @if(kdkmp_can('master', 'can_delete'))
+                        <th class="px-3 py-3 text-center w-9">
+                            <input type="checkbox" :checked="allSelected" @change="toggleSelectAll()" title="Pilih Semua" aria-label="Pilih Semua Produk" class="rounded border-slate-300 text-[#134E5E] focus:ring-[#134E5E] cursor-pointer">
+                        </th>
+                    @endif
                     <th class="px-3 py-3 text-center w-10">No</th>
                     <th class="px-3 py-3 text-center">Foto</th>
                     <x-sort-th column="sku" label="SKU / Kode" />
@@ -297,6 +396,11 @@
                         ];
                     @endphp
                     <tr>
+                        @if(kdkmp_can('master', 'can_delete'))
+                            <td class="px-3 py-2.5 text-center">
+                                <input type="checkbox" :value="{{ (int) $p->id }}" x-model.number="selectedIds" aria-label="Pilih produk {{ $p->nama }}" class="rounded border-slate-300 text-[#134E5E] focus:ring-[#134E5E] cursor-pointer">
+                            </td>
+                        @endif
                         <td class="px-3 py-2.5 text-center text-slate-500">{{ $products->firstItem() + $i }}</td>
                         <td class="px-3 py-2.5 text-center">
                             @if($thumb)
@@ -369,7 +473,9 @@
                                 <span class="text-slate-400">/</span>
                                 <span class="text-slate-600">{{ rtrim(rtrim(number_format($p->stok_gudang, 2, ',', '.'), '0'), ',') }}</span>
                             </div>
-                            @if($isKritis)
+                            @if((float) $p->stok_jual < 0)
+                                <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-extrabold">Stok Minus</span>
+                            @elseif($isKritis)
                                 <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-bold">Stok Kritis</span>
                             @endif
                         </td>
@@ -390,6 +496,7 @@
                                     class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"
                                 ><x-action-icon name="history" /></button>
                                 @if(kdkmp_can('master', 'can_edit'))
+                                    <button type="button" @click='openStockAdjust(@json($p))' title="Koreksi Stok &amp; Catatan" aria-label="Koreksi Stok" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-200 transition cursor-pointer text-xs font-bold">⚖️</button>
                                     <button type="button" @click='openEdit(@json($p))' title="Edit Barang" aria-label="Edit Barang" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
                                 @endif
                                 @if(kdkmp_can('master', 'can_delete'))
@@ -403,7 +510,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="9" class="py-10 text-center text-slate-400">Belum ada data produk.</td>
+                        <td colspan="{{ kdkmp_can('master', 'can_delete') ? 10 : 9 }}" class="py-10 text-center text-slate-400">Belum ada data produk.</td>
                     </tr>
                 @endforelse
             </tbody>
@@ -543,11 +650,11 @@
                     <div class="sm:col-span-2 grid grid-cols-3 gap-3">
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Stok Gudang</label>
-                            <input type="number" step="0.01" min="0" name="stok_gudang" x-model="form.stok_gudang" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                            <input type="number" step="0.01" name="stok_gudang" x-model="form.stok_gudang" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Stok Jual (Display)</label>
-                            <input type="number" step="0.01" min="0" name="stok_jual" x-model="form.stok_jual" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                            <input type="number" step="0.01" name="stok_jual" x-model="form.stok_jual" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Batas Stok Kritis</label>
@@ -555,9 +662,15 @@
                         </div>
                     </div>
 
-                    <div x-show="editMode" class="sm:col-span-2">
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Catatan Perubahan Harga (Opsional)</label>
-                        <input type="text" name="alasan_harga" x-model="form.alasan_harga" placeholder="Misal: Penyesuaian HET terbaru" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    <div x-show="editMode" class="sm:col-span-2 grid sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Catatan Perubahan Harga (Opsional)</label>
+                            <input type="text" name="alasan_harga" x-model="form.alasan_harga" placeholder="Misal: Penyesuaian HET terbaru" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Catatan Koreksi Stok (Opsional)</label>
+                            <input type="text" name="catatan_stok" x-model="form.catatan_stok" placeholder="Misal: Samakan dengan stok real POS Agrinas" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                        </div>
                     </div>
                 </div>
 
@@ -599,6 +712,62 @@
                 <div class="pt-4 border-t border-slate-100 flex justify-end gap-2">
                     <button type="button" @click="modalOpen = false" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
                     <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold">Simpan Produk</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Koreksi Stok & Catatan (Penyelarasan POS / Fisik Real) -->
+    <div x-show="stockModalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 overflow-y-auto">
+        <div @click.outside="stockModalOpen = false" class="bg-white rounded-3xl max-w-lg w-full p-6 my-8 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div>
+                    <h3 class="font-extrabold text-base text-[#134E5E]">⚖️ Koreksi Stok &amp; Catatan Audit</h3>
+                    <p class="text-xs text-slate-500 mt-0.5"><strong x-text="stockForm.nama"></strong> (<span class="font-mono" x-text="stockForm.sku"></span>)</p>
+                </div>
+                <button type="button" @click="stockModalOpen = false" class="text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
+            </div>
+
+            <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-900">
+                Gunakan form ini untuk menyamakan saldo stok webapp dengan stok aplikasi <strong>POS Agrinas</strong> atau hasil <strong>hitung fisik real</strong> gerai, lengkap dengan catatan alasannya untuk Riwayat Barang.
+            </div>
+
+            <form :action="stockActionUrl" method="POST" class="space-y-4">
+                @csrf
+                <div class="grid grid-cols-2 gap-3 text-xs">
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[11px] text-slate-500 font-semibold">Stok Jual Saat Ini</div>
+                        <div class="text-base font-extrabold mt-0.5" :class="stockForm.old_jual < 0 ? 'text-rose-600' : 'text-slate-800'" x-text="stockForm.old_jual + ' ' + stockForm.satuan"></div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[11px] text-slate-500 font-semibold">Stok Gudang Saat Ini</div>
+                        <div class="text-base font-extrabold mt-0.5 text-slate-800" x-text="stockForm.old_gudang + ' ' + stockForm.satuan"></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Stok Jual Real Baru *</label>
+                        <input type="number" step="0.01" name="stok_jual" x-model.number="stockForm.stok_jual" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold">
+                        <div class="text-[10px] font-semibold mt-0.5" :class="(Number(stockForm.stok_jual) - Number(stockForm.old_jual)) >= 0 ? 'text-emerald-700' : 'text-rose-600'"
+                             x-text="'Selisih: ' + ((Number(stockForm.stok_jual) - Number(stockForm.old_jual)) >= 0 ? '+' : '') + (Number(stockForm.stok_jual) - Number(stockForm.old_jual)).toFixed(2).replace(/\.00$/, '')"></div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Stok Gudang Real Baru</label>
+                        <input type="number" step="0.01" name="stok_gudang" x-model.number="stockForm.stok_gudang" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold">
+                        <div class="text-[10px] font-semibold mt-0.5" :class="(Number(stockForm.stok_gudang) - Number(stockForm.old_gudang)) >= 0 ? 'text-emerald-700' : 'text-rose-600'"
+                             x-text="'Selisih: ' + ((Number(stockForm.stok_gudang) - Number(stockForm.old_gudang)) >= 0 ? '+' : '') + (Number(stockForm.stok_gudang) - Number(stockForm.old_gudang)).toFixed(2).replace(/\.00$/, '')"></div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Catatan / Alasan Koreksi *</label>
+                    <textarea name="catatan_koreksi" x-model="stockForm.catatan_koreksi" rows="2" required placeholder="Misal: Penyesuaian stok real fisik & POS Agrinas setelah input STB susulan..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></textarea>
+                </div>
+
+                <div class="pt-3 border-t border-slate-100 flex justify-end gap-2">
+                    <button type="button" @click="stockModalOpen = false" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer">Simpan Koreksi &amp; Catatan</button>
                 </div>
             </form>
         </div>
@@ -875,4 +1044,7 @@
 </div>
 @if(kdkmp_can('master', 'can_create'))
     @include('master.partials.excel_import_modal', ['type' => 'barang'])
+    @if(kdkmp_ai_enabled())
+        @include('master.partials.ai_product_scan_modal')
+    @endif
 @endif

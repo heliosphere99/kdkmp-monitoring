@@ -411,11 +411,19 @@
                     <input type="hidden" name="_method" value="PUT">
                 </template>
 
-                <!-- Quick Pick Master Warga (Select2) -->
+                <!-- Quick Pick Master Warga (Select2) + Scan KTP/KK AI -->
                 <div class="rounded-xl border border-teal-200 bg-teal-50/60 p-3.5 space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <label class="font-extrabold text-[#134E5E]">Ambil Data Pemilik dari Master Warga (Opsional • Select2)</label>
-                        <button type="button" x-show="form.customer_id" @click="clearCustomerPick()" class="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">Lepas Tautan Warga</button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            @if(kdkmp_ai_enabled())
+                                <button type="button" @click="openAiKtpKkForUmkm()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold cursor-pointer">
+                                    <span>🪪 Scan KTP / KK (AI)</span>
+                                    <span class="px-1 py-0.5 rounded bg-amber-200/80 text-amber-950 font-mono text-[9px] font-bold">{{ kdkmp_ai_model() }}</span>
+                                </button>
+                            @endif
+                            <button type="button" x-show="form.customer_id" @click="clearCustomerPick()" class="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">Lepas Tautan Warga</button>
+                        </div>
                     </div>
                     <x-select2-wilayah
                         codeModel="form.customer_id"
@@ -498,7 +506,14 @@
                 <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                            <div class="font-extrabold text-slate-800">Alamat Wilayah (Select2 &bull; API `api.kodewilayah.web.id`)</div>
+                            <div class="font-extrabold text-slate-800 flex flex-wrap items-center gap-2">
+                                <span>Alamat Wilayah (Select2 &bull; API `api.kodewilayah.web.id`)</span>
+                                <template x-if="wilayahAiNote && wilayahAiNote.short_badge">
+                                    <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold border"
+                                          :class="wilayahAiNote.matched ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'"
+                                          x-text="wilayahAiNote.short_badge"></span>
+                                </template>
+                            </div>
                             <div class="text-[11px] text-slate-500">Cari &amp; pilih Provinsi &rarr; Kab/Kota &rarr; Kecamatan &rarr; Desa/Kelurahan (atau aktifkan input manual bila offline).</div>
                         </div>
                         <button type="button" @click="manualRegionMode = !manualRegionMode"
@@ -928,6 +943,7 @@ window.kdkmpUmkmPage = function () {
         customersQuickPick: window.KDKMP_UMKM_CUSTOMERS || [],
         formOpen: false,
         formMode: 'create',
+        wilayahAiNote: null,
         form: emptyForm(),
         manualRegionMode: false,
         provinces: [],
@@ -1025,8 +1041,74 @@ window.kdkmpUmkmPage = function () {
             this.form.customer_id = '';
             this.form.customer_label = '';
         },
+        openAiKtpKkForUmkm() {
+            window.openAiKtpKkModal?.({
+                context: 'umkm',
+                docType: 'auto',
+                onSelect: async (p) => {
+                    if (p.nama_lengkap) this.form.owner_name = p.nama_lengkap;
+                    const nikClean = p.nik ? String(p.nik).replace(/\D/g, '').slice(0, 16) : '';
+                    if (nikClean) this.form.nik = nikClean;
+                    if (p.no_whatsapp) this.form.whatsapp = p.no_whatsapp;
+                    this.wilayahAiNote = (p.wilayah_check && p.wilayah_check.short_badge) ? p.wilayah_check : null;
+                    const addrParts = [p.alamat, (p.rt && p.rw) ? `RT ${p.rt}/RW ${p.rw}` : (p.rt_rw || '')].filter(Boolean);
+                    if (addrParts.length > 0) this.form.address_detail = addrParts.join(', ');
+
+                    const custHit = p.duplicate?.matches?.find(m => m.table === 'customer');
+                    if (custHit) {
+                        this.form.customer_id = String(custHit.id);
+                        this.form.customer_label = custHit.nama || '';
+                    }
+
+                    const normReg = (s) => String(s || '')
+                        .toLowerCase()
+                        .replace(/\b(provinsi|prov|kabupaten|kab|kota|kecamatan|kec|kelurahan|kel|desa|ds|kel\/desa)\b/gi, ' ')
+                        .replace(/[^a-z0-9\s]/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+
+                    await this.ensureProvincesLoaded();
+                    const pProv = normReg(p.provinsi);
+                    if (pProv && this.provinces.length > 0) {
+                        const provHit = this.provinces.find(x => normReg(x.name) === pProv || normReg(x.name).includes(pProv));
+                        if (provHit) {
+                            this.form.province_code = provHit.code;
+                            this.form.province_name = provHit.name;
+                            this.regencies = await this.fetchRegionList('{{ url('/wilayah/regencies') }}/' + encodeURIComponent(provHit.code));
+                            const pKab = normReg(p.kab_kota);
+                            if (pKab && this.regencies.length > 0) {
+                                const kabHit = this.regencies.find(x => normReg(x.name) === pKab || normReg(x.name).includes(pKab));
+                                if (kabHit) {
+                                    this.form.regency_code = kabHit.code;
+                                    this.form.regency_name = kabHit.name;
+                                    this.districts = await this.fetchRegionList('{{ url('/wilayah/districts') }}/' + encodeURIComponent(kabHit.code));
+                                    const pKec = normReg(p.kecamatan);
+                                    if (pKec && this.districts.length > 0) {
+                                        const kecHit = this.districts.find(x => normReg(x.name) === pKec || normReg(x.name).includes(pKec));
+                                        if (kecHit) {
+                                            this.form.district_code = kecHit.code;
+                                            this.form.district_name = kecHit.name;
+                                            this.villages = await this.fetchRegionList('{{ url('/wilayah/villages') }}/' + encodeURIComponent(kecHit.code));
+                                            const pKel = normReg(p.kel_desa);
+                                            if (pKel && this.villages.length > 0) {
+                                                const kelHit = this.villages.find(x => normReg(x.name) === pKel || normReg(x.name).includes(pKel));
+                                                if (kelHit) {
+                                                    this.form.village_code = kelHit.code;
+                                                    this.form.village_name = kelHit.name;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        },
         async openCreateModal() {
             this.formMode = 'create';
+            this.wilayahAiNote = null;
             this.form = emptyForm();
             this.newPhotoPreviews = [];
             this.regencies = [];
@@ -1040,6 +1122,7 @@ window.kdkmpUmkmPage = function () {
             const data = this.umkmMap[id];
             if (!data) return;
             this.formMode = 'edit';
+            this.wilayahAiNote = null;
             this.newPhotoPreviews = [];
             const pickedCust = data.customer_id ? this.customersQuickPick.find(c => String(c.id) === String(data.customer_id)) : null;
             this.form = {

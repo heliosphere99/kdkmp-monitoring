@@ -115,7 +115,7 @@ class AuthController extends Controller
 
             return back()->with('success', 'Tautan reset kata sandi telah dikirim ke email Anda melalui SMTP.');
         } catch (Throwable $e) {
-            return back()->with('error', 'Gagal mengirim email SMTP: '.$e->getMessage().' (Pastikan konfigurasi SMTP di Master Pengaturan sudah benar).');
+            return back()->with('error', 'Gagal mengirim email SMTP: '.\App\Services\SecuritySanitizer::friendlyError($e, 'Pastikan konfigurasi SMTP di Master Pengaturan sudah benar.'));
         }
     }
 

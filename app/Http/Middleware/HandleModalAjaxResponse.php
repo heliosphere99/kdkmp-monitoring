@@ -38,10 +38,11 @@ class HandleModalAjaxResponse
             }
         }
 
+        $hasSuccess = $session->has('success');
         $flashError = $session->get('error');
         $flashWarning = $session->get('warning');
 
-        if (! empty($validationMessages) || $flashError || $flashWarning) {
+        if (! empty($validationMessages) || $flashError || ($flashWarning && ! $hasSuccess)) {
             $allMessages = [];
             foreach ($validationMessages as $msgs) {
                 foreach ($msgs as $m) {

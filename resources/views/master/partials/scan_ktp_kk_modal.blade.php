@@ -9,7 +9,12 @@
         <!-- Header -->
         <div class="px-5 py-4 bg-gradient-to-r from-[#134E5E] to-[#1D6A7B] text-white flex items-center justify-between gap-3">
             <div>
-                <h2 class="text-sm sm:text-base font-extrabold">📷 Scan KTP / Kartu Keluarga (Verifikasi 1 per 1)</h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-sm sm:text-base font-extrabold">📷 Scan KTP / Kartu Keluarga (Verifikasi 1 per 1)</h2>
+                    @if(kdkmp_ai_enabled())
+                        <span class="px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-mono font-bold text-amber-200">AI: {{ kdkmp_ai_model() }}</span>
+                    @endif
+                </div>
                 <p class="text-[11px] text-teal-100 mt-0.5">Baca teks KTP/KK, cocokkan dengan database konsumen/anggota/petani, preview &amp; simpan satu per satu.</p>
             </div>
             <button type="button" @click="closeModal()" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-sm font-bold cursor-pointer">✕</button>
@@ -115,11 +120,21 @@
                                     <button type="button" @click="rotatePreview(-90)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold cursor-pointer">↺ 90°</button>
                                     <button type="button" @click="rotatePreview(90)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold cursor-pointer">↻ 90°</button>
                                 </div>
-                                <button type="button" @click="runBrowserOcr()" :disabled="ocrLoading"
-                                        class="px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-bold cursor-pointer">
-                                    <span x-show="!ocrLoading">📖 Baca Teks Foto (OCR)</span>
-                                    <span x-show="ocrLoading" x-text="`Membaca (${ocrProgress}%)...`"></span>
-                                </button>
+                                <div class="flex flex-wrap gap-1.5">
+                                    @if(kdkmp_ai_enabled())
+                                        <button type="button" @click="runGeminiAiOcr()" :disabled="ocrLoading || loading"
+                                                class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold cursor-pointer">
+                                            <span x-show="!loading">🤖 Baca Cepat via Gemini AI</span>
+                                            <span x-show="!loading" class="px-1.5 py-0.5 rounded bg-white/20 font-mono text-[10px]">{{ kdkmp_ai_model() }}</span>
+                                            <span x-show="loading" x-cloak>⏳ Memindai AI...</span>
+                                        </button>
+                                    @endif
+                                    <button type="button" @click="runBrowserOcr()" :disabled="ocrLoading"
+                                            class="px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-bold cursor-pointer">
+                                        <span x-show="!ocrLoading">📖 Baca Teks Foto (OCR)</span>
+                                        <span x-show="ocrLoading" x-text="`Membaca (${ocrProgress}%)...`"></span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
@@ -258,6 +273,11 @@
                                     <option value="Warga Desa">Warga Desa</option>
                                     <option value="Luar Desa">Luar Desa</option>
                                 </select>
+                                <template x-if="activeItem().wilayah_check && activeItem().wilayah_check.badge_message">
+                                    <div class="mt-1 px-2 py-1 rounded-lg text-[10px] font-bold border leading-tight"
+                                         :class="activeItem().wilayah_check.matched ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'"
+                                         x-text="activeItem().wilayah_check.badge_message"></div>
+                                </template>
                             </div>
                             <div>
                                 <div class="flex items-center justify-between mb-1">
@@ -423,7 +443,11 @@ document.addEventListener('alpine:init', () => {
         closeModal() {
             if (this.loading || this.ocrLoading) return;
             this.stopCamera();
+            const reloadNeeded = this.savedCount > 0;
             this.open = false;
+            if (reloadNeeded) {
+                window.location.reload();
+            }
         },
         resetAll() {
             this.stopCamera();
@@ -537,6 +561,111 @@ document.addEventListener('alpine:init', () => {
                 document.head.appendChild(s);
             });
             return window.Tesseract;
+        },
+        async runGeminiAiOcr() {
+            if (!this.imageDataUrl) {
+                this.errorMsg = 'Pilih atau ambil foto KTP/KK terlebih dahulu.';
+                return;
+            }
+            this.loading = true;
+            this.errorMsg = '';
+            this.ocrStatusText = 'Mengirim foto terkompresi ke Gemini AI...';
+            try {
+                const res = await fetch('{{ route('ai.scan-ktp-kk') }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || ''
+                    },
+                    body: JSON.stringify({
+                        photo_data_url: this.imageDataUrl,
+                        doc_type: this.docType,
+                        context: 'customer'
+                    })
+                });
+                const json = await res.json();
+                if (res.status === 429 && json.quota_exhausted) {
+                    this.closeModal();
+                    window.showGeminiQuotaExhaustedModal?.(json.exhausted_until_iso, json.message, json.reset_time_wib);
+                    return;
+                }
+                if (!res.ok || !json.ok) {
+                    this.errorMsg = json.message || 'Gagal membaca KTP/KK via Gemini AI.';
+                    return;
+                }
+                const people = Array.isArray(json.people) ? json.people : [];
+                if (people.length === 0) {
+                    this.errorMsg = 'Tidak ada data KTP/KK yang terbaca oleh AI. Gunakan foto yang lebih jelas.';
+                    return;
+                }
+                if (json.doc_type) this.docType = json.doc_type;
+
+                const mappedCandidates = await Promise.all(people.map(async (p, idx) => {
+                    const nikDigits = p.nik ? String(p.nik).replace(/\D/g, '').slice(0, 16) : '';
+                    const kkDigits = (p.no_kk || json.no_kk || '').replace(/\D/g, '').slice(0, 16);
+                    let dbMatch = { status: 'new', label: 'Belum Terdaftar (Data Baru)', matched: null, similar: [] };
+                    try {
+                        const mRes = await fetch(this.matchUrl, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || ''
+                            },
+                            body: JSON.stringify({ nik: nikDigits, nama_lengkap: p.nama_lengkap || '' })
+                        });
+                        const mJson = await mRes.json();
+                        if (mRes.ok && mJson.ok && mJson.db_match) {
+                            dbMatch = mJson.db_match;
+                        }
+                    } catch (err) {}
+
+                    const isExact = dbMatch.status === 'exact_nik' && dbMatch.matched;
+                    const matched = dbMatch.matched || null;
+                    const alamatParts = [
+                        p.alamat || '',
+                        p.kel_desa ? ('Desa ' + p.kel_desa) : '',
+                        p.kecamatan ? ('Kec. ' + p.kecamatan) : '',
+                    ].filter(Boolean);
+
+                    return {
+                        uid: 'ai-cand-' + idx + '-' + Date.now(),
+                        source_type: this.docType || 'ktp',
+                        nama_lengkap: p.nama_lengkap || '',
+                        nik: nikDigits,
+                        kk: kkDigits,
+                        asal_wilayah: p.asal_wilayah || 'Warga Desa',
+                        wilayah_check: p.wilayah_check || null,
+                        rt: this.padRtRw(p.rt || ''),
+                        rw: this.padRtRw(p.rw || ''),
+                        alamat_singkat: alamatParts.join(', '),
+                        no_whatsapp: isExact ? (matched.no_whatsapp || '') : '',
+                        is_anggota_koperasi: isExact ? !!matched.is_anggota_koperasi : false,
+                        tanggal_bergabung: isExact ? (matched.tanggal_bergabung || '') : '',
+                        nomor_anggota: isExact ? (matched.nomor_anggota || '') : '',
+                        is_petani_erdkk: isExact ? !!matched.is_petani_erdkk : false,
+                        nama_poktan: isExact ? (matched.nama_poktan || '') : '',
+                        no_reg_erdkk: isExact ? (matched.no_reg_erdkk || '') : '',
+                        luas_lahan_ha: isExact ? (matched.luas_lahan_ha || '') : '',
+                        kuota_pupuk_kg: isExact ? (matched.kuota_pupuk_kg || '') : '',
+                        db_match: dbMatch,
+                        state: 'pending',
+                        save_mode: isExact ? 'update' : 'create',
+                        target_customer_id: isExact ? matched.id : null,
+                    };
+                }));
+
+                this.candidates = mappedCandidates;
+                this.activeIdx = 0;
+                this.savedCount = 0;
+                this.step = 2;
+                window.showToast?.('success', `${mappedCandidates.length} data KTP/KK siap diverifikasi dan disimpan ke database.`);
+            } catch (e) {
+                this.errorMsg = 'Terjadi kesalahan jaringan saat memindai KTP/KK via AI.';
+            } finally {
+                this.loading = false;
+            }
         },
         async runBrowserOcr() {
             if (!this.imageDataUrl) {
@@ -739,9 +868,9 @@ document.addEventListener('alpine:init', () => {
                         asal_wilayah: item.asal_wilayah,
                         rt: this.padRtRw(item.rt || '') || null,
                         rw: this.padRtRw(item.rw || '') || null,
-                        no_whatsapp: item.no_whatsapp,
-                        nik: item.nik ? item.nik.replace(/\D/g, '') : null,
-                        kk: item.kk ? item.kk.replace(/\D/g, '') : null,
+                        no_whatsapp: item.no_whatsapp || null,
+                        nik: (item.nik || '').replace(/\D/g, '').slice(0, 16) || null,
+                        kk: (item.kk || '').replace(/\D/g, '').slice(0, 16) || null,
                         alamat_singkat: item.alamat_singkat,
                         is_anggota_koperasi: item.is_anggota_koperasi ? 1 : 0,
                         tanggal_bergabung: item.tanggal_bergabung || null,

@@ -118,11 +118,8 @@ class DashboardController extends Controller
             ];
         }
 
-        // Shift aktif saat ini
-        $activeShift = ShiftReconciliation::with('opener')
-            ->where('status', 'open')
-            ->latest('tanggal')
-            ->first();
+        // Shift kasir opsional dinonaktifkan di antarmuka (transaksi langsung masuk rekap)
+        $activeShift = null;
 
         // Ringkasan Presensi Hari Ini
         $totalActiveEmployees = Employee::where('is_active', true)->count();

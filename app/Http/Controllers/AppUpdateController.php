@@ -61,7 +61,7 @@ class AppUpdateController extends Controller
         } catch (Throwable $e) {
             return redirect()
                 ->route('pengaturan.update-app.index')
-                ->with('error', 'Gagal memperbarui aplikasi: '.$e->getMessage());
+                ->with('error', 'Gagal memperbarui aplikasi: '.\App\Services\SecuritySanitizer::friendlyError($e, 'Format paket ZIP atau proses pembaruan tidak valid.'));
         }
     }
 }

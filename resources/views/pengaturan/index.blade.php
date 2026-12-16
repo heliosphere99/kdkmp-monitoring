@@ -1269,13 +1269,27 @@
     @include('pengaturan.partials.jadwal')
 
 @elseif($tab === 'integrasi')
+    @php
+        $hasTelegramToken = trim((string) ($settings['telegram_bot_token'] ?? '')) !== '';
+        $maskedTelegramToken = \App\Services\SecuritySanitizer::maskForInput($settings['telegram_bot_token'] ?? '');
+        $hasSmtpPassword = trim((string) ($settings['smtp_password'] ?? '')) !== '';
+        $maskedSmtpPassword = \App\Services\SecuritySanitizer::maskForInput($settings['smtp_password'] ?? '');
+    @endphp
     <div class="grid lg:grid-cols-2 gap-5">
         <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
             <h2 class="text-base font-extrabold text-[#134E5E]">Integrasi Telegram Bot API (Backup Foto & Dokumen)</h2>
             <form action="{{ route('pengaturan.general') }}" method="POST" class="space-y-3">
                 @csrf
                 <input type="hidden" name="group" value="telegram">
-                <div><label class="block text-xs font-bold mb-1">Bot Token</label><input type="text" name="settings[telegram_bot_token]" value="{{ $settings['telegram_bot_token'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono"></div>
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-xs font-bold">Bot Token</label>
+                        @if($hasTelegramToken)
+                            <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">Tersimpan ({{ $maskedTelegramToken }})</span>
+                        @endif
+                    </div>
+                    <input type="password" name="settings[telegram_bot_token]" value="" autocomplete="new-password" placeholder="{{ $hasTelegramToken ? 'Biarkan kosong untuk tetap memakai token tersimpan ('.$maskedTelegramToken.')' : 'Masukkan Bot Token dari @BotFather' }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono">
+                </div>
                 <div><label class="block text-xs font-bold mb-1">Chat ID Tujuan</label><input type="text" name="settings[telegram_chat_id]" value="{{ $settings['telegram_chat_id'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono"></div>
                 <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Simpan Konfigurasi Telegram</button>
             </form>
@@ -1295,7 +1309,15 @@
                     <div><label class="block text-xs font-bold mb-1">Port</label><input type="text" name="settings[smtp_port]" value="{{ $settings['smtp_port'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
                     <div><label class="block text-xs font-bold mb-1">Enkripsi</label><select name="settings[smtp_encryption]" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"><option value="tls" @selected($settings['smtp_encryption']==='tls')>TLS</option><option value="ssl" @selected($settings['smtp_encryption']==='ssl')>SSL</option><option value="none" @selected($settings['smtp_encryption']==='none')>None</option></select></div>
                     <div><label class="block text-xs font-bold mb-1">Username</label><input type="text" name="settings[smtp_username]" value="{{ $settings['smtp_username'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
-                    <div><label class="block text-xs font-bold mb-1">Password SMTP</label><input type="password" name="settings[smtp_password]" value="{{ $settings['smtp_password'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-xs font-bold">Password SMTP</label>
+                            @if($hasSmtpPassword)
+                                <span class="text-[10px] font-bold text-emerald-700">Tersimpan</span>
+                            @endif
+                        </div>
+                        <input type="password" name="settings[smtp_password]" value="" autocomplete="new-password" placeholder="{{ $hasSmtpPassword ? 'Biarkan kosong (tersimpan: '.$maskedSmtpPassword.')' : 'Masukkan password / app password SMTP' }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                    </div>
                     <div><label class="block text-xs font-bold mb-1">From Email</label><input type="email" name="settings[smtp_from_email]" value="{{ $settings['smtp_from_email'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>
                 </div>
                 <div><label class="block text-xs font-bold mb-1">From Name</label><input type="text" name="settings[smtp_from_name]" value="{{ $settings['smtp_from_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></div>

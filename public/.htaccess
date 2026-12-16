@@ -3,7 +3,15 @@
         Options -MultiViews -Indexes
     </IfModule>
 
+    Options -Indexes
+
     RewriteEngine On
+
+    # Security Hardening: Blokir akses langsung ke file tersembunyi (.env, .git, .htaccess)
+    RewriteRule (^|/)\. - [F,L]
+
+    # Security Hardening: Blokir eksekusi skrip PHP di folder uploads atau storage publik
+    RewriteRule ^(storage|uploads)/.*\.(php|phtml|php3|php4|php5|phar)$ - [F,L,NC]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
@@ -23,3 +31,24 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# Security Hardening: Blokir akses langsung ke berkas konfigurasi, log, backup & SQL
+<FilesMatch "\.(env|log|sql|bak|old|sh|sqlite|sqlite3|zip|ini|yml|yaml|dist)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<FilesMatch "^(composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

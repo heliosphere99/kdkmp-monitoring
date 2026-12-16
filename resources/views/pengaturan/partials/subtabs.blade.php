@@ -22,10 +22,16 @@
 
 @if(auth()->user()?->isManager())
     @php
+        $isGeminiTab = request()->routeIs('pengaturan.gemini-ai.*');
         $isStorageTab = request()->routeIs('pengaturan.storage-telegram.*');
         $isUpdateTab = request()->routeIs('pengaturan.update-app.*');
         $isResetTab = request()->routeIs('pengaturan.reset-data.*');
     @endphp
+    <a href="{{ route('pengaturan.gemini-ai.index') }}"
+       @if($isGeminiTab) aria-current="page" data-active-tab="true" @endif
+       class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 {{ $isGeminiTab ? 'border-[#16A34A] text-[#134E5E] font-bold' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">
+        <span>Integrasi AI (Gemini)</span>
+    </a>
     <a href="{{ route('pengaturan.storage-telegram.index') }}"
        @if($isStorageTab) aria-current="page" data-active-tab="true" @endif
        class="py-3 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 {{ $isStorageTab ? 'border-[#16A34A] text-[#134E5E] font-bold' : 'border-transparent text-slate-500 hover:text-[#134E5E]' }}">

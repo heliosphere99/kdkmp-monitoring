@@ -358,6 +358,14 @@ class DataResetService
             'smtp_password' => '',
             'smtp_from_email' => '',
             'smtp_from_name' => '',
+            'gemini_api_key' => '',
+            'gemini_model' => 'gemini-2.5-flash',
+            'ai_enabled' => '0',
+            'ai_quota_exhausted_until' => '',
+            'ai_daily_request_count' => '0',
+            'ai_daily_request_date' => '',
+            'gemini_models_cache' => '[]',
+            'ai_usage_logs' => '{}',
         ];
 
         $this->configService->setMany($keysToClear, 'reset');

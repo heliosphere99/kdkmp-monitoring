@@ -43,7 +43,7 @@
             <tr class="bg-[#134E5E] text-white">
                 <th class="border border-slate-300 px-2 py-1.5 text-center w-8">No</th>
                 <th class="border border-slate-300 px-2 py-1.5 text-left">Tanggal Transfer</th>
-                <th class="border border-slate-300 px-2 py-1.5 text-left">Untuk Close Shift</th>
+                <th class="border border-slate-300 px-2 py-1.5 text-left">Untuk Penjualan (Tgl)</th>
                 <th class="border border-slate-300 px-2 py-1.5 text-left">Bank Tujuan</th>
                 <th class="border border-slate-300 px-2 py-1.5 text-left">No. Referensi</th>
                 <th class="border border-slate-300 px-2 py-1.5 text-right">Nominal</th>
@@ -57,7 +57,7 @@
                     <td class="border border-slate-300 px-2 py-1.5 text-center">{{ $idx + 1 }}</td>
                     <td class="border border-slate-300 px-2 py-1.5">{{ format_tanggal_id($t->tanggal_transfer, true) }}</td>
                     <td class="border border-slate-300 px-2 py-1.5">
-                        {{ $t->shiftReconciliation ? ($t->shiftReconciliation->shift_nama . ' (' . format_tanggal_id($t->shiftReconciliation->tanggal) . ')') : ($t->tanggal_shift ? format_tanggal_id($t->tanggal_shift) : '-') }}
+                        {{ $t->tanggal_shift ? format_tanggal_id($t->tanggal_shift) : ($t->shiftReconciliation ? format_tanggal_id($t->shiftReconciliation->tanggal) : '-') }}
                     </td>
                     <td class="border border-slate-300 px-2 py-1.5">{{ $t->bank_tujuan }} ({{ $t->nomor_rekening ?: '-' }})</td>
                     <td class="border border-slate-300 px-2 py-1.5 font-mono">{{ $t->nomor_referensi ?: '-' }}</td>

@@ -178,7 +178,10 @@ class KtpKkScanService
         $kelDesa = $this->extractLabeledValue($lines, ['KEL/DESA', 'KEL DESA', 'DESA/KELURAHAN', 'KELURAHAN', 'DESA']);
         $kecamatan = $this->extractLabeledValue($lines, ['KECAMATAN']);
 
-        $asalWilayah = $this->inferAsalWilayah($kelDesa.' '.$alamat.' '.$text, $homeDesa);
+        $wilayahCheck = $this->config->checkKtpWilayahDesa($kelDesa, $kecamatan);
+        $asalWilayah = $wilayahCheck['asal_wilayah'] !== ''
+            ? $wilayahCheck['asal_wilayah']
+            : $this->inferAsalWilayah($kelDesa.' '.$alamat.' '.$text, $homeDesa);
         [$rt, $rw] = $this->extractRtRwPair($rtRwRaw);
         $alamatSingkat = $this->buildAlamatSingkat($alamat, '', $kelDesa, $kecamatan);
 
@@ -188,6 +191,7 @@ class KtpKkScanService
             'rw' => $rw,
             'alamat_singkat' => $alamatSingkat,
             'asal_wilayah' => $asalWilayah,
+            'wilayah_check' => $wilayahCheck,
             'candidates' => [
                 [
                     'uid' => 'ktp-1',
@@ -196,6 +200,7 @@ class KtpKkScanService
                     'nik' => $nik,
                     'kk' => '',
                     'asal_wilayah' => $asalWilayah,
+                    'wilayah_check' => $wilayahCheck,
                     'rt' => $rt,
                     'rw' => $rw,
                     'alamat_singkat' => $alamatSingkat,
@@ -214,7 +219,10 @@ class KtpKkScanService
         $rtRwRaw = $this->extractLabeledValue($lines, ['RT/RW', 'RTRW', 'RT / RW']);
         $kelDesa = $this->extractLabeledValue($lines, ['DESA/KELURAHAN', 'KEL/DESA', 'DESA', 'KELURAHAN']);
         $kecamatan = $this->extractLabeledValue($lines, ['KECAMATAN']);
-        $asalWilayah = $this->inferAsalWilayah($kelDesa.' '.$alamat.' '.$text, $homeDesa);
+        $wilayahCheck = $this->config->checkKtpWilayahDesa($kelDesa, $kecamatan);
+        $asalWilayah = $wilayahCheck['asal_wilayah'] !== ''
+            ? $wilayahCheck['asal_wilayah']
+            : $this->inferAsalWilayah($kelDesa.' '.$alamat.' '.$text, $homeDesa);
         [$rt, $rw] = $this->extractRtRwPair($rtRwRaw);
         $alamatSingkat = $this->buildAlamatSingkat($alamat, '', $kelDesa, $kecamatan);
 
@@ -261,6 +269,7 @@ class KtpKkScanService
                     'nik' => $digit16,
                     'kk' => $noKk,
                     'asal_wilayah' => $asalWilayah,
+                    'wilayah_check' => $wilayahCheck,
                     'rt' => $rt,
                     'rw' => $rw,
                     'alamat_singkat' => $alamatSingkat,
@@ -279,6 +288,7 @@ class KtpKkScanService
                 'nik' => '',
                 'kk' => $noKk,
                 'asal_wilayah' => $asalWilayah,
+                'wilayah_check' => $wilayahCheck,
                 'rt' => $rt,
                 'rw' => $rw,
                 'alamat_singkat' => $alamatSingkat,
@@ -292,6 +302,7 @@ class KtpKkScanService
             'rw' => $rw,
             'alamat_singkat' => $alamatSingkat,
             'asal_wilayah' => $asalWilayah,
+            'wilayah_check' => $wilayahCheck,
             'candidates' => $candidates,
         ];
     }

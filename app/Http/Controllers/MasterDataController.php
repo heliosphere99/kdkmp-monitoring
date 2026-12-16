@@ -356,11 +356,12 @@ class MasterDataController extends Controller
             'is_pupuk_subsidi' => 'nullable|boolean',
             'harga_beli' => 'nullable|numeric|min:0',
             'harga_jual' => 'required|numeric|min:0',
-            'stok_gudang' => 'nullable|numeric|min:0',
-            'stok_jual' => 'nullable|numeric|min:0',
+            'stok_gudang' => 'nullable|numeric',
+            'stok_jual' => 'nullable|numeric',
             'stok_kritis' => 'nullable|numeric|min:0',
             'photos' => 'nullable|array|max:1',
             'alasan_harga' => 'nullable|string|max:200',
+            'catatan_stok' => 'nullable|string|max:300',
         ]);
 
         DB::transaction(function () use ($request, $data, $product, $media) {
@@ -432,7 +433,7 @@ class MasterDataController extends Controller
                     'qty_after_gudang' => $newGudang,
                     'qty_before_jual' => $oldJualStok,
                     'qty_after_jual' => $newJualStok,
-                    'description' => 'Penyesuaian stok langsung dari edit Master Produk',
+                    'description' => trim((string) ($data['catatan_stok'] ?? '')) ?: 'Penyesuaian stok langsung dari edit Master Produk',
                     'occurred_at' => now(),
                     'created_by' => $request->user()?->id,
                 ]);
@@ -452,15 +453,175 @@ class MasterDataController extends Controller
             ->with('success', "Produk {$product->nama} berhasil diperbarui.");
     }
 
-    public function destroyProduct(Product $product)
+    public function adjustProductStock(Request $request, Product $product)
     {
-        try {
-            $product->delete();
-            return back()->with('success', 'Produk berhasil dihapus.');
-        } catch (\Throwable) {
-            $product->update(['is_active' => false]);
-            return back()->with('warning', 'Produk sudah dipakai pada transaksi sehingga dinonaktifkan.');
+        $data = $request->validate([
+            'stok_jual' => 'required|numeric',
+            'stok_gudang' => 'nullable|numeric',
+            'catatan_koreksi' => 'required|string|max:300',
+        ]);
+
+        $oldJual = (float) $product->stok_jual;
+        $oldGudang = (float) $product->stok_gudang;
+        $newJual = (float) $data['stok_jual'];
+        $newGudang = $request->filled('stok_gudang') ? (float) $data['stok_gudang'] : $oldGudang;
+        $note = trim((string) $data['catatan_koreksi']);
+
+        DB::transaction(function () use ($request, $product, $oldJual, $oldGudang, $newJual, $newGudang, $note) {
+            $product->update([
+                'stok_jual' => $newJual,
+                'stok_gudang' => $newGudang,
+            ]);
+
+            $deltaTotal = ($newGudang + $newJual) - ($oldGudang + $oldJual);
+            $direction = $deltaTotal > 0.0001 ? 'in' : ($deltaTotal < -0.0001 ? 'out' : 'internal');
+            $qtyMoved = abs($deltaTotal) > 0.0001 ? abs($deltaTotal) : abs($newJual - $oldJual);
+
+            StockMovement::recordSafe([
+                'product_id' => $product->id,
+                'movement_type' => 'koreksi_master',
+                'direction' => $direction,
+                'location' => 'koreksi_stok_real',
+                'qty' => $qtyMoved,
+                'qty_before_gudang' => $oldGudang,
+                'qty_after_gudang' => $newGudang,
+                'qty_before_jual' => $oldJual,
+                'qty_after_jual' => $newJual,
+                'description' => $note,
+                'occurred_at' => now(),
+                'created_by' => $request->user()?->id,
+            ]);
+        });
+
+        \App\Services\ActivityLogger::log(
+            'EDIT_MASTER',
+            'Master Data',
+            "Koreksi stok {$product->nama} (SKU: {$product->sku}) — Jual: {$oldJual} → {$newJual}, Gudang: {$oldGudang} → {$newGudang} | Catatan: {$note}",
+            $request->user(),
+            $request
+        );
+
+        return redirect()->route('master.index', ['tab' => 'produk'])
+            ->with('success', "Koreksi stok {$product->nama} berhasil disimpan dan tercatat di Riwayat Barang.");
+    }
+
+    private function checkProductDependencies(Product $product): array
+    {
+        $relations = [
+            'sale_items' => 'Penjualan POS',
+            'stb_items' => 'Surat Terima Barang (STB)',
+            'returns' => 'Retur Barang',
+            'product_batches' => 'Batch & Kedaluwarsa',
+            'stock_movements' => 'Mutasi Kartu Stok',
+            'rack_items' => 'Rak Gudang',
+            'gas_cylinder_balances' => 'Saldo Tabung Gas',
+        ];
+
+        $usedIn = [];
+        foreach ($relations as $table => $label) {
+            if (Schema::hasTable($table) && DB::table($table)->where('product_id', $product->id)->exists()) {
+                $usedIn[] = $label;
+            }
         }
+
+        return $usedIn;
+    }
+
+    private function performSafeProductDelete(Product $product): void
+    {
+        $photos = is_array($product->photos) ? $product->photos : [];
+
+        DB::transaction(function () use ($product) {
+            $product->priceHistories()->delete();
+            $product->delete();
+        });
+
+        foreach ($photos as $photo) {
+            $localPath = is_array($photo)
+                ? (string) ($photo['local_path'] ?? '')
+                : (is_string($photo) ? $photo : '');
+            $normalized = ltrim(str_replace('\\', '/', $localPath), '/');
+            if ($normalized !== '' && str_starts_with($normalized, 'uploads/') && ! str_contains($normalized, '..')) {
+                $fullPath = public_path($normalized);
+                if (is_file($fullPath)) {
+                    @unlink($fullPath);
+                }
+            }
+        }
+    }
+
+    public function destroyProduct(Request $request, Product $product)
+    {
+        $usedIn = $this->checkProductDependencies($product);
+        if (! empty($usedIn)) {
+            return back()->with(
+                'warning',
+                "Produk \"{$product->nama}\" ({$product->sku}) tidak dapat dihapus karena masih terhubung dengan: ".implode(', ', $usedIn).'. Data dibiarkan tetap utuh.'
+            );
+        }
+
+        $nama = $product->nama;
+        $sku = $product->sku;
+        $this->performSafeProductDelete($product);
+
+        \App\Services\ActivityLogger::log('HAPUS_MASTER', 'Master Data', "Menghapus produk {$nama} (SKU: {$sku})", $request->user(), $request);
+
+        return back()->with('success', "Produk \"{$nama}\" berhasil dihapus.");
+    }
+
+    public function bulkDestroyProducts(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+        ]);
+
+        $ids = collect($data['ids'])->map(fn ($id) => (int) $id)->unique()->values();
+        $products = Product::whereIn('id', $ids)->get();
+
+        $deleted = [];
+        $skipped = [];
+
+        foreach ($products as $product) {
+            $usedIn = $this->checkProductDependencies($product);
+            if (! empty($usedIn)) {
+                $skipped[] = "{$product->nama} ({$product->sku}) — terhubung dengan: ".implode(', ', $usedIn);
+                continue;
+            }
+
+            $deleted[] = "{$product->nama} ({$product->sku})";
+            $this->performSafeProductDelete($product);
+        }
+
+        $deletedCount = count($deleted);
+        $skippedCount = count($skipped);
+
+        if ($deletedCount > 0) {
+            \App\Services\ActivityLogger::log(
+                'HAPUS_MASTER',
+                'Master Data',
+                "Hapus massal {$deletedCount} produk: ".implode(', ', array_slice($deleted, 0, 5)).($deletedCount > 5 ? ' dll.' : ''),
+                $request->user(),
+                $request
+            );
+        }
+
+        session()->flash('bulk_delete_report', [
+            'module' => 'produk',
+            'deleted_count' => $deletedCount,
+            'skipped_count' => $skippedCount,
+            'skipped' => $skipped,
+        ]);
+
+        if ($deletedCount > 0 && $skippedCount > 0) {
+            return back()->with('warning', "{$deletedCount} produk berhasil dihapus, {$skippedCount} produk dilewati karena masih terhubung riwayat operasional/stok.");
+        }
+
+        if ($deletedCount === 0) {
+            return back()->with('warning', "Tidak ada produk yang dihapus. {$skippedCount} produk dipilih masih terhubung riwayat operasional/stok.");
+        }
+
+        return back()->with('success', "{$deletedCount} produk terpilih berhasil dihapus.");
     }
 
     public function shelfLabels(Request $request, Barcode1DService $barcode1d, DynamicConfigService $configService)
@@ -670,8 +831,26 @@ class MasterDataController extends Controller
     // ==================== KONSUMEN, ANGGOTA & PETANI ====================
     public function storeCustomer(Request $request, SecurityCryptoService $crypto, HybridMediaService $media)
     {
+        $user = $request->user();
+        abort_unless(
+            $user && (kdkmp_can('master', 'can_create') || kdkmp_can('penjualan', 'can_create')),
+            403,
+            'Anda tidak memiliki izin menambah data konsumen.'
+        );
+
         $data = $this->validateCustomer($request);
         $customer = $this->persistCustomer(new Customer(), $data, $request, $crypto, $media);
+
+        if ($request->header('X-Kdkmp-Modal-Ajax') === '1') {
+            $redirectUrl = route('master.index', ['tab' => 'konsumen']);
+            session()->flash('success', "Data {$customer->nama_lengkap} berhasil disimpan.");
+
+            return response()->json([
+                'ok' => true,
+                'redirect' => $redirectUrl,
+                'customer' => $customer,
+            ]);
+        }
 
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'customer' => $customer]);
@@ -690,10 +869,94 @@ class MasterDataController extends Controller
         return redirect()->route('master.index', ['tab' => 'konsumen'])->with('success', "Data {$customer->nama_lengkap} berhasil diperbarui.");
     }
 
-    public function destroyCustomer(Customer $customer)
+    private function checkCustomerDependencies(Customer $customer): array
     {
+        $relations = [
+            'sales' => 'Riwayat Penjualan',
+            'umkms' => 'Data UMKM Desa',
+        ];
+
+        $usedIn = [];
+        foreach ($relations as $table => $label) {
+            if (Schema::hasTable($table) && DB::table($table)->where('customer_id', $customer->id)->exists()) {
+                $usedIn[] = $label;
+            }
+        }
+
+        return $usedIn;
+    }
+
+    public function destroyCustomer(Request $request, Customer $customer)
+    {
+        $usedIn = $this->checkCustomerDependencies($customer);
+        if (! empty($usedIn)) {
+            return back()->with(
+                'warning',
+                "Konsumen \"{$customer->nama_lengkap}\" tidak dapat dihapus karena masih terhubung dengan: ".implode(', ', $usedIn).'. Data dibiarkan tetap utuh.'
+            );
+        }
+
+        $nama = $customer->nama_lengkap;
         $customer->delete();
-        return back()->with('success', 'Data konsumen berhasil dihapus.');
+
+        \App\Services\ActivityLogger::log('HAPUS_MASTER', 'Master Data', "Menghapus data konsumen/warga {$nama}", $request->user(), $request);
+
+        return back()->with('success', "Data konsumen \"{$nama}\" berhasil dihapus.");
+    }
+
+    public function bulkDestroyCustomers(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+        ]);
+
+        $ids = collect($data['ids'])->map(fn ($id) => (int) $id)->unique()->values();
+        $customers = Customer::whereIn('id', $ids)->get();
+
+        $deleted = [];
+        $skipped = [];
+
+        foreach ($customers as $customer) {
+            $usedIn = $this->checkCustomerDependencies($customer);
+            if (! empty($usedIn)) {
+                $skipped[] = "{$customer->nama_lengkap} — terhubung dengan: ".implode(', ', $usedIn);
+                continue;
+            }
+
+            $deleted[] = $customer->nama_lengkap;
+            $customer->delete();
+        }
+
+        $deletedCount = count($deleted);
+        $skippedCount = count($skipped);
+
+        if ($deletedCount > 0) {
+            \App\Services\ActivityLogger::log(
+                'HAPUS_MASTER',
+                'Master Data',
+                "Hapus massal {$deletedCount} konsumen: ".implode(', ', array_slice($deleted, 0, 5)).($deletedCount > 5 ? ' dll.' : ''),
+                $request->user(),
+                $request
+            );
+        }
+
+        session()->flash('bulk_delete_report', [
+            'module' => 'konsumen',
+            'deleted_count' => $deletedCount,
+            'skipped_count' => $skippedCount,
+            'skipped' => $skipped,
+        ]);
+
+        if ($deletedCount > 0 && $skippedCount > 0) {
+            return back()->with('warning', "{$deletedCount} konsumen berhasil dihapus, {$skippedCount} konsumen dilewati karena masih terhubung riwayat penjualan/UMKM.");
+        }
+
+        if ($deletedCount === 0) {
+            return back()->with('warning', "Tidak ada konsumen yang dihapus. {$skippedCount} konsumen dipilih masih terhubung riwayat penjualan/UMKM.");
+        }
+
+        return back()->with('success', "{$deletedCount} konsumen terpilih berhasil dihapus.");
     }
 
     public function revealCustomerSensitive(Request $request, Customer $customer, SecurityCryptoService $crypto)

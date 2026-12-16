@@ -292,7 +292,7 @@ class KdkmpWorkflowTest extends TestCase
         $beras->refresh();
         $this->assertEquals($awalGudang + 10, (float) $beras->stok_gudang);
 
-        // 3. Wajib Open Shift sebelum Penjualan + DateRangePicker default Hari Ini + Struk WA + Edit/Koreksi
+        // 3. Penjualan langsung tanpa Wajib Open Shift + Harga Satuan Editable (Snapshot) + Backdate + Edit/Koreksi + Anti-Blokir Stok Minus
         $gas = Product::where('sku', 'AGR-LPG-3KG')->first();
         $pupuk = Product::where('sku', 'AGR-UREA-50KG')->first();
         $tunai = PaymentMethod::where('tipe', 'tunai')->first();
@@ -300,22 +300,8 @@ class KdkmpWorkflowTest extends TestCase
 
         $this->get(route('penjualan.index'))
             ->assertOk()
-            ->assertSee('Wajib Open Shift Terlebih Dahulu');
-
-        // Ditolak sebelum Open Shift
-        $this->post(route('penjualan.store'), [
-            'no_nota' => 'INV-BLOCKED-001',
-            'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
-            'payment_method_id' => $tunai->id,
-            'items' => [['product_id' => $gas->id, 'qty' => 1]],
-        ])->assertSessionHas('error');
-        $this->assertDatabaseMissing('sales', ['no_nota' => 'INV-BLOCKED-001']);
-
-        $this->post(route('penjualan.shift.open'), [
-            'tanggal' => now()->toDateString(),
-        ])->assertRedirect(route('penjualan.index', ['tab' => 'tutup-shift']));
-
-        $openShift = ShiftReconciliation::where('status', 'open')->whereDate('tanggal', now()->toDateString())->firstOrFail();
+            ->assertDontSee('Wajib Open Shift Terlebih Dahulu')
+            ->assertSee('+ Catat Transaksi Penjualan');
 
         $gasBalBefore = GasCylinderBalance::where('ukuran_gas', '3 kg')->first();
         $isiBefore = $gasBalBefore->isi_layak_jual;
@@ -329,25 +315,24 @@ class KdkmpWorkflowTest extends TestCase
             'musim_tanam' => 'MT 1',
             'status_pengambilan_pupuk' => 'Diambil Langsung',
             'items' => [
-                // Pass tampered harga_satuan = 1 to verify server locks price to Master Produk
-                ['product_id' => $gas->id, 'qty' => 2, 'harga_satuan' => 1],
-                ['product_id' => $pupuk->id, 'qty' => 1, 'harga_satuan' => 1],
+                ['product_id' => $gas->id, 'qty' => 2, 'harga_satuan' => $gas->harga_jual],
+                ['product_id' => $pupuk->id, 'qty' => 1, 'harga_satuan' => $pupuk->harga_jual],
             ],
         ])->assertRedirect();
 
-        // Non-tunai sale to test automatic non-tunai breakdown & close shift profit
+        // Non-tunai sale to test automatic non-tunai breakdown in setoran-agrinas & laporan keuangan
         $this->post(route('penjualan.store'), [
             'no_nota' => 'INV-TEST-NT-02',
             'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
             'payment_method_id' => $nonTunai->id,
             'items' => [
-                ['product_id' => $beras->id, 'qty' => 1, 'harga_satuan' => 1],
+                ['product_id' => $beras->id, 'qty' => 1, 'harga_satuan' => $beras->harga_jual],
             ],
         ])->assertRedirect();
 
         $sale = Sale::where('no_nota', 'INV-TEST-001')->firstOrFail();
         $this->assertEquals(149500.0, (float) $sale->total_agrinas);
-        $this->assertEquals($openShift->id, $sale->shift_reconciliation_id);
+        $this->assertNull($sale->shift_reconciliation_id);
         $this->assertTrue($sale->has_pupuk_subsidi);
 
         $gasBalAfter = GasCylinderBalance::where('ukuran_gas', '3 kg')->first();
@@ -371,17 +356,22 @@ class KdkmpWorkflowTest extends TestCase
             ->assertSee('INV-TEST-001')
             ->assertSee('wa.me');
 
-        // Edit / Koreksi Penjualan + Hapus Penjualan (uji dengan transaksi sementara agar total shift utama tetap akurat)
+        // Edit / Koreksi Penjualan + Hapus Penjualan + Uji Anti-Blokir Stok Minus & Historical Price Snapshot
         $stokBerasAwal = (float) $beras->fresh()->stok_jual;
+        $hargaBerasMaster = (float) $beras->fresh()->harga_jual;
         $this->post(route('penjualan.store'), [
             'no_nota' => 'INV-KOREKSI-01',
             'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
             'payment_method_id' => $tunai->id,
             'uang_diterima' => 150000,
-            'items' => [['product_id' => $beras->id, 'qty' => 2]],
+            'items' => [['product_id' => $beras->id, 'qty' => 2, 'harga_satuan' => 58000]],
         ])->assertRedirect();
 
+        // Harga master tidak berubah walau input transaksi memakai harga 58.000
+        $this->assertEquals($hargaBerasMaster, (float) $beras->fresh()->harga_jual);
         $tempSale = Sale::where('no_nota', 'INV-KOREKSI-01')->firstOrFail();
+        $this->assertEquals(116000.0, (float) $tempSale->total_grand);
+
         $this->put(route('penjualan.update', $tempSale), [
             'no_nota' => 'INV-KOREKSI-01-FIX',
             'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
@@ -399,55 +389,15 @@ class KdkmpWorkflowTest extends TestCase
         $this->assertDatabaseMissing('sales', ['id' => $tempSale->id]);
         $this->assertEquals($stokBerasAwal, (float) $beras->fresh()->stok_jual);
 
-        // Verify live Non-Tunai automatic table appears before closing shift
-        $this->get(route('penjualan.index', ['tab' => 'tutup-shift']))
-            ->assertOk()
-            ->assertSee('INV-TEST-NT-02')
-            ->assertSee('SHIFT HARIAN SEDANG BUKA');
-
-        // Close daily shift -> automatically calculates tunai, non_tunai, agrinas, total_keuntungan
-        $this->post(route('penjualan.shift.close'), [
-            'tanggal' => now()->toDateString(),
-            'tunai_fisik_laci' => 149500,
-        ])->assertRedirect(route('penjualan.index', ['tab' => 'tutup-shift']));
-
-        $openShift->refresh();
-        $this->assertEquals('closed', $openShift->status);
-        $this->assertEquals(149500.0, (float) $openShift->total_tunai_sistem);
-        $this->assertEquals(62500.0, (float) $openShift->total_non_tunai_sistem);
-        $this->assertEquals(212000.0, (float) $openShift->total_agrinas);
-        $this->assertEquals(17000.0, (float) $openShift->total_keuntungan); // (2*2500) + (1*7500) + (1*4500)
-
-        // Riwayat Close Shift full-width + Modal Detail Per Barang/Konsumen + Cetak Sales Per Day
-        $this->get(route('penjualan.index', ['tab' => 'tutup-shift']))
-            ->assertOk()
-            ->assertSee('Sales/Barang')
-            ->assertSee('Sales/Konsumen')
-            ->assertSee('Rekap Barang Keluar')
-            ->assertSee('Rekap Per Konsumen');
-
-        $this->get(route('penjualan.shift.print', ['shift' => $openShift, 'mode' => 'barang']))
-            ->assertOk()
-            ->assertSee('DAFTAR BARANG KELUAR / TERJUAL')
-            ->assertSee('Stok Jual Sistem')
-            ->assertSee('Cek Fisik')
-            ->assertSee('AGR-LPG-3KG')
-            ->assertSee('AGR-UREA-50KG');
-
-        $this->get(route('penjualan.shift.print', ['shift' => $openShift, 'mode' => 'konsumen']))
-            ->assertOk()
-            ->assertSee('BERDASARKAN KONSUMEN')
-            ->assertSee('Pembeli Umum');
-
-        // Reminder on setoran-agrinas shows unpaid closed shift before transfer
+        // Reminder on setoran-agrinas shows unpaid daily sales before transfer
         $this->get(route('penjualan.index', ['tab' => 'setoran-agrinas']))
             ->assertOk()
-            ->assertSee('Pengingat Kewajiban Setoran Harian Agrinas')
+            ->assertSee('Pengingat Kewajiban Setoran Harian Agrinas (Per Tanggal Penjualan)')
             ->assertSee('Setor Sekarang');
 
-        // 4. Agrinas Transfer linked to Close Shift + Laporan Keuangan Otomatis + JSON Backup/Restore
+        // 4. Agrinas Transfer Per Tanggal Penjualan (tanpa wajib Close Shift) + Laporan Keuangan + JSON Backup/Restore
         $this->post(route('penjualan.agrinas.store'), [
-            'shift_reconciliation_id' => $openShift->id,
+            'tanggal_shift' => now()->toDateString(),
             'tanggal_transfer' => now()->format('Y-m-d H:i:s'),
             'nominal' => 100000,
             'bank_tujuan' => 'Bank BRI',
@@ -456,13 +406,12 @@ class KdkmpWorkflowTest extends TestCase
 
         $this->assertEquals(100000.0, (float) AgrinasTransfer::sum('nominal'));
         $tf = AgrinasTransfer::latest('id')->firstOrFail();
-        $this->assertEquals($openShift->id, $tf->shift_reconciliation_id);
+        $this->assertNull($tf->shift_reconciliation_id);
         $this->assertEquals(now()->toDateString(), $tf->tanggal_shift?->toDateString());
 
-        // Laporan Keuangan otomatis includes Close Shift + Tabel Khusus Non-Tunai
+        // Laporan Keuangan otomatis memuat Tabel Khusus Non-Tunai
         $this->get(route('laporan.index', ['tab' => 'keuangan']))
             ->assertOk()
-            ->assertSee('Laporan Otomatis Close Shift Harian')
             ->assertSee('Tabel Khusus Transaksi Non-Tunai')
             ->assertSee('INV-TEST-NT-02');
 
@@ -3446,58 +3395,73 @@ class KdkmpWorkflowTest extends TestCase
 
         $this->actingAs($manager);
 
-        // 1. Halaman /penjualan memuat script SweetAlert2 & konfirmasi Open Shift
+        // 1. Halaman /penjualan bebas dari wajib Buka/Tutup Shift & Dashboard bebas badge shift
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('Kasir Belum Open Shift')
+            ->assertDontSee('Shift Aktif:');
+
         $this->get(route('penjualan.index'))
             ->assertOk()
-            ->assertSee('sweetalert2', false)
-            ->assertSee('Konfirmasi Buka Shift Kasir?')
-            ->assertSee('Ya, Buka Shift Sekarang')
-            ->assertSee('Batal / Cek Lagi')
-            ->assertSee('confirmOpenShiftForm');
+            ->assertDontSee('Wajib Open Shift Terlebih Dahulu')
+            ->assertDontSee('Rekonsiliasi Tutup Shift')
+            ->assertSee('+ Catat Transaksi Penjualan');
 
-        // 2. Open Shift dengan Modal Awal Kas Rp 100.000
-        $this->post(route('penjualan.shift.open'), [
-            'tanggal' => now()->toDateString(),
-            'modal_awal' => 100000,
-        ])->assertRedirect(route('penjualan.index', ['tab' => 'tutup-shift']))
-            ->assertSessionHas('success');
+        // 2. Uji transaksi backdate dengan harga custom (snapshot) + anti-blokir stok minus (0 -> -3)
+        $prod->update(['stok_jual' => 0]);
+        $backdateStr = now()->subDays(2)->format('Y-m-d 11:30:00');
+        $backdateOnly = now()->subDays(2)->toDateString();
 
-        $openShift = \App\Models\ShiftReconciliation::where('status', 'open')
-            ->whereDate('tanggal', now()->toDateString())
-            ->firstOrFail();
-        $this->assertStringContainsString('Modal Awal Kas: Rp 100.000', (string) $openShift->catatan);
-
-        // 3. Halaman Tutup Shift memuat ringkasan Modal Awal & dialog SweetAlert2 Close Shift
-        $this->get(route('penjualan.index', ['tab' => 'tutup-shift']))
-            ->assertOk()
-            ->assertSee('Konfirmasi Tutup Shift Kasir?')
-            ->assertSee('Ya, Tutup Shift Sekarang')
-            ->assertSee('Periksa Ulang')
-            ->assertSee('confirmCloseShiftForm')
-            ->assertSee('Modal Awal / Kas Awal:')
-            ->assertSee('Swal.showLoading', false);
-
-        // 4. Penjualan Tunai Rp 24.000 lalu Close Shift dengan uang fisik Rp 124.000 (100rb modal + 24rb tunai = selisih 0)
         $this->post(route('penjualan.store'), [
-            'no_nota' => 'INV-SWAL-001',
-            'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
+            'no_nota' => 'INV-MINUS-001',
+            'tanggal_transaksi' => $backdateStr,
             'payment_method_id' => $pmTunai->id,
-            'uang_diterima' => 30000,
-            'items' => [['product_id' => $prod->id, 'qty' => 2]],
-        ])->assertRedirect();
+            'uang_diterima' => 20000,
+            'items' => [['product_id' => $prod->id, 'qty' => 3, 'harga_satuan' => 6500]],
+        ])->assertRedirect()
+            ->assertSessionHas('success')
+            ->assertSessionHas('warning'); // Info stok kosong/minus
 
-        $this->post(route('penjualan.shift.close'), [
-            'tanggal' => now()->toDateString(),
-            'shift_nama' => $openShift->shift_nama,
-            'tunai_fisik_laci' => 124000,
-            'catatan' => 'Laci cocok aman',
-        ])->assertRedirect(route('penjualan.index', ['tab' => 'tutup-shift']))
+        $prod->refresh();
+        $this->assertSame(-3.0, (float) $prod->stok_jual);
+        $this->assertSame(12000.0, (float) $prod->harga_jual); // Harga Master Produk tidak tertimpa
+
+        $savedBackdate = \App\Models\Sale::where('no_nota', 'INV-MINUS-001')->firstOrFail();
+        $this->assertSame(19500.0, (float) $savedBackdate->total_grand);
+
+        // 3. Rekap Setoran Agrinas per hari menampilkan kewajiban tanggal backdate, lalu lunasi per tanggal
+        $this->get(route('penjualan.index', ['tab' => 'setoran-agrinas']))
+            ->assertOk()
+            ->assertSee('Pengingat Kewajiban Setoran Harian Agrinas (Per Tanggal Penjualan)')
+            ->assertSee(rupiah(19500));
+
+        $this->post(route('penjualan.agrinas.store'), [
+            'tanggal_shift' => $backdateOnly,
+            'tanggal_transfer' => now()->format('Y-m-d H:i:s'),
+            'nominal' => 19500,
+            'bank_tujuan' => 'BRI Agrinas',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->get(route('penjualan.index', ['tab' => 'setoran-agrinas']))
+            ->assertOk()
+            ->assertSee('Semua kewajiban setoran harian dari penjualan Agrinas yang tercatat sudah disetorkan.');
+
+        // 4. Koreksi Stok & Catatan di Master Produk merapikan stok minus menjadi stok fisik real & tercatat di StockMovement
+        $this->post(route('master.produk.koreksi-stok', $prod), [
+            'stok_jual' => 10,
+            'stok_gudang' => 5,
+            'catatan_koreksi' => 'Penyesuaian stok real sesuai POS Agrinas dan input STB susulan',
+        ])->assertRedirect(route('master.index', ['tab' => 'produk']))
             ->assertSessionHas('success');
 
-        $closedShift = $openShift->fresh();
-        $this->assertEquals('closed', $closedShift->status);
-        $this->assertEquals(0.0, (float) $closedShift->selisih);
-        $this->assertStringContainsString('Laci cocok aman', (string) $closedShift->catatan);
+        $prod->refresh();
+        $this->assertSame(10.0, (float) $prod->stok_jual);
+        $this->assertSame(5.0, (float) $prod->stok_gudang);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $prod->id,
+            'movement_type' => 'koreksi_master',
+            'description' => 'Penyesuaian stok real sesuai POS Agrinas dan input STB susulan',
+        ]);
     }
 
     public function test_penjualan_external_app_proof_upload_compression_telegram_proxy_filter_and_storage_stats(): void
@@ -4269,11 +4233,6 @@ TXT;
             'is_active' => true,
         ]);
 
-        $this->post(route('penjualan.shift.open'), [
-            'tanggal' => now()->toDateString(),
-            'modal_awal' => 200000,
-        ])->assertRedirect()->assertSessionHas('success');
-
         $this->post(route('penjualan.store'), [
             'no_nota' => 'INV-WA-001',
             'tanggal_transaksi' => now()->format('Y-m-d H:i:s'),
@@ -4298,15 +4257,6 @@ TXT;
                     && ($payload['total_nominal'] ?? '') === rupiah(375000)
                     && str_contains($payload['daftar_barang'] ?? '', 'Beras Premium WA Uji')
                     && str_contains($payload['daftar_barang'] ?? '', '375.000');
-            });
-
-        $this->get(route('penjualan.index', ['tab' => 'tutup-shift']))
-            ->assertOk()
-            ->assertSee('Kirim Rekap WA Sesi Ini')
-            ->assertViewHas('pendingShiftWaPayload', function ($payload) {
-                return ($payload['total_transaksi'] ?? '') === '2'
-                    && ($payload['total_nominal'] ?? '') === rupiah(375000)
-                    && str_contains($payload['daftar_barang'] ?? '', 'Beras Premium WA Uji');
             });
     }
 
@@ -4429,7 +4379,7 @@ TXT;
         $this->assertSame(1, $todayCell['stb']['count']);
         $this->assertSame('STB-KAL-001', $todayCell['stb']['items'][0]['no_stb']);
         $this->assertSame(1, $todayCell['sales']['count']);
-        $this->assertSame(rupiah((float) $prod->harga_jual * 2), $todayCell['sales']['total_omzet_fmt']);
+        $this->assertSame(rupiah(130000), $todayCell['sales']['total_omzet_fmt']);
         $this->assertSame(1, $todayCell['expired']['count']);
         $this->assertSame('BCH-KAL-EXP', $todayCell['expired']['items'][0]['kode_batch']);
         $this->assertSame(1, $todayCell['guest_book']['count']);
@@ -6961,5 +6911,1026 @@ TXT;
                 ->assertOk()
                 ->assertSee($expectedPrefix);
         }
+    }
+
+    public function test_gemini_ai_foundation_encryption_models_test_quota_shutoff_and_guide(): void
+    {
+        $manager = User::factory()->create([
+            'name' => 'Manajer KDKMP AI',
+            'username' => 'manajer_ai',
+            'role_jabatan' => 'Manajer',
+            'email' => 'manager-ai@kdkmp.test',
+        ]);
+        $kasir = User::factory()->create([
+            'name' => 'Kasir Biasa',
+            'role_jabatan' => 'Kasir',
+            'email' => 'kasir-ai@kdkmp.test',
+        ]);
+
+        // 1. Non-manajer wajib diblokir (403) pada seluruh rute Gemini AI & Panduan API Key
+        $this->actingAs($kasir);
+        $this->get(route('pengaturan.gemini-ai.index'))->assertForbidden();
+        $this->post(route('pengaturan.gemini-ai.save'), [])->assertForbidden();
+        $this->post(route('pengaturan.gemini-ai.models'), [])->assertForbidden();
+        $this->post(route('pengaturan.gemini-ai.test'), [])->assertForbidden();
+        $this->post(route('pengaturan.gemini-ai.reveal'), [])->assertForbidden();
+        $this->delete(route('pengaturan.gemini-ai.delete-key'))->assertForbidden();
+        $this->post(route('pengaturan.gemini-ai.reactivate'), [])->assertForbidden();
+        $this->get(route('panduan.gemini'))->assertForbidden();
+        $this->get(route('panduan.index'))
+            ->assertOk()
+            ->assertDontSee('Panduan API Gemini AI (Gratis)');
+
+        // 2. Manajer dapat mengakses halaman Panduan API Gemini AI & Pengaturan AI beserta dropdown sidebar
+        $this->actingAs($manager);
+        $this->get(route('panduan.gemini'))
+            ->assertOk()
+            ->assertSee('https://aistudio.google.com/')
+            ->assertSee('Free tier')
+            ->assertSee('Create API key in new project')
+            ->assertSee('AIzaSy')
+            ->assertSee('15.00 WIB')
+            ->assertSee('HH:MM');
+
+        $this->get(route('pengaturan.gemini-ai.index'))
+            ->assertOk()
+            ->assertSee('Integrasi AI (Gemini)')
+            ->assertSee('Muat Daftar Model Resmi')
+            ->assertSee('Uji Coba Koneksi AI &amp; Database', false);
+
+        // 3. Simpan API Key terenkripsi menggunakan Crypt::encryptString + reveal + pertahankan key saat kosong
+        $sampleKey = 'AIzaSyDemoTestKeyForKdkmpMonitoring12345';
+        $this->postJson(route('pengaturan.gemini-ai.save'), [
+            'gemini_api_key' => $sampleKey,
+            'gemini_model' => 'gemini-2.5-flash',
+            'ai_enabled' => true,
+            'ai_daily_request_limit' => 1000,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('status.has_api_key', true)
+            ->assertJsonPath('status.ai_enabled', true);
+
+        $storedRow = \App\Models\AppSetting::where('key', 'gemini_api_key')->firstOrFail();
+        $this->assertNotSame($sampleKey, $storedRow->value);
+        $this->assertSame($sampleKey, \Illuminate\Support\Facades\Crypt::decryptString($storedRow->value));
+
+        $this->postJson(route('pengaturan.gemini-ai.reveal'))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('api_key', $sampleKey);
+
+        // Simpan ulang tanpa mengetik ulang key -> key terenkripsi tetap terjaga
+        $this->postJson(route('pengaturan.gemini-ai.save'), [
+            'gemini_api_key' => '',
+            'gemini_model' => 'gemini-2.5-flash',
+            'ai_enabled' => true,
+        ])->assertOk();
+        $this->assertSame($sampleKey, app(\App\Services\GeminiAiService::class)->getDecryptedApiKey());
+
+        // 4-6. Mock HTTP untuk Sync Model, Uji Koneksi DB, dan Simulasi Kuota 429 + Telegram
+        $httpScenario = 'models';
+        $sentRequests = [];
+        \Illuminate\Support\Facades\Http::fake(function (\Illuminate\Http\Client\Request $request) use (&$httpScenario, &$sentRequests) {
+            $sentRequests[] = $request;
+            $url = $request->url();
+
+            if (str_contains($url, 'api.telegram.org/bot')) {
+                return \Illuminate\Support\Facades\Http::response([
+                    'ok' => true,
+                    'result' => ['message_id' => 777],
+                ], 200);
+            }
+
+            if ($httpScenario === 'quota_429') {
+                return \Illuminate\Support\Facades\Http::response([
+                    'error' => [
+                        'code' => 429,
+                        'status' => 'RESOURCE_EXHAUSTED',
+                        'message' => 'Resource has been exhausted (e.g. check quota).',
+                    ],
+                ], 429);
+            }
+
+            if (str_contains($url, '/v1beta/models?')) {
+                return \Illuminate\Support\Facades\Http::response([
+                    'models' => [
+                        [
+                            'name' => 'models/gemini-2.5-flash',
+                            'displayName' => 'Gemini 2.5 Flash',
+                            'supportedGenerationMethods' => ['generateContent', 'countTokens'],
+                        ],
+                        [
+                            'name' => 'models/gemini-2.5-flash-lite',
+                            'displayName' => 'Gemini 2.5 Flash-Lite',
+                            'supportedGenerationMethods' => ['generateContent'],
+                        ],
+                        [
+                            'name' => 'models/text-embedding-004',
+                            'displayName' => 'Text Embedding 004',
+                            'supportedGenerationMethods' => ['embedContent'],
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return \Illuminate\Support\Facades\Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'status' => 'OK',
+                                'kdkmp_name' => 'KDKMP Sejahtera Uji AI',
+                                'kdkmp_region' => 'Kabupaten Tegal',
+                                'user_name' => 'Manajer KDKMP AI',
+                                'user_role' => 'Manajer',
+                                'confirmation_note' => 'Data KDKMP dan user aktif terbaca valid.',
+                            ]),
+                        ]],
+                    ],
+                ]],
+                'usageMetadata' => ['totalTokenCount' => 42],
+            ], 200);
+        });
+
+        $syncResp = $this->postJson(route('pengaturan.gemini-ai.models'))
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+        $modelIds = collect($syncResp->json('models'))->pluck('id')->all();
+        $this->assertSame(['gemini-2.5-flash', 'gemini-2.5-flash-lite'], $modelIds);
+        $this->assertNotContains('text-embedding-004', $modelIds);
+
+        // 5. Uji Coba Koneksi AI & Pembacaan Database (identitas KDKMP + User Aktif)
+        app(\App\Services\DynamicConfigService::class)->setMany([
+            'gerai_name' => 'KDKMP Sejahtera Uji AI',
+            'gerai_kabupaten_nama' => 'Kabupaten Tegal',
+            'telegram_bot_token' => '123456:fake-tg-token',
+            'telegram_chat_id' => '-100999888777',
+        ], 'test');
+
+        $httpScenario = 'ok';
+        $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('http_status', 200)
+            ->assertJsonPath('kdkmp_context.nama_kdkmp', 'KDKMP Sejahtera Uji AI')
+            ->assertJsonPath('user_context.name', 'Manajer KDKMP AI')
+            ->assertJsonPath('user_context.role_jabatan', 'Manajer')
+            ->assertJsonPath('ai_confirmation.kdkmp_name', 'KDKMP Sejahtera Uji AI')
+            ->assertJsonPath('ai_confirmation.user_name', 'Manajer KDKMP AI');
+
+        $this->assertTrue(collect($sentRequests)->contains(function (\Illuminate\Http\Client\Request $request) {
+            $body = json_encode($request->data());
+
+            return str_contains($request->url(), 'generateContent')
+                && str_contains((string) $body, 'KDKMP Sejahtera Uji AI')
+                && str_contains((string) $body, 'Manajer KDKMP AI');
+        }));
+
+        // 6. Auto-Shutoff saat HTTP 429 RESOURCE_EXHAUSTED + Notifikasi Telegram + Countdown HH:MM + Manual Reactivate
+        $httpScenario = 'quota_429';
+        $quotaResp = $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertStatus(429)
+            ->assertJsonPath('ok', false)
+            ->assertJsonPath('quota_exhausted', true)
+            ->assertJsonPath('ai_enabled', false);
+
+        $this->assertMatchesRegularExpression('/^\d{2,}:\d{2}$/', (string) $quotaResp->json('remaining_hhmm'));
+        $this->assertSame('0', app(\App\Services\DynamicConfigService::class)->get('ai_enabled'));
+        $this->assertNotEmpty(app(\App\Services\DynamicConfigService::class)->get('ai_quota_exhausted_until'));
+
+        $this->assertTrue(collect($sentRequests)->contains(function (\Illuminate\Http\Client\Request $request) {
+            return str_contains($request->url(), 'api.telegram.org/bot')
+                && str_contains((string) ($request['text'] ?? ''), 'AUTO SHUTOFF');
+        }));
+
+        // Selama cooldown aktif, generateContent langsung melempar GeminiQuotaExhaustedException tanpa call keluar
+        $caughtQuota = false;
+        try {
+            app(\App\Services\GeminiAiService::class)->generateContent('Halo');
+        } catch (\App\Exceptions\GeminiQuotaExhaustedException $e) {
+            $caughtQuota = true;
+            $this->assertSame(429, $e->getCode());
+        }
+        $this->assertTrue($caughtQuota);
+
+        // Aktifkan kembali secara manual + hapus key + deleteTempFile
+        $this->postJson(route('pengaturan.gemini-ai.reactivate'))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('status.ai_enabled', true)
+            ->assertJsonPath('status.is_quota_exhausted', false);
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'kdkmp_ai_test_');
+        $this->assertFileExists($tmpFile);
+        app(\App\Services\GeminiAiService::class)->deleteTempFile($tmpFile);
+        $this->assertFileDoesNotExist($tmpFile);
+
+        $this->deleteJson(route('pengaturan.gemini-ai.delete-key'))
+            ->assertOk()
+            ->assertJsonPath('status.has_api_key', false)
+            ->assertJsonPath('status.ai_enabled', false);
+    }
+
+    public function test_step2_gemini_ai_product_pos_receipt_and_ktp_kk_parsers_with_auto_delete(): void
+    {
+        $manager = User::factory()->create([
+            'name' => 'Manajer AI Parser',
+            'role_jabatan' => 'Manajer',
+            'email' => 'manager-step2@kdkmp.test',
+        ]);
+        $this->actingAs($manager);
+
+        // 1. Saat AI nonaktif, tombol AI tidak tampil di form Master Produk, UMKM, SDM, Konsumen, & Penjualan
+        app(\App\Services\DynamicConfigService::class)->set('ai_enabled', '0', 'boolean', 'ai');
+        $this->get(route('master.index', ['tab' => 'produk']))
+            ->assertOk()
+            ->assertDontSee('Scan Foto Daftar Barang POS (AI)');
+        $this->get(route('umkm.index'))
+            ->assertOk()
+            ->assertDontSee('Scan KTP / KK (AI)');
+
+        // Aktifkan Gemini AI (Step 1)
+        app(\App\Services\GeminiAiService::class)->saveConfiguration([
+            'gemini_api_key' => 'AIzaSyStep2TestKeyForVision1234567890',
+            'gemini_model' => 'gemini-2.5-flash',
+            'ai_enabled' => true,
+        ], $manager);
+
+        // Pastikan tombol AI muncul di seluruh modul yang ditentukan
+        $this->get(route('master.index', ['tab' => 'produk']))
+            ->assertOk()
+            ->assertSee('Scan Foto Daftar Barang POS (AI)');
+        $this->get(route('umkm.index'))
+            ->assertOk()
+            ->assertSee('Scan KTP / KK (AI)');
+        $this->get(route('sdm.index'))
+            ->assertOk()
+            ->assertSee('Scan KTP / KK (AI)');
+        $this->get(route('master.index', ['tab' => 'konsumen']))
+            ->assertOk()
+            ->assertSee('Scan KTP / KK (AI)');
+
+        // Siapkan unit awal, kategori pupuk, produk existing, & Open Shift
+        $unitKg = \App\Models\Unit::firstOrCreate(['kode' => 'KG'], ['nama' => 'Kg', 'is_active' => true]);
+        \App\Models\ProductCategory::firstOrCreate(['nama' => 'Pupuk'], ['sort_order' => 3, 'is_active' => true]);
+        $existingProd = \App\Models\Product::create([
+            'sku' => 'EXIST-01',
+            'barcode' => 'BR-EXIST-01',
+            'nama' => 'Beras SPHP Lama',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako',
+            'unit_id' => $unitKg->id,
+            'harga_beli' => 11000,
+            'harga_jual' => 12000,
+            'stok_gudang' => 15,
+            'stok_jual' => 10,
+            'stok_kritis' => 5,
+            'is_subsidi' => true,
+            'is_active' => true,
+        ]);
+
+        // Bersihkan leftover temp kdkmp_ai_ jika ada sebelum test
+        foreach (glob(sys_get_temp_dir() . '/kdkmp_ai_*') ?: [] as $oldTmp) {
+            @unlink($oldTmp);
+        }
+
+        $aiMode = 'pos_products';
+        \Illuminate\Support\Facades\Http::fake(function (\Illuminate\Http\Client\Request $req) use (&$aiMode) {
+            if (str_contains($req->url(), 'api.telegram.org/bot')) {
+                return \Illuminate\Support\Facades\Http::response(['ok' => true, 'result' => ['message_id' => 999]], 200);
+            }
+
+            if ($aiMode === 'quota_429') {
+                return \Illuminate\Support\Facades\Http::response([
+                    'error' => ['code' => 429, 'status' => 'RESOURCE_EXHAUSTED', 'message' => 'Quota exceeded'],
+                ], 429);
+            }
+
+            if ($aiMode === 'pos_products') {
+                return \Illuminate\Support\Facades\Http::response([
+                    'candidates' => [[
+                        'content' => ['parts' => [[
+                            'text' => json_encode([
+                                'items' => [
+                                    [
+                                        'sku' => '19351',
+                                        'barcode' => 'PUPUK0005',
+                                        'nama' => 'UREA',
+                                        'satuan' => 'btl',
+                                        'harga_jual' => 1800,
+                                        'stok' => 500, // Harus diabaikan
+                                        'kategori' => 'Pupuk',
+                                        'is_subsidi' => true,
+                                        'is_pupuk_subsidi' => true,
+                                        'is_ppn' => false,
+                                        'tax_label' => 'NON PPN',
+                                    ],
+                                    [
+                                        'sku' => 'EXIST-01',
+                                        'barcode' => 'BR-EXIST-01',
+                                        'nama' => 'Beras SPHP Baru',
+                                        'satuan' => 'kg',
+                                        'harga_jual' => 12500,
+                                        'kategori' => 'Sembako',
+                                        'is_subsidi' => true,
+                                        'is_pupuk_subsidi' => false,
+                                        'is_ppn' => false,
+                                        'tax_label' => 'NON PPN',
+                                    ],
+                                    [
+                                        'sku' => '99999',
+                                        'barcode' => '',
+                                        'nama' => 'Item Dilewati',
+                                        'satuan' => 'pcs',
+                                        'harga_jual' => 5000,
+                                        'kategori' => 'Sembako',
+                                        'is_subsidi' => false,
+                                        'is_ppn' => true,
+                                        'tax_label' => 'PPN',
+                                    ],
+                                ],
+                            ]),
+                        ]]],
+                    ]],
+                ], 200);
+            }
+
+            if ($aiMode === 'receipt') {
+                $ureaId = \App\Models\Product::where('sku', '19351')->value('id');
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'candidates' => [[
+                        'content' => ['parts' => [[
+                            'text' => json_encode([
+                                'agrina_invoice_number' => 'CO-131226-021965-083208',
+                                'transaction_datetime' => '2026-12-13 08:32',
+                                'payment_method_label' => 'Tunai',
+                                'payment_type' => 'tunai',
+                                'cash_received' => 50000,
+                                'change_amount' => 46000,
+                                'dpp' => 4000,
+                                'ppn' => 0,
+                                'total_amount' => 4000,
+                                'items' => [
+                                    [
+                                        'matched_product_id' => $ureaId,
+                                        'raw_name' => 'UREA SUBSIDI',
+                                        'raw_code' => '19351',
+                                        'qty' => 2,
+                                        'unit_price' => 2000, // Berbeda dari Master 1800 -> harus didukung override
+                                        'subtotal' => 4000,
+                                    ],
+                                    [
+                                        'matched_product_id' => null,
+                                        'raw_name' => 'Kantong Plastik Agrinas',
+                                        'raw_code' => '',
+                                        'qty' => 1,
+                                        'unit_price' => 500,
+                                        'subtotal' => 500,
+                                    ],
+                                ],
+                            ]),
+                        ]]],
+                    ]],
+                ], 200);
+            }
+
+            // KTP / KK AI mock
+            return \Illuminate\Support\Facades\Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [[
+                        'text' => json_encode([
+                            'doc_type' => 'kk',
+                            'no_kk' => '3328100102030009',
+                            'alamat_kk' => 'JL. MELATI NO. 10',
+                            'rt_rw_kk' => '002/005',
+                            'kel_desa_kk' => 'Lawatan',
+                            'kecamatan_kk' => 'Dukuhturi',
+                            'people' => [
+                                [
+                                    'nik' => '3328101208900007',
+                                    'nama_lengkap' => 'BUDI SANTOSO',
+                                    'tempat_lahir' => 'TEGAL',
+                                    'tanggal_lahir' => '1990-08-12',
+                                    'jenis_kelamin' => 'Laki-laki',
+                                    'agama' => 'Islam',
+                                    'alamat' => 'JL. MELATI NO. 10',
+                                    'rt_rw' => '002/005',
+                                    'status_hubungan' => 'Kepala Keluarga',
+                                ],
+                                [
+                                    'nik' => '3328105408920008',
+                                    'nama_lengkap' => 'SITI RAHAYU',
+                                    'tempat_lahir' => 'TEGAL',
+                                    'tanggal_lahir' => '1992-08-14',
+                                    'jenis_kelamin' => 'Perempuan',
+                                    'agama' => 'Islam',
+                                    'alamat' => 'JL. MELATI NO. 10',
+                                    'rt_rw' => '002/005',
+                                    'status_hubungan' => 'Istri',
+                                ],
+                            ],
+                        ]),
+                    ]]],
+                ]],
+            ], 200);
+        });
+
+        // 2. Scan Multi-Foto Daftar Barang POS Agrinas & Pastikan Temp File Terhapus
+        $scanProdResp = $this->postJson(route('master.produk.scan-ai'), [
+            'photos' => [
+                \Illuminate\Http\UploadedFile::fake()->image('pos1.jpg', 900, 600),
+                \Illuminate\Http\UploadedFile::fake()->image('pos2.png', 900, 600),
+            ],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('data.images_processed', 2)
+            ->assertJsonPath('data.temp_files_cleaned', 2);
+
+        $this->assertCount(0, glob(sys_get_temp_dir() . '/kdkmp_ai_*') ?: []);
+        $this->assertCount(0, glob(storage_path('app/temp_ai/kdkmp_ai_*')) ?: []);
+
+        $parsedItems = $scanProdResp->json('data.items');
+        $this->assertSame('19351', $parsedItems[0]['sku']);
+        $this->assertSame('PUPUK0005', $parsedItems[0]['barcode']);
+        $this->assertSame('create', $parsedItems[0]['action']);
+        $this->assertSame('existing', $parsedItems[1]['match_status']);
+        $this->assertSame('update', $parsedItems[1]['action']);
+
+        // Set item ke-3 ke skip lalu commit simpan
+        $parsedItems[2]['action'] = 'skip';
+        $this->postJson(route('master.produk.scan-ai.commit'), ['items' => $parsedItems])
+            ->assertOk()
+            ->assertJsonPath('created', 1)
+            ->assertJsonPath('updated', 1)
+            ->assertJsonPath('skipped', 1);
+
+        $urea = \App\Models\Product::where('sku', '19351')->firstOrFail();
+        $this->assertSame('PUPUK0005', $urea->barcode);
+        $this->assertSame('UREA', $urea->nama);
+        $this->assertSame(1800.0, (float) $urea->harga_jual);
+        $this->assertTrue((bool) $urea->is_subsidi);
+        $this->assertTrue((bool) $urea->is_pupuk_subsidi);
+        // Aturan keras stok: produk baru dari foto POS wajib stok awal 0
+        $this->assertSame(0.0, (float) $urea->stok_gudang);
+        $this->assertSame(0.0, (float) $urea->stok_jual);
+        // Unit 'btl' otomatis di-resolve/buatkan ke Botol
+        $this->assertSame('Botol', $urea->unit?->nama);
+
+        // Produk existing ter-update harga (riwayat harga tercatat) & stok lama tetap terjaga
+        $existingProd->refresh();
+        $this->assertSame(12500.0, (float) $existingProd->harga_jual);
+        $this->assertSame(15.0, (float) $existingProd->stok_gudang);
+        $this->assertSame(10.0, (float) $existingProd->stok_jual);
+        $this->assertDatabaseHas('product_price_histories', [
+            'product_id' => $existingProd->id,
+            'harga_jual_lama' => 12000,
+            'harga_jual_baru' => 12500,
+        ]);
+
+        // 3. Form Penjualan Hibrida (Tanpa Wajib Shift): Scan Struk AI + No Invoice Agrinas + Deteksi Duplikat + Anti-Blokir Stok 0 -> Minus
+        $pmTunai = \App\Models\PaymentMethod::firstOrCreate(['nama' => 'Tunai Kasir'], ['tipe' => 'tunai', 'is_active' => true]);
+
+        // Biarkan stok_jual = 0 untuk memverifikasi aturan anti-blokir stok (menjadi -2 tanpa diblokir)
+        $urea->update(['stok_jual' => 0]);
+
+        $aiMode = 'receipt';
+        $receiptResp = $this->postJson(route('penjualan.scan-struk-ai'), [
+            'receipt_photo' => \Illuminate\Http\UploadedFile::fake()->image('struk.jpg', 800, 1200),
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('agrina_invoice_number', 'CO-131226-021965-083208')
+            ->assertJsonPath('duplicate_warning.is_duplicate', false)
+            ->assertJsonPath('has_subsidi_item', true)
+            ->assertJsonPath('items.0.price_differs', true)
+            ->assertJsonPath('items.0.harga_satuan', 2000)
+            ->assertJsonCount(1, 'unmatched_items');
+
+        $this->assertCount(0, glob(sys_get_temp_dir() . '/kdkmp_ai_*') ?: []);
+        $this->assertCount(0, glob(storage_path('app/temp_ai/kdkmp_ai_*')) ?: []);
+
+        // Simpan transaksi dengan no_nota internal + agrina_invoice_number + harga struk override
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-20261213-099',
+            'agrina_invoice_number' => $receiptResp->json('agrina_invoice_number'),
+            'tanggal_transaksi' => $receiptResp->json('tanggal_transaksi'),
+            'payment_method_id' => $pmTunai->id,
+            'uang_diterima' => 50000,
+            'items' => [
+                [
+                    'product_id' => $urea->id,
+                    'qty' => 2,
+                    'harga_satuan' => 2000,
+                    'ai_price_override' => 1,
+                ],
+            ],
+        ])->assertRedirect();
+
+        $savedSale = \App\Models\Sale::where('no_nota', 'INV-20261213-099')->firstOrFail();
+        $this->assertSame('CO-131226-021965-083208', $savedSale->agrina_invoice_number);
+        $this->assertSame(4000.0, (float) $savedSale->total_grand);
+        $this->assertSame(2000.0, (float) $savedSale->items()->first()->harga_satuan);
+
+        // Scan ulang struk yang sama -> wajib memicu duplicate_warning
+        $this->postJson(route('penjualan.scan-struk-ai'), [
+            'receipt_photo' => \Illuminate\Http\UploadedFile::fake()->image('struk2.jpg', 800, 1200),
+        ])->assertOk()
+            ->assertJsonPath('duplicate_warning.is_duplicate', true)
+            ->assertJsonPath('duplicate_warning.existing_no_nota', 'INV-20261213-099');
+
+        // 4. Scan KTP / KK AI + Cek Duplikat NIK lintas Customer/UMKM/SDM + Auto-Delete Foto
+        $crypto = app(\App\Services\SecurityCryptoService::class);
+        \App\Models\Customer::create([
+            'nama_lengkap' => 'BUDI SANTOSO',
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => '002',
+            'rw' => '005',
+            'nik_encrypted' => $crypto->encrypt('3328101208900007'),
+            'nik_hash' => $crypto->hash('3328101208900007'),
+            'nik_masked' => $crypto->mask('3328101208900007'),
+            'is_active' => true,
+        ]);
+
+        $aiMode = 'ktp_kk';
+        $kkScanResp = $this->postJson(route('ai.scan-ktp-kk'), [
+            'photo' => \Illuminate\Http\UploadedFile::fake()->image('kk.jpg', 1200, 800),
+            'doc_type' => 'auto',
+            'context' => 'customer',
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('people.0.nik', '3328101208900007')
+            ->assertJsonPath('people.0.rt', '002')
+            ->assertJsonPath('people.0.rw', '005')
+            ->assertJsonPath('people.0.duplicate.has_duplicate', true)
+            ->assertJsonPath('people.1.nik', '3328105408920008')
+            ->assertJsonPath('people.1.duplicate.has_duplicate', false);
+
+        // Simpan anggota KK ke-2 langsung via antrean modal KK (saveSingle) tanpa menutup antrean
+        $this->postJson(route('master.konsumen.scan.save'), [
+            'save_mode' => 'create',
+            'nama_lengkap' => $kkScanResp->json('people.1.nama_lengkap'),
+            'asal_wilayah' => 'Warga Desa',
+            'rt' => $kkScanResp->json('people.1.rt'),
+            'rw' => $kkScanResp->json('people.1.rw'),
+            'nik' => $kkScanResp->json('people.1.nik'),
+            'kk' => $kkScanResp->json('people.1.no_kk'),
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('customer.nama_lengkap', 'SITI RAHAYU')
+            ->assertJsonPath('customer.rt', '002')
+            ->assertJsonPath('customer.rw', '005');
+
+        $this->get(route('master.index', ['tab' => 'konsumen']))
+            ->assertOk()
+            ->assertSee('Antrean Anggota KK')
+            ->assertSee('Simpan & Lanjut Orang Berikutnya', false);
+
+        $this->assertCount(0, glob(sys_get_temp_dir() . '/kdkmp_ai_*') ?: []);
+        $this->assertCount(0, glob(storage_path('app/temp_ai/kdkmp_ai_*')) ?: []);
+
+        // 5. Auto-Shutoff Kuota 429 RESOURCE_EXHAUSTED pada modul parser
+        $aiMode = 'quota_429';
+        $this->postJson(route('penjualan.scan-struk-ai'), [
+            'receipt_photo' => \Illuminate\Http\UploadedFile::fake()->image('struk3.jpg', 800, 1000),
+        ])->assertStatus(429)
+            ->assertJsonPath('quota_exhausted', true)
+            ->assertJsonPath('ai_enabled', false);
+
+        $this->assertSame('0', app(\App\Services\DynamicConfigService::class)->get('ai_enabled'));
+    }
+
+    public function test_gemini_ai_security_error_classification_retry_and_token_usage_statistics(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Audit AI',
+            'username' => 'manajer_ai_audit',
+            'email' => 'manajer.aiaudit@kdkmp.test',
+            'password' => \Illuminate\Support\Facades\Hash::make('password123'),
+            'role_jabatan' => 'Manajer',
+            'status_pegawai' => 'aktif',
+        ]);
+
+        $this->actingAs($manager);
+
+        $sampleKey = 'AIzaSySecretAuditKey9876543210abcdef';
+        $this->postJson(route('pengaturan.gemini-ai.save'), [
+            'gemini_api_key' => $sampleKey,
+            'gemini_model' => 'gemini-2.5-flash',
+            'ai_enabled' => true,
+        ])->assertOk();
+
+        /** @var \App\Services\GeminiAiService $gemini */
+        $gemini = app(\App\Services\GeminiAiService::class);
+        /** @var \App\Services\DynamicConfigService $cfg */
+        $cfg = app(\App\Services\DynamicConfigService::class);
+
+        // 1. Verifikasi sanitasi pola key=..., x-goog-api-key, AIza..., & raw secret
+        $sanitized = $gemini->sanitizeErrorMessage(
+            "URL https://generativelanguage.googleapis.com/v1beta/models?key={$sampleKey} x-goog-api-key: {$sampleKey} invalid AIzaAnotherLeak99999"
+        );
+        $this->assertStringNotContainsString($sampleKey, $sanitized);
+        $this->assertStringNotContainsString('AIzaAnotherLeak', $sanitized);
+        $this->assertStringContainsString('***HIDDEN***', $sanitized);
+
+        // Siapkan log lama > 28 hari (harus ter-prune) dan log kemarin (dalam 28 hari -> tetap di kumulatif)
+        $oldDate = \Carbon\Carbon::now('America/Los_Angeles')->subDays(35)->toDateString();
+        $yesterdayDate = \Carbon\Carbon::now('America/Los_Angeles')->subDay()->toDateString();
+        $cfg->setMany([
+            'ai_usage_logs' => json_encode([
+                $oldDate => [
+                    'gemini-2.5-flash' => ['requests' => 9, 'input_tokens' => 9000, 'output_tokens' => 900],
+                ],
+                $yesterdayDate => [
+                    'gemini-2.5-flash-lite' => ['requests' => 3, 'input_tokens' => 1200, 'output_tokens' => 300],
+                ],
+            ]),
+        ], 'ai');
+
+        $mode = 'ok_tokens';
+        $geminiAttempts = [];
+        $retryCount = 0;
+
+        \Illuminate\Support\Facades\Http::fake(function (\Illuminate\Http\Client\Request $request) use (&$mode, &$geminiAttempts, &$retryCount, $sampleKey) {
+            if (str_contains($request->url(), 'api.telegram.org/bot')) {
+                return \Illuminate\Support\Facades\Http::response(['ok' => true], 200);
+            }
+
+            $geminiAttempts[] = $request;
+
+            // Pastikan key hanya di header x-goog-api-key dan TIDAK PERNAH di URL
+            $this->assertStringNotContainsString('key=', $request->url());
+            $this->assertStringNotContainsString($sampleKey, $request->url());
+            $this->assertSame([$sampleKey], $request->header('x-goog-api-key'));
+
+            if ($mode === 'timeout') {
+                throw new \Illuminate\Http\Client\ConnectionException("cURL error 28: Operation timed out after 60000 milliseconds for key={$sampleKey}");
+            }
+
+            if ($mode === 'not_found_404') {
+                return \Illuminate\Support\Facades\Http::response([
+                    'error' => [
+                        'code' => 404,
+                        'status' => 'NOT_FOUND',
+                        'message' => "models/gemini-model-hilang is not found with key={$sampleKey}",
+                    ],
+                ], 404);
+            }
+
+            if ($mode === 'invalid_key_403') {
+                return \Illuminate\Support\Facades\Http::response([
+                    'error' => [
+                        'code' => 403,
+                        'status' => 'PERMISSION_DENIED',
+                        'message' => "API key {$sampleKey} or AIzaLeakSecond999 is not valid.",
+                    ],
+                ], 403);
+            }
+
+            if ($mode === 'retry_503_then_ok') {
+                $retryCount++;
+                if ($retryCount === 1) {
+                    return \Illuminate\Support\Facades\Http::response([
+                        'error' => ['code' => 503, 'message' => 'Service temporarily unavailable'],
+                    ], 503);
+                }
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'candidates' => [[
+                        'content' => ['parts' => [['text' => '{"status":"OK"}']]],
+                    ]],
+                    'usageMetadata' => [
+                        'promptTokenCount' => 250,
+                        'candidatesTokenCount' => 50,
+                        'totalTokenCount' => 300,
+                    ],
+                ], 200);
+            }
+
+            if ($mode === 'always_500') {
+                $retryCount++;
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'error' => ['code' => 500, 'message' => 'Internal error encountered'],
+                ], 500);
+            }
+
+            if (str_contains($request->url(), '/v1beta/models?')) {
+                return \Illuminate\Support\Facades\Http::response([
+                    'models' => [[
+                        'name' => 'models/gemini-2.5-flash',
+                        'displayName' => 'Gemini 2.5 Flash',
+                        'supportedGenerationMethods' => ['generateContent'],
+                    ]],
+                ], 200);
+            }
+
+            return \Illuminate\Support\Facades\Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'status' => 'OK',
+                                'kdkmp_name' => 'KDKMP Audit',
+                                'kdkmp_region' => 'Kabupaten Tegal',
+                                'user_name' => 'Manajer Audit AI',
+                                'user_role' => 'Manajer',
+                                'confirmation_note' => 'OK',
+                            ]),
+                        ]],
+                    ],
+                ]],
+                'usageMetadata' => [
+                    'promptTokenCount' => 500,
+                    'candidatesTokenCount' => 120,
+                    'totalTokenCount' => 620,
+                ],
+            ], 200);
+        });
+
+        // 2. Sync model & test sukses mencatat usageMetadata (500 in / 120 out) tanpa query string ?key=
+        $this->postJson(route('pengaturan.gemini-ai.models'))->assertOk();
+        $testResp = $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertOk()
+            ->assertJsonPath('status_payload.today_stats.requests', 1)
+            ->assertJsonPath('status_payload.today_stats.input_tokens', 500)
+            ->assertJsonPath('status_payload.today_stats.output_tokens', 120)
+            ->assertJsonPath('status_payload.cumulative_28d.requests', 4) // 1 hari ini + 3 kemarin; 9 dari 35 hari lalu ter-prune
+            ->assertJsonPath('status_payload.cumulative_28d.input_tokens', 1700)
+            ->assertJsonPath('status_payload.cumulative_28d.output_tokens', 420);
+
+        // 3. Timeout cURL -> tidak mematikan ai_enabled, pesan ramah Bahasa Indonesia
+        $mode = 'timeout';
+        $timeoutResp = $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertStatus(422)
+            ->assertJsonPath('ok', false);
+        $this->assertStringContainsString('habis waktu (timeout)', (string) $timeoutResp->json('message'));
+        $this->assertStringNotContainsString($sampleKey, (string) $timeoutResp->json('message'));
+        $this->assertSame('1', $cfg->get('ai_enabled'));
+
+        // 4. HTTP 404 -> tidak mematikan ai_enabled, pesan pilih model lain
+        $mode = 'not_found_404';
+        $notFoundResp = $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertStatus(422)
+            ->assertJsonPath('ok', false);
+        $this->assertStringContainsString('tidak ditemukan atau tidak didukung', (string) $notFoundResp->json('message'));
+        $this->assertStringNotContainsString($sampleKey, (string) $notFoundResp->json('message'));
+        $this->assertSame('1', $cfg->get('ai_enabled'));
+
+        // 5. HTTP 403 -> tidak mematikan ai_enabled & 100% menyensor key/AIza dari error body
+        $mode = 'invalid_key_403';
+        $forbiddenResp = $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertStatus(422)
+            ->assertJsonPath('ok', false);
+        $this->assertStringContainsString('tidak valid atau ditolak', (string) $forbiddenResp->json('message'));
+        $this->assertStringNotContainsString($sampleKey, (string) $forbiddenResp->json('message'));
+        $this->assertStringNotContainsString('AIzaLeakSecond', (string) $forbiddenResp->json('message'));
+        $this->assertStringContainsString('***HIDDEN***', (string) $forbiddenResp->json('message'));
+        $this->assertSame('1', $cfg->get('ai_enabled'));
+
+        // 6. HTTP 503 -> retry otomatis tepat 1x (total 2 attempt) lalu sukses & menambah statistik token
+        $mode = 'retry_503_then_ok';
+        $retryCount = 0;
+        $retryOkResp = $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('status_payload.today_stats.requests', 2)
+            ->assertJsonPath('status_payload.today_stats.input_tokens', 750)
+            ->assertJsonPath('status_payload.today_stats.output_tokens', 170);
+        $this->assertSame(2, $retryCount);
+        $this->assertNotEmpty($retryOkResp->json('status_payload.cumulative_28d.by_model'));
+
+        // 7. HTTP 500 persisten -> retry maks 1x (2 attempt), gagal tanpa mematikan ai_enabled
+        $mode = 'always_500';
+        $retryCount = 0;
+        $busyResp = $this->postJson(route('pengaturan.gemini-ai.test'))
+            ->assertStatus(422)
+            ->assertJsonPath('ok', false);
+        $this->assertSame(2, $retryCount);
+        $this->assertStringContainsString('sibuk sementara', (string) $busyResp->json('message'));
+        $this->assertSame('1', $cfg->get('ai_enabled'));
+
+        // 8. Halaman Pengaturan & modal AI menampilkan model aktif + statistik hari ini & 28 hari
+        $this->get(route('pengaturan.gemini-ai.index'))
+            ->assertOk()
+            ->assertSee('Siklus Hari Ini')
+            ->assertSee('Akumulasi 28 Hari Terakhir')
+            ->assertSee('gemini-2.5-flash');
+
+        $this->get(route('master.index', ['tab' => 'produk']))
+            ->assertOk()
+            ->assertSee('gemini-2.5-flash');
+
+        $this->assertNotEmpty($geminiAttempts);
+    }
+
+    public function test_ktp_kk_ai_auto_cross_check_village_vs_outside_village(): void
+    {
+        $manager = User::create([
+            'name' => 'Manajer Wilayah',
+            'username' => 'manajer_wilayah',
+            'email' => 'manajer.wilayah@kdkmp.test',
+            'password' => \Illuminate\Support\Facades\Hash::make('password123'),
+            'role_jabatan' => 'Manajer',
+            'status_pegawai' => 'aktif',
+        ]);
+        $this->actingAs($manager);
+
+        /** @var \App\Services\DynamicConfigService $cfg */
+        $cfg = app(\App\Services\DynamicConfigService::class);
+        $cfg->setMany([
+            'gerai_kelurahan_nama' => 'Lawatan',
+            'gerai_kecamatan_nama' => 'Dukuhturi',
+            'gemini_api_key' => \Illuminate\Support\Facades\Crypt::encryptString('AIzaSyCrossCheckRegion123456'),
+            'ai_enabled' => '1',
+            'gemini_model' => 'gemini-2.5-flash',
+        ], 'test');
+
+        // 1. Unit pengujian normalisasi & validasi kecamatan
+        $same = $cfg->checkKtpWilayahDesa('DS. LAWATAN', 'KEC. DUKUHTURI');
+        $this->assertSame('Warga Desa', $same['asal_wilayah']);
+        $this->assertTrue($same['matched']);
+        $this->assertSame('same_village', $same['status_code']);
+        $this->assertStringContainsString('Warga Desa', $same['badge_message']);
+
+        $diffVillage = $cfg->checkKtpWilayahDesa('DESA KETITANG', 'DUKUHTURI');
+        $this->assertSame('Luar Desa', $diffVillage['asal_wilayah']);
+        $this->assertFalse($diffVillage['matched']);
+        $this->assertSame('outside_village', $diffVillage['status_code']);
+        $this->assertStringContainsString('Ketitang', $diffVillage['badge_message']);
+        $this->assertStringContainsString('Luar Desa', $diffVillage['badge_message']);
+
+        // Nama desa sama ("Lawatan") tapi kecamatan berbeda -> tetap Luar Desa
+        $diffDistrictSameVillage = $cfg->checkKtpWilayahDesa('KELURAHAN LAWATAN', 'KEC. TALANG');
+        $this->assertSame('Luar Desa', $diffDistrictSameVillage['asal_wilayah']);
+        $this->assertFalse($diffDistrictSameVillage['matched']);
+        $this->assertStringContainsString('Kec. Talang', $diffDistrictSameVillage['badge_message']);
+
+        // Desa KTP kosong -> kembalikan kosong agar tidak menimpa pilihan manual
+        $unknownKtp = $cfg->checkKtpWilayahDesa('', 'DUKUHTURI');
+        $this->assertSame('', $unknownKtp['asal_wilayah']);
+        $this->assertNull($unknownKtp['matched']);
+        $this->assertSame('unknown', $unknownKtp['status_code']);
+
+        // 2. Uji endpoint /ai/scan-ktp-kk dengan 3 skenario penduduk pada respons AI
+        \Illuminate\Support\Facades\Http::fake([
+            'https://generativelanguage.googleapis.com/*' => \Illuminate\Support\Facades\Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'doc_type' => 'kk',
+                                'no_kk' => '3328130101010001',
+                                'people' => [
+                                    [
+                                        'nik' => '3328131111110001',
+                                        'nama_lengkap' => 'SITI LAWATAN',
+                                        'alamat' => 'JL. RAYA',
+                                        'rt_rw' => '001/002',
+                                        'kel_desa' => 'DS. LAWATAN',
+                                        'kecamatan' => 'KEC. DUKUHTURI',
+                                    ],
+                                    [
+                                        'nik' => '3328132222220002',
+                                        'nama_lengkap' => 'BUDI KETITANG',
+                                        'alamat' => 'JL. MELATI',
+                                        'rt_rw' => '003/004',
+                                        'kel_desa' => 'DESA KETITANG',
+                                        'kecamatan' => 'DUKUHTURI',
+                                    ],
+                                    [
+                                        'nik' => '3328133333330003',
+                                        'nama_lengkap' => 'TARI TANPA DESA',
+                                        'alamat' => 'PERUMAHAN',
+                                        'rt_rw' => '005/001',
+                                        'kel_desa' => '',
+                                        'kecamatan' => '',
+                                    ],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+                'usageMetadata' => ['promptTokenCount' => 120, 'candidatesTokenCount' => 80],
+            ], 200),
+        ]);
+
+        $resp = $this->postJson(route('ai.scan-ktp-kk'), [
+            'photo' => \Illuminate\Http\UploadedFile::fake()->image('ktp_wilayah.jpg', 900, 600),
+            'doc_type' => 'auto',
+            'context' => 'customer',
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('people.0.asal_wilayah', 'Warga Desa')
+            ->assertJsonPath('people.0.wilayah_check.matched', true)
+            ->assertJsonPath('people.1.asal_wilayah', 'Luar Desa')
+            ->assertJsonPath('people.1.wilayah_check.matched', false)
+            ->assertJsonPath('people.2.asal_wilayah', '')
+            ->assertJsonPath('people.2.wilayah_check.status_code', 'unknown');
+
+        // 3. Pastikan tampilan UMKM, SDM, Master Konsumen, dan Penjualan render tanpa error Blade/Alpine
+        $this->get(route('master.index', ['tab' => 'konsumen']))->assertOk()->assertSee('wilayahAiNote');
+        $this->get(route('umkm.index'))->assertOk()->assertSee('wilayahAiNote');
+        $this->get(route('sdm.index'))->assertOk()->assertSee('wilayahAiNote');
+        $this->get(route('penjualan.index'))->assertOk()->assertSee('quickCustWilayahNote');
+
+        // 4. End-to-End Submit ke Database untuk SEMUA jalur AI (KTP/KK -> Customer, UMKM, SDM, POS Produk, Struk Sale)
+        // 4a. Customer via Global Modal AJAX (storeCustomer dengan header X-Kdkmp-Modal-Ajax)
+        $this->post(route('master.konsumen.store'), [
+            'nama_lengkap' => $resp->json('people.0.nama_lengkap'),
+            'asal_wilayah' => $resp->json('people.0.asal_wilayah'),
+            'rt' => $resp->json('people.0.rt'),
+            'rw' => $resp->json('people.0.rw'),
+            'nik' => $resp->json('people.0.nik'),
+            'kk' => $resp->json('no_kk'),
+            'alamat_singkat' => 'JL. RAYA, Desa/Kel. DS. LAWATAN',
+        ], ['Accept' => 'application/json', 'X-Kdkmp-Modal-Ajax' => '1'])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonStructure(['ok', 'redirect', 'customer']);
+        $this->assertDatabaseHas('customers', ['nama_lengkap' => 'SITI LAWATAN', 'asal_wilayah' => 'Warga Desa', 'rt' => '001', 'rw' => '002']);
+
+        // 4b. Customer Luar Desa via simpan langsung scanner (scan.save)
+        $this->postJson(route('master.konsumen.scan.save'), [
+            'save_mode' => 'create',
+            'nama_lengkap' => $resp->json('people.1.nama_lengkap'),
+            'asal_wilayah' => $resp->json('people.1.asal_wilayah'),
+            'rt' => $resp->json('people.1.rt'),
+            'rw' => $resp->json('people.1.rw'),
+            'nik' => $resp->json('people.1.nik'),
+            'kk' => $resp->json('no_kk'),
+        ])->assertOk()->assertJsonPath('ok', true);
+        $this->assertDatabaseHas('customers', ['nama_lengkap' => 'BUDI KETITANG', 'asal_wilayah' => 'Luar Desa']);
+
+        // 4c. UMKM via Modal AJAX setelah isi dari KTP
+        $cls = \App\Models\UmkmClassification::firstOrFail();
+        $this->post(route('umkm.store'), [
+            'business_name' => 'Warung Siti Lawatan',
+            'owner_name' => $resp->json('people.0.nama_lengkap'),
+            'nik' => $resp->json('people.0.nik'),
+            'classification_id' => $cls->id,
+            'main_products' => 'Beras, Kue Basah',
+            'province_name' => 'Jawa Tengah',
+            'regency_name' => 'Kabupaten Tegal',
+            'district_name' => 'Dukuhturi',
+            'village_name' => 'Lawatan',
+            'address_detail' => 'JL. RAYA RT 001/RW 002',
+            'nib_status' => 'belum',
+            'halal_status' => 'belum',
+            'pirt_bpom_status' => 'belum',
+        ], ['Accept' => 'application/json', 'X-Kdkmp-Modal-Ajax' => '1'])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('redirect', route('umkm.index'));
+        $this->assertDatabaseHas('umkms', ['business_name' => 'Warung Siti Lawatan', 'owner_name' => 'SITI LAWATAN']);
+
+        // 4d. SDM / Pengurus via Modal AJAX setelah isi dari KTP
+        $this->post(route('sdm.store'), [
+            'no_pegawai' => 'KDKMP-AI-01',
+            'jabatan' => 'Kasir',
+            'nama_lengkap' => 'TARI PENGURUS',
+            'nik' => '3328134444440004',
+            'jenis_kelamin' => 'Perempuan',
+            'agama' => 'Islam',
+            'ktp_alamat_detail' => 'JL. MERDEKA RT 005/RW 001',
+        ], ['Accept' => 'application/json', 'X-Kdkmp-Modal-Ajax' => '1'])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('redirect', route('sdm.index'));
+        $this->assertDatabaseHas('employees', ['no_pegawai' => 'KDKMP-AI-01', 'nama_lengkap' => 'TARI PENGURUS']);
+
+        // 4e. Scan Daftar Barang POS (AI) commit ke Master Produk
+        $this->postJson(route('master.produk.scan-ai.commit'), [
+            'items' => [[
+                'action' => 'create',
+                'sku' => 'AI-COMMIT-99',
+                'nama' => 'Pupuk AI Verifikasi',
+                'kategori' => 'Pupuk & Sarana Tani',
+                'satuan' => 'kg',
+                'harga_jual' => 2500,
+                'is_subsidi' => true,
+            ]],
+        ])->assertOk()->assertJsonPath('ok', true)->assertJsonPath('created', 1);
+        $aiProd = Product::where('sku', 'AI-COMMIT-99')->firstOrFail();
+
+        // 4f. Penjualan setelah Scan Struk AI via Modal AJAX (walau stok 0 -> warning minus tetap ok:true & masuk DB!)
+        $pm = PaymentMethod::firstOrCreate(['nama' => 'Tunai Kasir'], ['tipe' => 'tunai', 'is_active' => true]);
+        $this->post(route('penjualan.store'), [
+            'no_nota' => 'INV-AI-E2E-001',
+            'agrina_invoice_number' => 'CO-151226-0001',
+            'tanggal_transaksi' => now('Asia/Jakarta')->format('Y-m-d\TH:i'),
+            'payment_method_id' => $pm->id,
+            'uang_diterima' => 5000,
+            'items' => [[
+                'product_id' => $aiProd->id,
+                'qty' => 2,
+                'harga_satuan' => 2500,
+                'ai_price_override' => 1,
+            ]],
+        ], ['Accept' => 'application/json', 'X-Kdkmp-Modal-Ajax' => '1'])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('redirect', route('penjualan.index', ['tab' => 'penjualan']));
+        $this->assertDatabaseHas('sales', ['no_nota' => 'INV-AI-E2E-001', 'agrina_invoice_number' => 'CO-151226-0001']);
+        $this->assertSame(-2.0, (float) $aiProd->fresh()->stok_jual);
     }
 }

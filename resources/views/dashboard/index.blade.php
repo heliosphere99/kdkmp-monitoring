@@ -44,20 +44,6 @@
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                         Dashboard Operasional Gerai
                     </span>
-
-                    @if($activeShift)
-                        <a href="{{ route('penjualan.index', ['tab' => 'tutup-shift']) }}"
-                           class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/30 transition">
-                            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                            Shift Aktif: {{ $activeShift->opener?->name ?? 'Kasir' }}
-                        </a>
-                    @else
-                        <a href="{{ route('penjualan.index', ['tab' => 'tutup-shift']) }}"
-                           class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-[11px] font-bold text-amber-100 hover:bg-amber-400/30 transition">
-                            <span class="w-2 h-2 rounded-full bg-amber-300"></span>
-                            Kasir Belum Open Shift
-                        </a>
-                    @endif
                 </div>
 
                 <div>

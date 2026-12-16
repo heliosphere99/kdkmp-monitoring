@@ -212,6 +212,7 @@ class HybridMediaService
             if (! $response->successful() || ($response->json('ok') === false)) {
                 $desc = $response->json('description') ?: ('HTTP '.$response->status());
 
+                $desc = SecuritySanitizer::maskSensitive((string) ($response->json('description') ?? ('HTTP '.$response->status())), [$token]);
                 return ['ok' => false, 'file_id' => null, 'file_size' => 0, 'message_id' => null, 'chat_id' => $chatId, 'error' => 'Telegram API: '.$desc];
             }
 
@@ -250,13 +251,22 @@ class HybridMediaService
 
             return ['ok' => false, 'file_id' => null, 'file_size' => 0, 'message_id' => $messageId, 'chat_id' => $chatId, 'error' => 'Respons Telegram tidak memuat objek file.'];
         } catch (Throwable $e) {
-            return ['ok' => false, 'file_id' => null, 'file_size' => 0, 'message_id' => null, 'chat_id' => $chatId, 'error' => 'Koneksi Telegram error: '.$e->getMessage()];
+            return [
+                'ok' => false,
+                'file_id' => null,
+                'file_size' => 0,
+                'message_id' => null,
+                'chat_id' => $chatId,
+                'error' => 'Koneksi Telegram error: '.SecuritySanitizer::friendlyError($e, 'Koneksi ke server Telegram terputus atau timeout.', [$token]),
+            ];
         }
     }
 
     public function testTelegramConnection(?string $token = null, ?string $chatId = null): array
     {
-        $token = trim((string) ($token ?? $this->configService->get('telegram_bot_token', '')));
+        $savedToken = trim((string) $this->configService->get('telegram_bot_token', ''));
+        $tokenInput = trim((string) ($token ?? ''));
+        $token = SecuritySanitizer::isMaskedPlaceholder($tokenInput) ? $savedToken : $tokenInput;
         $chatId = trim((string) ($chatId ?? $this->configService->get('telegram_chat_id', '')));
 
         if ($token === '' || $chatId === '') {
@@ -274,12 +284,43 @@ class HybridMediaService
                 return ['ok' => true, 'message' => 'Pesan uji coba berhasil terkirim ke Telegram!'];
             }
 
+            $desc = SecuritySanitizer::maskSensitive((string) ($resp->json('description') ?? $resp->status()), [$token]);
+
             return [
                 'ok' => false,
-                'message' => 'Gagal terhubung ke Telegram: '.($resp->json('description') ?? $resp->status()),
+                'message' => 'Gagal terhubung ke Telegram: '.$desc,
             ];
         } catch (Throwable $e) {
-            return ['ok' => false, 'message' => 'Koneksi error: '.$e->getMessage()];
+            return [
+                'ok' => false,
+                'message' => 'Koneksi error: '.SecuritySanitizer::friendlyError($e, 'Tidak dapat menghubungi server Telegram saat ini.', [$token]),
+            ];
+        }
+    }
+
+    /**
+     * Kirim pesan teks ringan ke grup/chat Telegram operasional (aman & non-blocking).
+     */
+    public function sendTelegramText(string $text, string $parseMode = 'HTML'): bool
+    {
+        $token = trim((string) $this->configService->get('telegram_bot_token', ''));
+        $chatId = trim((string) $this->configService->get('telegram_chat_id', ''));
+
+        if ($token === '' || $chatId === '' || trim($text) === '') {
+            return false;
+        }
+
+        try {
+            $resp = Http::timeout(8)->post("https://api.telegram.org/bot{$token}/sendMessage", [
+                'chat_id' => $chatId,
+                'text' => $text,
+                'parse_mode' => $parseMode,
+                'disable_web_page_preview' => true,
+            ]);
+
+            return $resp->successful() && ($resp->json('ok') === true);
+        } catch (Throwable) {
+            return false;
         }
     }
 

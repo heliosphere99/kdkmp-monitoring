@@ -73,6 +73,13 @@ class SettingsController extends Controller
         $allowed = array_keys(DynamicConfigService::defaults());
         $filtered = array_intersect_key($keys, array_flip($allowed));
 
+        // Pertahankan kredensial sensitif jika form dikirim kosong atau berisi placeholder masker
+        foreach (['telegram_bot_token', 'smtp_password'] as $secretKey) {
+            if (array_key_exists($secretKey, $filtered) && \App\Services\SecuritySanitizer::isMaskedPlaceholder((string) $filtered[$secretKey])) {
+                unset($filtered[$secretKey]);
+            }
+        }
+
         if ($request->has('maintenance_toggle_present')) {
             $filtered['maintenance_mode'] = $request->boolean('settings.maintenance_mode') ? '1' : '0';
         }
@@ -381,7 +388,8 @@ class SettingsController extends Controller
             });
             return back()->with('success', "Email uji coba berhasil dikirim ke {$request->test_email}.");
         } catch (Throwable $e) {
-            return back()->with('error', 'Gagal mengirim email SMTP: '.$e->getMessage());
+            $secret = (string) $configService->get('smtp_password', '');
+            return back()->with('error', 'Gagal mengirim email SMTP: '.\App\Services\SecuritySanitizer::friendlyError($e, 'Koneksi atau autentikasi server SMTP gagal.', [$secret]));
         }
     }
 
@@ -407,7 +415,7 @@ class SettingsController extends Controller
             $counts = $backup->restoreDatabaseJson($content);
             return back()->with('success', 'Restore database JSON berhasil! Total tabel dipulihkan: '.count($counts));
         } catch (Throwable $e) {
-            return back()->with('error', 'Gagal restore JSON: '.$e->getMessage());
+            return back()->with('error', 'Gagal restore JSON: '.\App\Services\SecuritySanitizer::friendlyError($e, 'Format file backup JSON tidak valid atau gagal dipulihkan.'));
         }
     }
 

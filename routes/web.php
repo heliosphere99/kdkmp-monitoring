@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\AiIdentityScanController;
 use App\Http\Controllers\AppUpdateController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
@@ -8,11 +9,13 @@ use App\Http\Controllers\CalendarController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\ExternalReportController;
+use App\Http\Controllers\GeminiSettingsController;
 use App\Http\Controllers\GuestBookController;
 use App\Http\Controllers\GuideController;
 use App\Http\Controllers\InstallController;
 use App\Http\Controllers\KopSuratController;
 use App\Http\Controllers\LetterController;
+use App\Http\Controllers\MasterAiProductController;
 use App\Http\Controllers\MasterDataController;
 use App\Http\Controllers\MasterImportExportController;
 use App\Http\Controllers\MasterKtpKkScanController;
@@ -79,17 +82,20 @@ Route::get('/maintenance-bypass/{token}', [AuthController::class, 'maintenanceBy
 // Autentikasi (Tanpa /register publik)
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->name('login.post');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:15,1')->name('login.post');
     Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
-    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->name('password.email');
+    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->middleware('throttle:10,1')->name('password.email');
     Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('password.update');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1')->name('password.update');
 });
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::post('/ai/scan-ktp-kk', [AiIdentityScanController::class, 'scan'])->middleware('throttle:30,1')->name('ai.scan-ktp-kk');
     Route::post('/session/heartbeat', [AuthController::class, 'heartbeat'])->name('session.heartbeat');
     Route::post('/session/{userSession}/force-logout', [AuthController::class, 'forceLogoutSession'])->name('session.force-logout');
+    // Quick Customer dari modul Penjualan atau Master Konsumen (guard gabungan di controller)
+    Route::post('/master/konsumen', [MasterDataController::class, 'storeCustomer'])->name('master.konsumen.store');
 
     // Eksklusif Manajer: Log Aktivitas & Audit Sesi User + Cetak PDF
     Route::middleware('manager')->prefix('log-aktivitas')->group(function () {
@@ -118,6 +124,9 @@ Route::middleware('auth')->group(function () {
     Route::prefix('panduan')->group(function () {
         Route::get('/', [GuideController::class, 'index'])->name('panduan.index');
         Route::get('/cetak-pdf', [GuideController::class, 'exportPdf'])->name('panduan.pdf');
+        Route::get('/gemini-ai', [GuideController::class, 'geminiGuide'])
+            ->middleware('manager')
+            ->name('panduan.gemini');
     });
 
     // Absensi GPS & Papan Kehadiran
@@ -140,8 +149,12 @@ Route::middleware('auth')->group(function () {
     Route::prefix('master')->middleware('module:master,can_view')->group(function () {
         Route::get('/', [MasterDataController::class, 'index'])->name('master.index');
         Route::match(['get', 'post'], '/produk/label-rak', [MasterDataController::class, 'shelfLabels'])->name('master.produk.label-rak');
+        Route::post('/produk/scan-ai', [MasterAiProductController::class, 'scan'])->middleware(['module:master,can_create', 'throttle:30,1'])->name('master.produk.scan-ai');
+        Route::post('/produk/scan-ai/commit', [MasterAiProductController::class, 'commit'])->middleware(['module:master,can_create', 'throttle:30,1'])->name('master.produk.scan-ai.commit');
         Route::post('/produk', [MasterDataController::class, 'storeProduct'])->middleware('module:master,can_create')->name('master.produk.store');
+        Route::post('/produk/bulk-destroy', [MasterDataController::class, 'bulkDestroyProducts'])->middleware('module:master,can_delete')->name('master.produk.bulk-destroy');
         Route::put('/produk/{product}', [MasterDataController::class, 'updateProduct'])->middleware('module:master,can_edit')->name('master.produk.update');
+        Route::post('/produk/{product}/koreksi-stok', [MasterDataController::class, 'adjustProductStock'])->middleware('module:master,can_edit')->name('master.produk.koreksi-stok');
         Route::delete('/produk/{product}', [MasterDataController::class, 'destroyProduct'])->middleware('module:master,can_delete')->name('master.produk.destroy');
 
         Route::post('/satuan', [MasterDataController::class, 'storeUnit'])->middleware('module:master,can_create')->name('master.satuan.store');
@@ -152,14 +165,14 @@ Route::middleware('auth')->group(function () {
         Route::put('/penyalur/{supplier}', [MasterDataController::class, 'updateSupplier'])->middleware('module:master,can_edit')->name('master.penyalur.update');
         Route::delete('/penyalur/{supplier}', [MasterDataController::class, 'destroySupplier'])->middleware('module:master,can_delete')->name('master.penyalur.destroy');
 
-        Route::post('/konsumen', [MasterDataController::class, 'storeCustomer'])->name('master.konsumen.store');
         Route::get('/konsumen/cetak', [MasterDataController::class, 'printCustomersA4'])->middleware('module:master,can_export')->name('master.konsumen.print');
-        Route::post('/konsumen/scan-parse', [MasterKtpKkScanController::class, 'parseAndMatch'])->middleware('module:master,can_create')->name('master.konsumen.scan.parse');
-        Route::post('/konsumen/scan-match', [MasterKtpKkScanController::class, 'matchSingle'])->middleware('module:master,can_create')->name('master.konsumen.scan.match');
+        Route::post('/konsumen/scan-parse', [MasterKtpKkScanController::class, 'parseAndMatch'])->middleware(['module:master,can_create', 'throttle:30,1'])->name('master.konsumen.scan.parse');
+        Route::post('/konsumen/scan-match', [MasterKtpKkScanController::class, 'matchSingle'])->middleware(['module:master,can_create', 'throttle:60,1'])->name('master.konsumen.scan.match');
         Route::post('/konsumen/scan-save', [MasterKtpKkScanController::class, 'saveSingle'])->middleware('module:master,can_create')->name('master.konsumen.scan.save');
+        Route::post('/konsumen/bulk-destroy', [MasterDataController::class, 'bulkDestroyCustomers'])->middleware('module:master,can_delete')->name('master.konsumen.bulk-destroy');
         Route::put('/konsumen/{customer}', [MasterDataController::class, 'updateCustomer'])->middleware('module:master,can_edit')->name('master.konsumen.update');
         Route::delete('/konsumen/{customer}', [MasterDataController::class, 'destroyCustomer'])->middleware('module:master,can_delete')->name('master.konsumen.destroy');
-        Route::post('/konsumen/{customer}/reveal', [MasterDataController::class, 'revealCustomerSensitive'])->name('master.konsumen.reveal');
+        Route::post('/konsumen/{customer}/reveal', [MasterDataController::class, 'revealCustomerSensitive'])->middleware('throttle:30,1')->name('master.konsumen.reveal');
 
         Route::post('/pembayaran', [MasterDataController::class, 'storePaymentMethod'])->middleware('module:master,can_create')->name('master.pembayaran.store');
         Route::put('/pembayaran/{paymentMethod}', [MasterDataController::class, 'updatePaymentMethod'])->middleware('module:master,can_edit')->name('master.pembayaran.update');
@@ -235,6 +248,7 @@ Route::middleware('auth')->group(function () {
     // Penjualan, Tutup Shift & Setoran Agrinas
     Route::prefix('penjualan')->middleware('module:penjualan,can_view')->group(function () {
         Route::get('/', [SalesController::class, 'index'])->name('penjualan.index');
+        Route::post('/scan-struk-ai', [SalesController::class, 'scanReceiptAi'])->middleware(['module:penjualan,can_create', 'throttle:30,1'])->name('penjualan.scan-struk-ai');
         Route::post('/', [SalesController::class, 'storeSale'])->middleware('module:penjualan,can_create')->name('penjualan.store');
         Route::put('/{sale}', [SalesController::class, 'updateSale'])->middleware('module:penjualan,can_edit')->name('penjualan.update');
         Route::delete('/{sale}', [SalesController::class, 'destroySale'])->middleware('module:penjualan,can_delete')->name('penjualan.destroy');
@@ -473,6 +487,16 @@ Route::middleware('auth')->group(function () {
 
         // Eksklusif Manajer: Pembaruan Aplikasi via Paket ZIP & Cek Storage/Telegram
         Route::middleware('manager')->group(function () {
+            Route::prefix('gemini-ai')->name('pengaturan.gemini-ai.')->group(function () {
+                Route::get('/', [GeminiSettingsController::class, 'index'])->name('index');
+                Route::post('/', [GeminiSettingsController::class, 'save'])->name('save');
+                Route::post('/reveal', [GeminiSettingsController::class, 'revealKey'])->middleware('throttle:15,1')->name('reveal');
+                Route::delete('/key', [GeminiSettingsController::class, 'deleteKey'])->name('delete-key');
+                Route::post('/models', [GeminiSettingsController::class, 'syncModels'])->middleware('throttle:15,1')->name('models');
+                Route::post('/test', [GeminiSettingsController::class, 'testConnection'])->middleware('throttle:15,1')->name('test');
+                Route::post('/reactivate', [GeminiSettingsController::class, 'reactivate'])->name('reactivate');
+            });
+
             Route::get('/update-app', [AppUpdateController::class, 'index'])->name('pengaturan.update-app.index');
             Route::post('/update-app', [AppUpdateController::class, 'store'])->name('pengaturan.update-app.store');
 

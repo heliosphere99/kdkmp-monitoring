@@ -97,6 +97,15 @@ class DynamicConfigService
             'portal_show_pengurus' => '1',
             'portal_show_karyawan' => '1',
             'portal_feedback_notify_telegram' => '0',
+            'gemini_api_key' => '',
+            'gemini_model' => 'gemini-2.5-flash',
+            'ai_enabled' => '0',
+            'ai_quota_exhausted_until' => '',
+            'ai_daily_request_count' => '0',
+            'ai_daily_request_date' => '',
+            'ai_daily_request_limit' => '1000',
+            'gemini_models_cache' => '[]',
+            'ai_usage_logs' => '{}',
         ];
     }
 
@@ -360,6 +369,104 @@ class DynamicConfigService
             'is_google' => $isGoogle,
             'stack' => $found['stack'],
             'google_url' => $googleUrl,
+        ];
+    }
+
+    /**
+     * Normalisasi nama desa/kelurahan atau kecamatan agar akurat dibandingkan antar penulisan KTP & Pengaturan.
+     */
+    public static function normalizeRegionName(?string $value): string
+    {
+        $str = mb_strtolower(trim((string) $value), 'UTF-8');
+        if ($str === '' || $str === '-') {
+            return '';
+        }
+
+        $str = preg_replace('/\b(desa|ds|kelurahan|kel|kecamatan|kec|kel\/desa)\b/iu', ' ', $str) ?? $str;
+        $str = preg_replace('/[^a-z0-9\s]/iu', ' ', $str) ?? $str;
+        $str = preg_replace('/\s+/', ' ', $str) ?? $str;
+
+        return trim($str);
+    }
+
+    /**
+     * Pengecekan silang wilayah KTP/KK terhadap Desa & Kecamatan koperasi di Pengaturan.
+     * Mengembalikan rekomendasi asal_wilayah ('Warga Desa', 'Luar Desa', atau '' bila tidak bisa dipastikan).
+     *
+     * @return array{
+     *   asal_wilayah: string,
+     *   matched: ?bool,
+     *   status_code: string,
+     *   badge_message: string,
+     *   short_badge: string,
+     *   coop_desa: string,
+     *   coop_kecamatan: string,
+     *   ktp_desa: string,
+     *   ktp_kecamatan: string
+     * }
+     */
+    public function checkKtpWilayahDesa(?string $ktpKelDesa, ?string $ktpKecamatan = null): array
+    {
+        $coopDesaRaw = trim((string) $this->get('gerai_kelurahan_nama', ''));
+        $coopKecRaw = trim((string) $this->get('gerai_kecamatan_nama', ''));
+        $ktpDesaRaw = trim((string) $ktpKelDesa);
+        $ktpKecRaw = trim((string) $ktpKecamatan);
+
+        $coopDesaNorm = self::normalizeRegionName($coopDesaRaw);
+        $coopKecNorm = self::normalizeRegionName($coopKecRaw);
+        $ktpDesaNorm = self::normalizeRegionName($ktpDesaRaw);
+        $ktpKecNorm = self::normalizeRegionName($ktpKecRaw);
+
+        if ($ktpDesaNorm === '' || $coopDesaNorm === '') {
+            return [
+                'asal_wilayah' => '',
+                'matched' => null,
+                'status_code' => 'unknown',
+                'badge_message' => '',
+                'short_badge' => '',
+                'coop_desa' => $coopDesaRaw,
+                'coop_kecamatan' => $coopKecRaw,
+                'ktp_desa' => $ktpDesaRaw,
+                'ktp_kecamatan' => $ktpKecRaw,
+            ];
+        }
+
+        $desaMatch = $ktpDesaNorm === $coopDesaNorm;
+        $kecBothPresent = $coopKecNorm !== '' && $ktpKecNorm !== '';
+        $kecMatch = ! $kecBothPresent || $ktpKecNorm === $coopKecNorm;
+
+        $ktpDesaTitle = mb_convert_case(mb_strtolower($ktpDesaRaw, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+        $coopDesaTitle = mb_convert_case(mb_strtolower($coopDesaRaw, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+        $ktpKecTitle = $ktpKecRaw !== '' ? mb_convert_case(mb_strtolower($ktpKecRaw, 'UTF-8'), MB_CASE_TITLE, 'UTF-8') : '';
+
+        if ($desaMatch && $kecMatch) {
+            return [
+                'asal_wilayah' => 'Warga Desa',
+                'matched' => true,
+                'status_code' => 'same_village',
+                'badge_message' => '✅ Cocok dengan wilayah koperasi — otomatis dipilih sebagai Warga Desa',
+                'short_badge' => "✅ Warga Desa {$coopDesaTitle}",
+                'coop_desa' => $coopDesaRaw,
+                'coop_kecamatan' => $coopKecRaw,
+                'ktp_desa' => $ktpDesaRaw,
+                'ktp_kecamatan' => $ktpKecRaw,
+            ];
+        }
+
+        $ktpLocationLabel = ($desaMatch && $kecBothPresent && ! $kecMatch && $ktpKecTitle !== '')
+            ? "{$ktpDesaTitle}, Kec. {$ktpKecTitle}"
+            : $ktpDesaTitle;
+
+        return [
+            'asal_wilayah' => 'Luar Desa',
+            'matched' => false,
+            'status_code' => 'outside_village',
+            'badge_message' => "ℹ️ Alamat KTP tercatat di luar desa koperasi ({$ktpLocationLabel}) — otomatis dipilih sebagai Luar Desa",
+            'short_badge' => "ℹ️ Luar Desa — Alamat KTP: {$ktpLocationLabel}",
+            'coop_desa' => $coopDesaRaw,
+            'coop_kecamatan' => $coopKecRaw,
+            'ktp_desa' => $ktpDesaRaw,
+            'ktp_kecamatan' => $ktpKecRaw,
         ];
     }
 }

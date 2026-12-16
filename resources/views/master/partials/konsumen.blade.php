@@ -1,11 +1,42 @@
 <div
     x-data="{
         modalOpen: false,
+        selectedIds: [],
+        pageIds: @js($customers->pluck('id')->map(fn($id) => (int) $id)->values()->all()),
+        get allSelected() {
+            return this.pageIds.length > 0 && this.pageIds.every(id => this.selectedIds.includes(id));
+        },
+        toggleSelectAll() {
+            if (this.allSelected) {
+                this.selectedIds = this.selectedIds.filter(id => !this.pageIds.includes(id));
+            } else {
+                this.selectedIds = Array.from(new Set([...this.selectedIds, ...this.pageIds]));
+            }
+        },
+        submitBulkDelete() {
+            if (this.selectedIds.length === 0) return;
+            const runSubmit = () => this.$refs.bulkDeleteForm.submit();
+            if (window.Swal) {
+                Swal.fire({
+                    title: `Hapus ${this.selectedIds.length} konsumen terpilih?`,
+                    text: 'Konsumen yang masih memiliki Riwayat Penjualan atau Data UMKM Desa otomatis dilindungi & dilewati.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#e11d48',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: 'Ya, Hapus Terpilih',
+                    cancelButtonText: 'Batal',
+                }).then(res => { if (res.isConfirmed) runSubmit(); });
+            } else if (confirm(`Hapus ${this.selectedIds.length} konsumen terpilih?`)) {
+                runSubmit();
+            }
+        },
         detailOpen: false,
         detailData: {},
         editMode: false,
         revealOpen: false,
         revealData: { nama: '', nik: '', kk: '' },
+        wilayahAiNote: null,
         actionUrl: '{{ route('master.konsumen.store') }}',
         openDetail(d) {
             this.detailData = d;
@@ -27,6 +58,7 @@
         },
         openAdd() {
             this.editMode = false;
+            this.wilayahAiNote = null;
             this.actionUrl = '{{ route('master.konsumen.store') }}';
             this.form = {
                 nama_lengkap: '', asal_wilayah: 'Warga Desa', rt: '', rw: '', no_whatsapp: '',
@@ -39,6 +71,7 @@
         },
         openEdit(c) {
             this.editMode = true;
+            this.wilayahAiNote = null;
             this.actionUrl = window.appUrl(`/master/konsumen/${c.id}`);
             this.form = {
                 nama_lengkap: c.nama_lengkap,
@@ -72,6 +105,29 @@
                 this.revealData = { nama, nik: json.nik, kk: json.kk };
                 this.revealOpen = true;
             } catch (e) { window.showToast('error', 'Terjadi kesalahan jaringan.'); }
+        },
+        openAiKtpKkForCustomer() {
+            window.openAiKtpKkModal?.({
+                context: 'customer',
+                docType: 'auto',
+                onSelect: (p) => {
+                    if (p.nama_lengkap) this.form.nama_lengkap = p.nama_lengkap;
+                    const nikClean = p.nik ? String(p.nik).replace(/\D/g, '').slice(0, 16) : '';
+                    const kkClean = p.no_kk ? String(p.no_kk).replace(/\D/g, '').slice(0, 16) : '';
+                    if (nikClean) this.form.nik = nikClean;
+                    if (kkClean) this.form.kk = kkClean;
+                    if (p.no_whatsapp) this.form.no_whatsapp = p.no_whatsapp;
+                    if (p.rt) this.form.rt = this.padRtRw(p.rt);
+                    if (p.rw) this.form.rw = this.padRtRw(p.rw);
+                    const autoStatus = p.detected_asal_wilayah || p.wilayah_check?.asal_wilayah || '';
+                    if (autoStatus === 'Warga Desa' || autoStatus === 'Luar Desa') {
+                        this.form.asal_wilayah = autoStatus;
+                    }
+                    this.wilayahAiNote = (p.wilayah_check && p.wilayah_check.badge_message) ? p.wilayah_check : null;
+                    const addr = [p.alamat, p.kel_desa ? 'Desa/Kel. ' + p.kel_desa : '', p.kecamatan ? 'Kec. ' + p.kecamatan : ''].filter(Boolean).join(', ');
+                    if (addr) this.form.alamat_singkat = addr;
+                }
+            });
         }
     }"
     class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5"
@@ -134,10 +190,53 @@
         </select>
     </form>
 
+    @if(session('bulk_delete_report.module') === 'konsumen')
+        @php $rep = session('bulk_delete_report'); @endphp
+        <div class="mb-4 rounded-xl border {{ ($rep['skipped_count'] ?? 0) > 0 ? 'border-amber-300 bg-amber-50/90 text-amber-950' : 'border-emerald-300 bg-emerald-50 text-emerald-950' }} p-3.5 text-xs space-y-1.5">
+            <div class="font-extrabold">
+                Ringkasan Hapus Massal Konsumen: {{ $rep['deleted_count'] ?? 0 }} berhasil dihapus, {{ $rep['skipped_count'] ?? 0 }} dilewati (dilindungi).
+            </div>
+            @if(!empty($rep['skipped']))
+                <ul class="list-disc pl-5 space-y-0.5 text-[11px] font-medium">
+                    @foreach($rep['skipped'] as $skipReason)
+                        <li>{{ $skipReason }}</li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    @endif
+
+    @if(kdkmp_can('master', 'can_delete'))
+        <form x-ref="bulkDeleteForm" action="{{ route('master.konsumen.bulk-destroy') }}" method="POST" class="hidden">
+            @csrf
+            <template x-for="id in selectedIds" :key="'bulk-c-' + id">
+                <input type="hidden" name="ids[]" :value="id">
+            </template>
+        </form>
+        <div x-show="selectedIds.length > 0" x-cloak class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs">
+            <div class="font-bold text-rose-900">
+                <span x-text="selectedIds.length"></span> konsumen dipilih
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" @click="selectedIds = []" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer">
+                    Batal Pilih
+                </button>
+                <button type="button" @click="submitBulkDelete()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-xs cursor-pointer">
+                    🗑️ Hapus Terpilih (<span x-text="selectedIds.length"></span>)
+                </button>
+            </div>
+        </div>
+    @endif
+
     <div class="overflow-x-auto rounded-xl border border-slate-200">
         <table class="w-full text-xs simkop-table">
             <thead>
                 <tr>
+                    @if(kdkmp_can('master', 'can_delete'))
+                        <th class="px-3 py-3 text-center w-9">
+                            <input type="checkbox" :checked="allSelected" @change="toggleSelectAll()" title="Pilih Semua" aria-label="Pilih Semua Konsumen" class="rounded border-slate-300 text-[#134E5E] focus:ring-[#134E5E] cursor-pointer">
+                        </th>
+                    @endif
                     <th class="px-3 py-3 text-center w-10">No</th>
                     <x-sort-th column="nama_lengkap" label="Nama Lengkap" />
                     <x-sort-th column="asal_wilayah" label="Wilayah" />
@@ -175,6 +274,11 @@
                         ];
                     @endphp
                     <tr>
+                        @if(kdkmp_can('master', 'can_delete'))
+                            <td class="px-3 py-2.5 text-center">
+                                <input type="checkbox" :value="{{ (int) $c->id }}" x-model.number="selectedIds" aria-label="Pilih konsumen {{ $c->nama_lengkap }}" class="rounded border-slate-300 text-[#134E5E] focus:ring-[#134E5E] cursor-pointer">
+                            </td>
+                        @endif
                         <td class="px-3 py-2.5 text-center">{{ $customers->firstItem() + $i }}</td>
                         <td class="px-3.5 py-2.5">
                             <div class="font-bold text-slate-800">{{ $c->nama_lengkap }}</div>
@@ -219,16 +323,20 @@
                         <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <div class="inline-flex items-center gap-1">
                                 <button type="button" @click='openDetail(@json($cDetail))' title="Detail Konsumen / Anggota" aria-label="Detail Konsumen / Anggota" class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"><x-action-icon name="detail" /></button>
-                                <button type="button" @click='openEdit(@json($c))' title="Edit Konsumen / Anggota" aria-label="Edit Konsumen / Anggota" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
-                                <form action="{{ route('master.konsumen.destroy', $c) }}" method="POST" data-confirm="Hapus data konsumen {{ $c->nama_lengkap }}?">
-                                    @csrf @method('DELETE')
-                                    <button type="submit" title="Hapus Konsumen / Anggota" aria-label="Hapus Konsumen / Anggota" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
-                                </form>
+                                @if(kdkmp_can('master', 'can_edit'))
+                                    <button type="button" @click='openEdit(@json($c))' title="Edit Konsumen / Anggota" aria-label="Edit Konsumen / Anggota" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
+                                @endif
+                                @if(kdkmp_can('master', 'can_delete'))
+                                    <form action="{{ route('master.konsumen.destroy', $c) }}" method="POST" data-confirm="Hapus data konsumen {{ $c->nama_lengkap }}?">
+                                        @csrf @method('DELETE')
+                                        <button type="submit" title="Hapus Konsumen / Anggota" aria-label="Hapus Konsumen / Anggota" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
+                                    </form>
+                                @endif
                             </div>
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="py-8 text-center text-slate-400">Belum ada data konsumen.</td></tr>
+                    <tr><td colspan="{{ kdkmp_can('master', 'can_delete') ? 7 : 6 }}" class="py-8 text-center text-slate-400">Belum ada data konsumen.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -240,7 +348,14 @@
         <div @click.outside="modalOpen=false" class="bg-white rounded-3xl max-w-2xl w-full p-6 my-8 max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between pb-3 border-b border-slate-100 gap-2">
                 <h3 class="font-extrabold text-base text-[#134E5E]" x-text="editMode ? 'Edit Konsumen / Anggota' : 'Tambah Konsumen / Anggota'"></h3>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    @if(kdkmp_ai_enabled())
+                        <button type="button" @click="openAiKtpKkForCustomer()"
+                                class="inline-flex items-center gap-1 px-3 py-1 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold cursor-pointer">
+                            <span>🪪 Scan KTP / KK (AI)</span>
+                            <span class="px-1 py-0.5 rounded bg-amber-200/80 text-amber-950 font-mono text-[9px] font-bold">{{ kdkmp_ai_model() }}</span>
+                        </button>
+                    @endif
                     <button x-show="!editMode" type="button" @click="modalOpen=false; $dispatch('open-ktp-kk-scan')"
                             class="px-3 py-1 rounded-xl border border-sky-600 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-bold cursor-pointer">
                         📷 Scan KTP / KK
@@ -264,6 +379,11 @@
                             <option value="Warga Desa">Warga Desa</option>
                             <option value="Luar Desa">Luar Desa</option>
                         </select>
+                        <template x-if="wilayahAiNote && wilayahAiNote.badge_message">
+                            <div class="mt-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-bold border leading-snug"
+                                 :class="wilayahAiNote.matched ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'"
+                                 x-text="wilayahAiNote.badge_message"></div>
+                        </template>
                     </div>
                     <div>
                         <label class="block text-xs font-bold mb-1">No. WhatsApp</label>

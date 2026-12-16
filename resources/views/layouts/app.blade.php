@@ -14,6 +14,7 @@
         }
     } catch (\Throwable) {}
     $portalMenuOpen = request()->is('portal*');
+    $panduanMenuOpen = request()->is('panduan*');
     $portalSubMenus = [
         ['label' => 'Banner Beranda', 'route' => 'portal.banners.index', 'pattern' => 'portal/banner*'],
         ['label' => 'Artikel Publik', 'route' => 'portal.articles.index', 'pattern' => 'portal/artikel*'],
@@ -51,7 +52,6 @@
         ['key' => 'analisis_tiktok', 'label' => 'Analisis TikTok', 'route' => 'analisis-tiktok.index', 'pattern' => 'analisis-tiktok*', 'icon' => 'M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z'],
         ['key' => 'log_aktivitas', 'label' => 'Log Aktivitas User', 'route' => 'log-aktivitas.index', 'pattern' => 'log-aktivitas*', 'manager_only' => true, 'icon' => 'M9 12h6m-6 4h6m-7 5h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z'],
         ['key' => 'pengaturan', 'label' => 'Master Pengaturan', 'route' => 'pengaturan.index', 'pattern' => 'pengaturan*', 'icon' => 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z'],
-        ['key' => 'panduan', 'label' => 'Panduan Penggunaan', 'route' => 'panduan.index', 'pattern' => 'panduan*', 'always_visible' => true, 'icon' => 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253'],
     ];
 @endphp
 <!DOCTYPE html>
@@ -148,6 +148,9 @@
     <x-toast />
     <x-confirm-modal />
     <x-image-lightbox />
+    @if(kdkmp_ai_enabled())
+        @include('components.ai-ktp-kk-scanner')
+    @endif
 
     <!-- Top Header -->
     <header class="sticky top-0 z-30 bg-[#F4F7F6]/90 backdrop-blur-md border-b border-slate-200/70">
@@ -382,6 +385,60 @@
                                 @endforeach
                             </div>
                         </div>
+                    @endif
+
+                    @if($user?->isManager())
+                        <div x-data="{ open: {{ $panduanMenuOpen ? 'true' : 'false' }} }" class="pt-0.5">
+                            <button
+                                type="button"
+                                @click="open = !open"
+                                class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition cursor-pointer {{ $panduanMenuOpen ? 'bg-white/15 text-white font-bold' : 'text-white/90 hover:bg-white/10 hover:text-white' }}"
+                            >
+                                <span class="flex items-center gap-3 min-w-0">
+                                    <svg class="w-4 h-4 flex-shrink-0 {{ $panduanMenuOpen ? 'text-emerald-300' : 'text-white/80' }}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                                    </svg>
+                                    <span class="truncate">Panduan Penggunaan</span>
+                                </span>
+                                <svg class="w-3.5 h-3.5 transition-transform shrink-0" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+
+                            <div x-show="open" @unless($panduanMenuOpen) x-cloak @endunless class="mt-1 ml-3 pl-2.5 border-l border-white/20 space-y-0.5">
+                                @php
+                                    $sopActive = request()->routeIs('panduan.index', 'panduan.pdf');
+                                    $geminiGuideActive = request()->routeIs('panduan.gemini');
+                                @endphp
+                                <a
+                                    href="{{ route('panduan.index') }}"
+                                    @if($sopActive) aria-current="page" data-sidebar-active="1" @endif
+                                    @click="if (window.innerWidth < 1024) sidebarOpen = false"
+                                    class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[12px] transition {{ $sopActive ? 'bg-white text-[#134E5E] font-bold shadow-xs' : 'text-white/85 hover:bg-white/10 hover:text-white' }}"
+                                >
+                                    <span class="truncate">SOP &amp; Buku Panduan</span>
+                                </a>
+                                <a
+                                    href="{{ route('panduan.gemini') }}"
+                                    @if($geminiGuideActive) aria-current="page" data-sidebar-active="1" @endif
+                                    @click="if (window.innerWidth < 1024) sidebarOpen = false"
+                                    class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[12px] transition {{ $geminiGuideActive ? 'bg-white text-[#134E5E] font-bold shadow-xs' : 'text-white/85 hover:bg-white/10 hover:text-white' }}"
+                                >
+                                    <span class="truncate">Panduan API Gemini AI (Gratis)</span>
+                                </a>
+                            </div>
+                        </div>
+                    @else
+                        @php $active = request()->is('panduan*'); @endphp
+                        <a
+                            href="{{ route('panduan.index') }}"
+                            @if($active) aria-current="page" data-sidebar-active="1" @endif
+                            @click="if (window.innerWidth < 1024) sidebarOpen = false"
+                            class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition {{ $active ? 'bg-white text-[#134E5E] font-bold shadow-sm' : 'text-white/90 hover:bg-white/10 hover:text-white' }}"
+                        >
+                            <svg class="w-4 h-4 flex-shrink-0 {{ $active ? 'text-[#16A34A]' : 'text-white/80' }}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                            </svg>
+                            <span class="truncate">Panduan Penggunaan</span>
+                        </a>
                     @endif
                 </nav>
 
