@@ -12,7 +12,7 @@
 
     <div class="text-center mb-4">
         <div class="text-sm font-black tracking-wide uppercase text-slate-900">
-            BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI {{ strtoupper($geraiName) }}
+            BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI {{ strtoupper($geraiName) }} (v1.8.0)
         </div>
         <div class="text-[11px] text-slate-600 mt-0.5">
             Dicetak: {{ $printedAt }} oleh <strong>{{ $printedBy }}</strong>
@@ -26,12 +26,12 @@
         </div>
         <ul class="list-disc pl-4 space-y-0.5">
             <li><strong>Harga Produk Harian:</strong> Sebelum input penjualan, pastikan harga jual &amp; beli di <em>Master Produk</em> sama persis dengan harga aplikasi POS utama / aplikasi eksternal (iPubers, Pertamina) pada hari transaksi tersebut.</li>
-            <li><strong>Qty, Tanggal &amp; Kanal Bayar:</strong> Wajib sama dengan nota POS utama pada tanggal yang sama agar saldo kasir (Close Shift) dan wajib setor harian PT. Agrinas cocok Rp 0 selisih.</li>
-            <li><strong>Koreksi Selisih:</strong> Gunakan tombol <em>Edit / Koreksi Penjualan</em> (ikon pensil di tab Penjualan) untuk menyesuaikan harga satuan/qty nota apabila ada perbedaan setelah tersimpan.</li>
+            <li><strong>Qty, Tanggal &amp; Kanal Bayar:</strong> Wajib sama dengan nota POS utama pada tanggal yang sama agar rekap omzet harian dan wajib setor harian PT. Agrinas (per tanggal transaksi) cocok Rp 0 selisih.</li>
+            <li><strong>Koreksi Selisih:</strong> Gunakan tombol <em>Edit / Koreksi Penjualan</em> (ikon pensil di tab Penjualan) atau ubah langsung Harga Satuan saat input manual / Scan Struk AI (tanpa menimpa harga master).</li>
         </ul>
     </div>
 
-    {{-- Bab 1 s/d Bab 6 --}}
+    {{-- Bab 1 s/d Bab 8 --}}
     <div class="space-y-4">
         @foreach($sections as $sec)
             <div class="border border-slate-300 rounded-xl p-3">

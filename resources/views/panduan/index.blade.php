@@ -27,16 +27,29 @@
     <!-- Header & Tombol Cetak PDF -->
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div class="space-y-1">
-            <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-teal-50 text-[#134E5E] border border-teal-200 text-[11px] font-bold">
-                📘 SOP &amp; Buku Panduan Resmi Operasional
+            <div class="inline-flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-teal-50 text-[#134E5E] border border-teal-200 text-[11px] font-bold">
+                    📘 SOP &amp; Buku Panduan Resmi Operasional
+                </span>
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold">
+                    Edisi Terbaru v1.8.0
+                </span>
             </div>
             <h1 class="text-xl font-extrabold text-[#134E5E]">Cara Penggunaan Aplikasi {{ $geraiName }}</h1>
             <p class="text-xs text-slate-600 max-w-3xl">
-                Panduan lengkap penggunaan sistem pendamping pelaporan agar seluruh pencatatan stok, transaksi harian, rekap Agrinas/UMKM, subsidi, hingga tutup shift tersusun rapi dan <strong>nol selisih</strong>.
+                Panduan lengkap penggunaan sistem pendamping pelaporan agar seluruh pencatatan stok, transaksi harian (manual maupun Scan AI), rekap Agrinas harian, UMKM, catatan KaTeX, portal publik, &amp; keamanan data tersusun rapi dan <strong>nol selisih</strong>.
             </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            @if(auth()->user()?->isManager())
+                <a
+                    href="{{ route('panduan.gemini') }}"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold shadow-2xs transition"
+                >
+                    <span>🤖 Panduan Setup API Key Gemini</span>
+                </a>
+            @endif
             <a
                 href="{{ route('panduan.pdf') }}"
                 target="_blank"
@@ -61,7 +74,7 @@
                 <ul class="list-disc pl-5 space-y-1 font-medium">
                     <li><strong>Harga Jual &amp; Harga Beli di Master Produk</strong> sudah diperbarui mengikuti <strong>harga yang berlaku di aplikasi POS utama / iPubers / Pertamina pada hari transaksi tersebut</strong> sebelum kasir menginput penjualan.</li>
                     <li><strong>Qty, Tanggal Nota, &amp; Metode Bayar (Tunai vs Non-Tunai/QRIS)</strong> harus sama persis dengan nota POS utama pada hari yang sama.</li>
-                    <li><strong>Jika terjadi perbedaan harga atau qty setelah nota tersimpan:</strong> koreksi melalui <strong>Penjualan → Edit / Koreksi Penjualan (ikon pensil)</strong> agar stok &amp; rekonsiliasi shift terhitung ulang otomatis.</li>
+                    <li><strong>Jika terjadi perbedaan harga atau qty setelah nota tersimpan:</strong> koreksi melalui <strong>Penjualan → Edit / Koreksi Penjualan (ikon pensil)</strong> agar stok &amp; rekap harian Agrinas terhitung ulang otomatis (harga satuan selalu editable tanpa menimpa Master Produk).</li>
                 </ul>
             </div>
         </div>
@@ -75,7 +88,7 @@
                 <input
                     type="text"
                     x-model="q"
-                    placeholder="Ketik kata kunci: harga hari itu, koreksi nota, open shift, STB konversi, iPubers, RT/RW, batch..."
+                    placeholder="Ketik kata kunci: harga hari itu, koreksi nota, scan struk, gemini ai, bulk delete, agrinas harian, backdate, RT/RW..."
                     class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs focus:border-[#134E5E] focus:outline-none"
                 >
             </div>
@@ -169,7 +182,7 @@
     <section id="checklist-harian" class="bg-white rounded-2xl border border-emerald-200 shadow-2xs p-5 space-y-3 scroll-mt-24">
         <div>
             <h2 class="text-base sm:text-lg font-extrabold text-[#134E5E]">✅ Checklist Harian Anti-Selisih (Pagi s/d Tutup Gerai)</h2>
-            <p class="text-xs text-slate-500">Gunakan tabel kontrol ini setiap hari agar omzet POS utama, stok, setoran Agrinas, dan uang fisik laci selalu sinkron.</p>
+            <p class="text-xs text-slate-500">Gunakan tabel kontrol ini setiap hari agar omzet POS utama, stok, setoran Agrinas harian, dan rekap penjualan selalu sinkron.</p>
         </div>
 
         <div class="overflow-x-auto rounded-xl border border-slate-200">

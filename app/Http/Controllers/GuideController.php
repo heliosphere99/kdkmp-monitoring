@@ -84,20 +84,20 @@ class GuideController extends Controller
                         'detail' => 'Sebelum mencatat transaksi penjualan, cek harga yang berlaku di aplikasi POS kasir utama / aplikasi eksternal (iPubers, Merchant Apps Pertamina, dll.) pada hari tersebut. Jika harga hari itu berubah, perbarui harga di Master Produk (/master?tab=produk) TERLEBIH DAHULU sebelum menginput nota POS baru.',
                     ],
                     [
-                        'judul' => 'Qty, Tanggal Transaksi & Kanal Bayar HARUS Sama dengan Nota POS Hari Itu',
-                        'detail' => 'Jangan menggabungkan penjualan lintas tanggal ke dalam 1 nota dan jangan menunda pencatatan ke hari berikutnya tanpa menyesuaikan field Tanggal Transaksi ke tanggal & jam terjadinya nota di POS utama. Kesamaan tanggal dan metode pembayaran (Tunai vs QRIS/Transfer) menentukan akurasi setoran Agrinas dan selisih kasir saat Close Shift.',
+                        'judul' => 'Qty, Tanggal & Jam Transaksi, serta Kanal Bayar HARUS Sama dengan Nota POS Hari Itu',
+                        'detail' => 'Form Penjualan terbuka langsung (tanpa wajib Buka/Tutup Shift) dan mendukung pencatatan tanggal lampau (backdate). Jangan menggabungkan penjualan lintas tanggal ke dalam 1 nota, dan sesuaikan field Tanggal & Jam Transaksi ke waktu asli struk POS utama agar rekap omzet harian & setoran Agrinas per tanggal penjualan (DATE) akurat.',
                     ],
                     [
                         'judul' => 'Cara Koreksi Bila Harga/Qty Sudah Terlanjur Selisih',
-                        'detail' => 'Buka Penjualan -> tab Penjualan & Penyaluran Pupuk -> atur Periode Transaksi sesuai tanggal nota -> klik tombol ikon pensil (Edit / Koreksi Penjualan). Pada mode Edit, Kasir/Manajer dapat mengoreksi harga satuan, qty, metode bayar, dan konsumen; sistem otomatis membalikkan stok lama, menerapkan stok baru, serta menghitung ulang rekap shift.',
+                        'detail' => 'Buka Penjualan -> tab Penjualan & Penyaluran Pupuk -> atur Periode Transaksi sesuai tanggal nota -> klik tombol ikon pensil (Edit / Koreksi Penjualan). Pada mode Edit, petugas dapat mengoreksi harga satuan, qty, No. Invoice Agrinas, metode bayar, dan konsumen; sistem otomatis membalikkan stok lama (matematis murni, boleh minus sementara) dan menghitung ulang rekap harian.',
                     ],
                     [
                         'judul' => 'Satu Acuan Satuan Terkecil POS',
                         'detail' => 'Seluruh stok gudang, stok etalase/jual, STB, rak, dan transaksi POS memakai 1 satuan jual terkecil yang sama dengan POS kasir (misal: Pcs, Sachet, Kg, Sak 5 Kg, Tabung 3 Kg). Gunakan kalkulator konversi bertingkat saat input STB bila faktur distributor masih memakai Dus/Bal/Karton.',
                     ],
                     [
-                        'judul' => 'Perubahan Harga Antar-Hari (Contoh: Hari Ini Rp 45.000 -> Besok Rp 47.000) & Catatan HPP',
-                        'detail' => 'Saat nota disimpan, harga jual pada hari itu dikunci permanen di rincian transaksi (sale_items). Contoh: nota hari ini tersimpan Rp 45.000, lalu besok harga di Master Produk diubah ke Rp 47.000 — maka omzet, struk, riwayat konsumen, dan setoran Agrinas hari ini TETAP Rp 45.000 (tidak ikut berubah), sedangkan penjualan besok memakai Rp 47.000. Catatan khusus: estimasi laba/HPP dihitung memakai harga_beli aktif di Master Produk, dan untuk input susulan nota kemarin saat harga hari ini sudah naik, simpan nota bertanggal kemarin lalu ubah harga satuannya ke Rp 45.000 lewat tombol Edit / Koreksi Penjualan.',
+                        'judul' => 'Perubahan Harga Antar-Hari (Contoh: Rp 45.000 -> Rp 47.000) & Historical Price Snapshot',
+                        'detail' => 'Saat nota disimpan, harga jual pada hari itu dikunci permanen di rincian transaksi (sale_items). Contoh: nota kemarin tersimpan Rp 45.000, lalu hari ini harga Master Produk naik ke Rp 47.000 — maka omzet, struk, riwayat konsumen, dan setoran Agrinas kemarin TETAP Rp 45.000. Untuk input susulan (backdate) maupun koreksi, kolom Harga Satuan selalu dapat diedit langsung (atau diisi via Scan Struk AI) tanpa menimpa harga di Master Produk, disertai penanda kuning bila berbeda dari master saat ini.',
                     ],
                 ],
             ],
@@ -107,25 +107,25 @@ class GuideController extends Controller
                 'title' => 'Persiapan & Pembaruan Master Data (/master)',
                 'badge' => 'FONDASI DATA',
                 'badge_color' => 'teal',
-                'summary' => 'Semua transaksi POS dan STB bersumber dari Master Data agar penamaan, harga harian, penyalur, dan identitas warga seragam.',
+                'summary' => 'Semua transaksi POS dan STB bersumber dari Master Data agar penamaan, harga harian, kategori, penyalur, dan identitas warga seragam.',
                 'route_name' => 'master.index',
                 'route_label' => 'Buka Master Data',
                 'steps' => [
                     [
-                        'judul' => 'Master Produk & Pembaruan Harga Harian',
-                        'detail' => 'Isi SKU, Barcode, Nama Produk, Sumber (AGRINAS atau UMKM), Penyalur, Satuan POS, dan Harga Beli/Harga Jual sesuai harga POS hari itu. Setiap perubahan harga otomatis tercatat pada Riwayat Perubahan Harga. Tersedia Import/Export Excel (.xlsx) 2 tahap dengan preview & Cetak Label Rak A4.',
+                        'judul' => 'Master Produk, Kategori CRUD, Pembaruan Harga & Scan POS (AI)',
+                        'detail' => 'Kelola SKU, Barcode, Kategori Produk (CRUD via tombol Kelola Kategori), Sumber (AGRINAS atau UMKM), Penyalur, Satuan POS, & Harga Beli/Jual. Tersedia Scan Foto Daftar Barang POS (AI) untuk impor massal tanpa stok awal dari foto layar tablet Agrinas, Import/Export Excel (.xlsx) 2 tahap, Cetak Label Rak A4, dan Hapus Massal Aman.',
                     ],
                     [
                         'judul' => 'Master Penyalur & Relasi UMKM Desa',
                         'detail' => 'Daftarkan PT. Agrinas Pangan Nusantara, Agen Pertamina LPG, maupun mitra UMKM lokal di tab Penyalur. UMKM yang sudah didata di menu Data UMKM Desa dapat langsung ditautkan menggunakan Select2 atau tombol Sync ke Penyalur.',
                     ],
                     [
-                        'judul' => 'Master Warga, Anggota Koperasi & Petani e-RDKK',
-                        'detail' => 'Warga Desa wajib memiliki RT & RW format 3 digit standar KTP/Dukcapil (contoh: 001 / 005) agar rekap distribusi subsidi per RT/RW akurat. NIK & No. KK terenkripsi AES-256 (hanya Manajer yang dapat membuka melalui audit log). Tersedia fitur Scan KTP/KK 1-per-1 dengan pencocokan DB serta Import/Export Excel.',
+                        'judul' => 'Master Warga, Scan KTP/KK Wilayah Otomatis & Orphan-Safe Bulk Delete',
+                        'detail' => 'Warga Desa wajib memiliki RT & RW format 3 digit standar KTP/Dukcapil (contoh: 001 / 005). NIK & No. KK terenkripsi AES-256 (hanya Manajer yang dapat membuka via audit log). Scan KTP/KK otomatis mengecek silang wilayah Desa/Kecamatan Pengaturan (Warga Desa vs Luar Desa). Checkbox Hapus Terpilih pada Produk & Konsumen melindungi otomatis item yang masih terhubung Penjualan, STB, Retur, Batch, Mutasi, Rak, Gas, atau UMKM.',
                     ],
                     [
                         'judul' => 'Master Satuan & Kanal Pembayaran',
-                        'detail' => 'Pastikan seluruh satuan POS (Pcs, Kg, Sak, Tabung, Botol, dll.) dan kanal non-tunai (QRIS, Transfer BRI/Mandiri, dll.) aktif sebelum kasir membuka shift.',
+                        'detail' => 'Pastikan seluruh satuan POS (Pcs, Kg, Sak, Tabung, Botol, dll.) dan kanal non-tunai (QRIS, Transfer BRI/Mandiri, dll.) aktif sebelum mencatat transaksi penjualan.',
                     ],
                 ],
             ],
@@ -148,8 +148,8 @@ class GuideController extends Controller
                         'detail' => 'Periksa kondisi fisik barang datang. Isi Qty Baik (otomatis menambah Stok Gudang dan membuat Batch Kedaluwarsa bila punya tanggal ED) dan Qty Rusak (otomatis membuat antrean Retur ke penyalur).',
                     ],
                     [
-                        'judul' => 'Langkah 3: Transfer Stok Gudang -> Stok Jual / Etalase',
-                        'detail' => 'Pada tab Stok di QC & Gudang, lakukan Transfer ke Etalase POS agar saldo Stok Jual bertambah sesuai barang yang dipajang di toko.',
+                        'judul' => 'Langkah 3: Transfer Stok Gudang -> Stok Jual / Etalase & Stok Matematis Murni',
+                        'detail' => 'Pada tab Stok di QC & Gudang, lakukan Transfer ke Etalase POS agar saldo Stok Jual bertambah sesuai barang yang dipajang. Pengurangan stok saat penjualan kini bersifat matematis murni (boleh minus sementara bila nota backdate diinput sebelum STB) agar saldo akhir tetap akurat setelah STB masuk, disertai notifikasi info ringan serta tombol Koreksi Stok (ikon timbangan).',
                     ],
                     [
                         'judul' => 'Langkah 4: Batch Kedaluwarsa (Manual), Rak Display & Riwayat Barang',
@@ -158,48 +158,44 @@ class GuideController extends Controller
                 ],
             ],
             [
-                'id' => 'penjualan-shift-agrinas',
+                'id' => 'penjualan-agrinas',
                 'no' => '4',
-                'title' => 'Alur Kasir Harian: Open Shift -> POS -> Bukti -> Close Shift -> Setoran Agrinas',
+                'title' => 'Alur Penjualan Harian: Input / Scan Struk AI -> Arsip Bukti -> Setoran Agrinas Harian',
                 'badge' => 'ANTI SELISIH KAS',
                 'badge_color' => 'amber',
-                'summary' => 'Siklus transaksi harian dirancang mengikuti 1 hari operasional kasir agar selaras dengan rekap POS utama dan kewajiban setor harian PT. Agrinas.',
+                'summary' => 'Pencatatan penjualan langsung terhubung ke Rekap Penjualan harian tanpa wajib Buka/Tutup Shift, mendukung nota backdate, Scan Struk AI, & rekonsiliasi Setoran Agrinas per tanggal transaksi.',
                 'route_name' => 'penjualan.index',
-                'route_label' => 'Buka Penjualan & Shift',
+                'route_label' => 'Buka Penjualan & Agrinas',
                 'steps' => [
                     [
-                        'judul' => '1. Wajib Open Shift Harian (Konfirmasi SweetAlert2)',
-                        'detail' => 'Di awal hari/sesi kasir, masukkan Modal Awal Kas (Rp) sesuai uang tunai di laci kasir lalu konfirmasi dialog Open Shift. Transaksi penjualan terkunci sebelum Open Shift dilakukan.',
+                        'judul' => '1. Pencatatan Langsung ke Rekap Penjualan & Invoice Terpisah (Tanpa Shift)',
+                        'detail' => 'Begitu menu Penjualan dibuka, petugas langsung dapat mencatat transaksi (baik hari berjalan maupun susulan/backdate dengan mengedit Tanggal & Jam Transaksi). Penomoran internal webapp (INV-YYYYMMDD-XXX) dipisahkan dari kolom opsional No. Invoice Agrinas (mis. CO-131226-...) agar cocok saat rekonsiliasi.',
                     ],
                     [
-                        'judul' => '2. Input Penjualan POS (Samakan dengan POS & Harga Hari Itu)',
-                        'detail' => 'Pilih Konsumen (bisa tambah cepat via + Baru), pilih barang & qty sesuai POS utama, pastikan total tagihan cocok dengan harga hari itu, pilih metode pembayaran (jika Tunai isi nominal diterima atau biarkan kosong untuk Uang Pas). Untuk pupuk bersubsidi isi MT 1/2/3 & foto penyerahan.',
+                        'judul' => '2. Isi Otomatis dari Foto Struk (AI) atau Input Manual (Harga Editable)',
+                        'detail' => 'Jika Gemini AI aktif, klik "🧾 Isi Otomatis dari Foto Struk (AI)" untuk membaca No. Invoice Agrinas (sekaligus cek duplikat), tanggal struk, barang, qty, & harga satuan ke form manual. Petugas tetap wajib mengecek & bisa mengedit harga satuan secara bebas tanpa menimpa harga Master Produk. Untuk pupuk bersubsidi isi MT 1/2/3 & foto penyerahan.',
                     ],
                     [
                         'judul' => '3. Arsip Bukti Aplikasi Luar ke Telegram Cloud (iPubers / Pertamina / QRIS)',
                         'detail' => 'Lampirkan hingga 5 file (Foto otomatis dikompres <= 2 MB atau PDF maks. 5 MB) saat input nota POS atau susulan lewat tab Riwayat Konsumen (ikon klip/plus/mata). Gunakan filter "Belum Ada Bukti" untuk memastikan seluruh transaksi subsidi punya bukti sah.',
                     ],
                     [
-                        'judul' => '4. Cek Grafik & Koreksi Nota Bila Ada Selisih',
-                        'detail' => 'Di tab Riwayat Konsumen tersedia 3 mode grafik tren omzet (Agrinas vs UMKM, Warga Desa vs Luar Desa, dan Subsidi vs Non-Subsidi+UMKM). Di tab Penjualan Barang tersedia Top 7 berdasarkan Omzet, Qty, dan Frekuensi Nota. Bila ditemukan selisih input, koreksi nota lewat tombol Edit di tab Penjualan sebelum Close Shift.',
+                        'judul' => '4. Grafik Analisis Penjualan & Koreksi Nota Bila Ada Selisih',
+                        'detail' => 'Di tab Riwayat Konsumen tersedia 3 mode grafik tren omzet (Agrinas vs UMKM, Warga Desa vs Luar Desa, dan Subsidi vs Non-Subsidi+UMKM). Di tab Penjualan Barang tersedia Top 7 berdasarkan Omzet, Qty, dan Frekuensi Nota. Bila ditemukan selisih input, koreksi nota lewat tombol Edit / Koreksi Penjualan (ikon pensil) atau hapus nota bila ganda.',
                     ],
                     [
-                        'judul' => '5. Proses Close Shift & Kirim Laporan WhatsApp',
-                        'detail' => 'Di akhir hari, buka tab Rekonsiliasi Tutup Shift, hitung uang fisik tunai di laci kasir, masukkan ke Tunai Fisik Laci, lalu periksa dialog konfirmasi SweetAlert2 (Modal Awal + Tunai Sistem vs Uang Fisik = Selisih). Setelah ditutup, kirim laporan lengkap (jumlah nota, nominal, rincian pembayaran, list barang) via tombol Kirim Laporan WA.',
-                    ],
-                    [
-                        'judul' => '6. Setoran Transfer ke Rekening PT. Agrinas',
-                        'detail' => 'Buka tab Bukti Transfer Rekening Agrinas, pilih Shift Harian yang sudah ditutup (sistem otomatis memisahkan omzet tunai wajib setor vs non-tunai), input nominal & referensi transfer, lalu unggah bukti transfer untuk diverifikasi Manajer.',
+                        'judul' => '5. Setoran Transfer ke Rekening PT. Agrinas Per Tanggal Penjualan & Laporan WA',
+                        'detail' => 'Buka tab Bukti Transfer Rekening Agrinas dan pilih Tanggal Penjualan (DATE(tanggal_transaksi)) langsung dari data penjualan (tidak lagi bergantung pada Tutup Shift). Sistem menghitung otomatis Omzet Agrinas Tunai (Wajib Setor), Non-Tunai, Sudah Disetor, & Kurang Setor hari itu, lalu kirim laporan lengkap via tombol Kirim Laporan WA.',
                     ],
                 ],
             ],
             [
                 'id' => 'umkm-arsip-kalender',
                 'no' => '5',
-                'title' => 'UMKM Desa, Operasional, Buku Tamu, Kalender & Surat Menyurat',
+                'title' => 'UMKM Desa, Catatan & Akun, Operasional, Buku Tamu & Surat Menyurat',
                 'badge' => 'KEMITRAAN & ARSIP',
                 'badge_color' => 'sky',
-                'summary' => 'Mendukung pendataan mitra desa, jadwal kegiatan gerai, pengeluaran kas operasional, dan tata naskah resmi ber-Kop Surat.',
+                'summary' => 'Mendukung pendataan mitra desa, brankas catatan rumus KaTeX & akun portal, jadwal kegiatan gerai, kas operasional, dan tata naskah ber-Kop Surat.',
                 'route_name' => 'umkm.index',
                 'route_label' => 'Buka Data UMKM',
                 'steps' => [
@@ -208,22 +204,22 @@ class GuideController extends Controller
                         'detail' => 'Kelola profil UMKM binaan dengan pilihan ambil cepat dari Master Warga, alamat wilayah API Indonesia (Select2), legalitas (NIB/Halal/PIRT/NPWP), hingga 5 foto ke Telegram Cloud, Import/Export Excel, Cetak A4 Landscape, serta sinkronisasi 1 klik ke Master Penyalur.',
                     ],
                     [
-                        'judul' => 'Buku Tamu Publik (/) & Kalender Agenda (/kalender)',
-                        'detail' => 'Tamu eksternal (Kodim, Agrinas, Bulog, Pertamina, Dinas) dapat mengisi Buku Tamu di halaman depan (/) tanpa login. Seluruh jadwal libur, rencana dropping, rapat, STB, penjualan, expired, tamu, dan presensi terangkum otomatis di Kalender Agenda.',
+                        'judul' => 'Catatan & Akun (/catatan-akun) — CKEditor 5, KaTeX & Brankas Password',
+                        'detail' => 'Simpan catatan SOP & rumus matematika dengan editor lengkap (pembatas inline $...$ dan blok $$...$$), upload gambar langsung ke Telegram Cloud (kompres <= 1 MB), brankas kredensial akun portal koperasi terenkripsi + generator password kuat, serta Cetak A4 ber-Kop KDKMP.',
                     ],
                     [
-                        'judul' => 'Pengeluaran Operasional (/operasional), Surat (/surat) & Kop Surat (/kop-surat)',
-                        'detail' => 'Catat pengeluaran kas gerai/voucher Agrinas/dana pribadi (plus status reimburse), arsipkan surat masuk/keluar ke Telegram Cloud, dan atur desain Kop Surat Otomatis (logo kiri/kanan, font, warna aksen, kabupaten/kota tanda tangan) yang dipakai seluruh cetakan A4.',
+                        'judul' => 'Kalender Agenda (/kalender), Operasional (/operasional), Surat & Kop Surat',
+                        'detail' => 'Seluruh jadwal libur, dropping, rapat, STB, penjualan, expired, tamu, dan presensi terangkum di Kalender Agenda. Catat pengeluaran kas gerai/reimburse di Operasional, arsipkan surat di Telegram Cloud, dan atur desain Kop Surat Otomatis (termasuk Kabupaten/Kota tanggal cetak standar "{Kabupaten/Kota}, {d Bulan YYYY}").',
                     ],
                 ],
             ],
             [
                 'id' => 'sdm-laporan-manajer',
                 'no' => '6',
-                'title' => 'SDM, Absensi GPS, Laporan SHU & Administrasi Khusus Manajer',
+                'title' => 'SDM, Absensi GPS, Laporan SHU & Keamanan Khusus Manajer',
                 'badge' => 'MANAJEMEN & AUDIT',
                 'badge_color' => 'indigo',
-                'summary' => 'Pemantauan kehadiran pegawai, pelaporan terpadu bulanan, serta pengamanan data sistem khusus Manajer.',
+                'summary' => 'Pemantauan kehadiran pegawai, pelaporan terpadu bulanan, serta pengamanan data & hardening sistem khusus Manajer.',
                 'route_name' => 'laporan.index',
                 'route_label' => 'Buka Laporan & SHU',
                 'steps' => [
@@ -233,11 +229,11 @@ class GuideController extends Controller
                     ],
                     [
                         'judul' => 'Laporan Terpadu & SHU (/laporan) + Analisis TikTok (/analisis-tiktok)',
-                        'detail' => 'Menyajikan laporan Keuangan & SHU, Peringkat Konsumen, Sebaran Barang Subsidi (termasuk grafik harian/bulanan & verifikasi Warga Desa), Pupuk e-RDKK, Stok & Expired, serta Rekap SDM, lengkap dengan Preview Cetak A4 dan Export Excel.',
+                        'detail' => 'Menyajikan laporan Keuangan & SHU, Peringkat Konsumen, Sebaran Barang Subsidi (termasuk grafik harian/bulanan & verifikasi Warga Desa per RT/RW), Pupuk e-RDKK, Stok & Expired, serta Rekap SDM, lengkap dengan Preview Cetak A4 dan Export Excel.',
                     ],
                     [
-                        'judul' => 'Kontrol Khusus Manajer (/pengaturan, /log-aktivitas, /pengaturan/storage-telegram)',
-                        'detail' => 'Manajer dapat mengatur Matriks Hak Akses per role/pegawai, memantau Log Aktivitas & status Online/IP/ISP seluruh user, melakukan tes & rotasi 10 Backup SQL otomatis ke Telegram Cloud, memperbarui aplikasi via ZIP (/pengaturan/update-app), serta Reset Data untuk instalasi koperasi baru.',
+                        'judul' => 'Kontrol Keamanan, Audit Log, Backup SQL & Reset Data Manajer',
+                        'detail' => 'Manajer mengatur Matriks Hak Akses (dengan centang/hapus per kolom), memantau Log Aktivitas & status Online/IP/ISP seluruh user + cetak PDF, rotasi 10 Backup SQL ke Telegram, Update App via ZIP, serta Reset Data Safety Lock. Seluruh pesan error sistem disanitasi oleh SecuritySanitizer (API key/token/SQL disembunyikan), input rahasia Pengaturan termasker, dan rute sensitif dilindungi rate limiter (throttle) & aturan public/.htaccess.',
                     ],
                 ],
             ],
@@ -253,19 +249,43 @@ class GuideController extends Controller
                 'steps' => [
                     [
                         'judul' => 'Saklar Master On/Off Portal Publik (/pengaturan?tab=integrasi)',
-                        'detail' => 'Secara bawaan instalasi baru, Portal Publik bernilai OFF (URL / masuk ke halaman Jam WIB & Buku Tamu internal, sedangkan /tentang, /stok, /artikel, /infografis, /unduhan otomatis dialihkan ke Login/Dashboard). Admin tetap bisa menyusun konten Draft sebelum mengubah saklar ke ON agar Beranda Publik & menu navbar Buku Tamu tampil ke masyarakat.',
+                        'detail' => 'Secara bawaan instalasi baru, Portal Publik bernilai OFF (URL / masuk ke halaman Jam WIB & Buku Tamu internal, sedangkan /tentang, /stok, /artikel, /infografis, /unduhan otomatis dialihkan ke Login/Dashboard). Admin tetap bisa menyusun konten Draft sebelum mengubah saklar ke ON agar Beranda Publik & menu navbar tampil ke masyarakat.',
                     ],
                     [
                         'judul' => 'Status Cepat Draft vs Published & Standar Ukuran Foto',
-                        'detail' => 'Banner Beranda (1440x480 px, rasio 3:1) disimpan di public/uploads/banners/; Sampul Artikel (1280x720 px, 16:9), Infografis/Promo (1200x900 px / 4:3), Foto Testimoni & Struktur (400x400 px / 1:1), serta Pusat Unduhan (maks. 10 MB) disimpan di Telegram Cloud. Gunakan tombol Draft/Published untuk menerbitkan atau menarik konten seketika.',
+                        'detail' => 'Banner Beranda (1440x480 px, rasio 3:1) disimpan di public/uploads/banners/; Sampul Artikel (1280x720 px, 16:9), Infografis/Promo (1200x900 px / 4:3, mendukung zoom modal), Foto Testimoni & Struktur (400x400 px / 1:1), serta Pusat Unduhan (maks. 10 MB) disimpan di Telegram Cloud. Gunakan tombol Draft/Published untuk menerbitkan atau menarik konten seketika.',
                     ],
                     [
-                        'judul' => 'Katalog Stok Publik (/stok), Saklar On/Off Stok, Tentang & Peta (/tentang)',
-                        'detail' => 'Halaman /stok menampilkan foto barang (bila ada), harga jual, dan badge ketersediaan saja (Tersedia, Stok Menipis, Habis dari gabungan stok jual + gudang) tanpa angka stok eksak; tampilan menu /stok & cuplikannya di Beranda dapat dimatikan sewaktu-waktu langsung dari /master maupun menu Portal & Beranda bila pencatatan stok sedang berlangsung atau ada isu sensitif. Halaman /tentang membaca polygon GeoJSON dari Pengaturan (Leaflet OSM/Satelit), tidak pernah menampilkan NIB/NPWP, dan menampilkan Pengawas, Pengurus, serta Karyawan SDM yang dicentang show_on_public_portal via proxy foto aman.',
+                        'judul' => 'Katalog Stok Publik (/stok), Tag Subsidi, Saklar On/Off & Urutan SDM (/tentang)',
+                        'detail' => 'Halaman /stok menampilkan foto barang (bila ada), harga jual, tag Subsidi / Non-Subsidi, dan badge ketersediaan saja (Tersedia, Stok Menipis, Habis dari gabungan stok jual + gudang) tanpa angka stok eksak; menu /stok dapat dimatikan sewaktu-waktu lewat saklar di /master maupun Portal & Beranda. Halaman /tentang membaca polygon GeoJSON, menjaga kerahasiaan NIB/NPWP, dan menampilkan Pengawas, Pengurus, serta Karyawan SDM sesuai urutan tampil yang diatur di /portal/tentang-struktur.',
                     ],
                     [
                         'judul' => 'Buku Tamu (Login) & Kritik Saran Anti-DDoS 5 Lapis',
                         'detail' => 'Saat Portal Publik ON, menu Buku Tamu (/buku-tamu) hanya muncul setelah pengguna login. Form Kritik & Saran untuk masyarakat di Beranda dilindungi Rate Limiter (maks. 2/10 menit & 5/hari per IP), Honeypot, Time-Trap >= 3 detik, Captcha Matematika Session, serta sanitasi input; pesan baru tampil di sub-menu Kritik & Saran Masuk lengkap dengan badge belum dibaca.',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'kecerdasan-buatan-ai',
+                'no' => '8',
+                'title' => 'Integrasi Google Gemini AI (Free Tier) & Pemindaian Foto Cerdas',
+                'badge' => 'AI SMART PARSER',
+                'badge_color' => 'indigo',
+                'summary' => 'Mempercepat input Master Produk dari foto layar POS Agrinas, isi otomatis struk Penjualan, serta Scan KTP/KK dengan Auto-Cross Check Wilayah desa secara aman (Human-in-the-Loop).',
+                'route_name' => 'master.index',
+                'route_label' => 'Coba Scan AI di Master',
+                'steps' => [
+                    [
+                        'judul' => 'Konfigurasi Terpusat & Keamanan Kuota Khusus Manajer (/pengaturan/gemini-ai)',
+                        'detail' => 'API Key Google AI Studio disimpan terenkripsi dan dikirim melalui HTTP Header x-goog-api-key (IPv4 cURL timeout aman). Manajer dapat menyinkronkan daftar model resmi, menguji baca konteks database KDKMP & user aktif, memantau statistik token 28 hari (siklus reset pukul 15.00 WIB / 00:00 Pasifik), serta mengandalkan Auto-Shutoff otomatis saat HTTP 429 kuota harian habis.',
+                    ],
+                    [
+                        'judul' => 'Impor Master Produk dari Foto Layar POS Agrinas (Tanpa Mengisi Stok Awal)',
+                        'detail' => 'Pada /master?tab=produk, klik "📸 Scan Foto Daftar Barang POS (AI)" untuk mengunggah 1 atau beberapa foto tablet POS Agrinas. AI memetakan ID Inventory -> SKU / Kode Produk, Nomor SKU -> Barcode Pabrik, Nama, Satuan, Harga Jual, serta menebak Kategori/Subsidi/Pajak dengan tabel pratinjau wajib konfirmasi sebelum masuk database.',
+                    ],
+                    [
+                        'judul' => 'Scan Foto Struk Penjualan & Scan KTP/KK + Auto-Cross Check Wilayah Desa',
+                        'detail' => 'Pada form Penjualan tersedia tombol "🧾 Isi Otomatis dari Foto Struk (AI)", dan pada Konsumen, Quick Customer POS, Antrean Scan, UMKM, serta SDM tersedia Scan KTP/KK AI yang membandingkan otomatis kelurahan/desa & kecamatan KTP terhadap identitas gerai di Pengaturan untuk memilih status Warga Desa vs Luar Desa. Seluruh foto sementara (temp_ai) otomatis dihapus permanen dari disk server setelah dibaca AI.',
                     ],
                 ],
             ],
@@ -345,40 +365,39 @@ class GuideController extends Controller
         return [
             [
                 'role' => 'Kasir',
-                'fokus' => 'Akurasi transaksi harian, kesesuaian harga POS utama, & tutup shift nol selisih',
+                'fokus' => 'Akurasi transaksi harian, kesesuaian harga POS utama, Scan Struk AI, & laporan omzet tanpa selisih',
                 'tugas' => [
-                    'Lakukan Open Shift harian di awal jam buka gerai sesuai uang modal awal di laci.',
-                    'Cocokkan harga jual produk di Master Produk dengan aplikasi POS utama sebelum mulai mencatat.',
-                    'Catat transaksi penjualan di hari yang sama lengkap dengan pembeli, metode bayar, & bukti iPubers/Pertamina.',
-                    'Proses Close Shift di akhir hari, cocokkan Tunai Fisik Laci, & kirim laporan WA.',
+                    'Cocokkan harga jual produk di Master Produk dengan aplikasi POS utama sebelum mencatat transaksi penjualan.',
+                    'Catat transaksi langsung di menu Penjualan (manual atau via "Isi Otomatis dari Foto Struk (AI)"), isi No. Invoice Agrinas (jika ada), konsumen, & metode bayar. Untuk struk lama (backdate), sesuaikan Tanggal & Jam Transaksi serta edit Harga Satuan bila berbeda dari harga master hari ini.',
+                    'Lampirkan bukti iPubers / Pertamina / QRIS, koreksi selisih lewat Edit / Koreksi Penjualan, & kirim laporan harian via tombol Kirim Laporan WA.',
                 ],
             ],
             [
                 'role' => 'Pramuniaga / Gudang',
-                'fokus' => 'Kesesuaian fisik stok gudang, rak display, konversi satuan POS & tanggal ED',
+                'fokus' => 'Kesesuaian fisik stok gudang, rak display, konversi satuan POS, koreksi stok minus & tanggal ED',
                 'tugas' => [
                     'Input STB barang datang menggunakan Kalkulator Konversi ke Satuan Terkecil POS.',
                     'Lakukan QC Droping (pisahkan barang baik vs rusak ke antrean Retur).',
-                    'Catat Transfer Stok Gudang -> Etalase setiap kali mengisi rak toko.',
+                    'Catat Transfer Stok Gudang -> Etalase setiap mengisi rak toko, dan rapikan stok yang sempat minus sementara (akibat nota backdate) via STB atau tombol Koreksi Stok (ikon timbangan).',
                     'Sesuaikan manual sisa batch kedaluwarsa (qty_sisa) & cek susunan Rak Display secara berkala.',
                 ],
             ],
             [
                 'role' => 'Asisten Manajer / Admin',
-                'fokus' => 'Kelengkapan dokumen pelaporan, UMKM, surat menyurat, & verifikasi awal',
+                'fokus' => 'Kelengkapan dokumen pelaporan, Scan KTP/KK wilayah, UMKM, Catatan & Akun, & verifikasi awal',
                 'tugas' => [
-                    'Kelola Master Warga (RT/RW 3 digit & petani e-RDKK), Data UMKM Desa, & Operasional/Reimburse.',
-                    'Lakukan audit transaksi POS bila ada selisih harga/qty melalui fitur Edit Penjualan.',
+                    'Kelola Master Warga (RT/RW 3 digit & Scan KTP/KK Auto-Cross Check Warga Desa/Luar Desa), Data UMKM Desa, Catatan & Akun (rumus KaTeX & arsip akun), & Operasional/Reimburse.',
+                    'Lakukan audit transaksi POS bila ada selisih harga/qty melalui fitur Edit / Koreksi Penjualan, serta kelola kategori produk & konten Draft Portal Publik.',
                     'Siapkan laporan Terpadu/SHU, Sebaran Subsidi, & Rekap Konsumen untuk rapat pengurus.',
                 ],
             ],
             [
                 'role' => 'Manajer',
-                'fokus' => 'Pengawasan menyeluruh, verifikasi setoran Agrinas, keamanan data & backup',
+                'fokus' => 'Pengawasan menyeluruh, verifikasi setoran Agrinas harian, Gemini AI, keamanan & backup data',
                 'tugas' => [
-                    'Jaga sinkronisasi harga Master Produk, verifikasi bukti Transfer Setoran Agrinas, & pantau Grafik Bauran Retail vs Subsidi.',
-                    'Pantau Log Aktivitas & Audit Sesi User (status online, IP, provider ISP, dan perubahan sensitif).',
-                    'Pastikan koneksi Telegram Cloud aktif untuk arsip foto & rotasi otomatis 10 Backup SQL.',
+                    'Jaga sinkronisasi harga Master Produk, verifikasi Setoran Transfer Agrinas per tanggal penjualan (DATE), & pantau Grafik Bauran Retail vs Subsidi.',
+                    'Kelola konfigurasi & kuota Gemini AI (/pengaturan/gemini-ai), Matriks Hak Akses (centang/hapus per kolom), serta pemakaian Hapus Massal Aman (Orphan-Safe Bulk Delete).',
+                    'Pantau Log Aktivitas & Audit Sesi User (status online, IP, ISP, & cetak PDF ber-Kop), serta pastikan Telegram Cloud aktif untuk arsip foto & rotasi 10 Backup SQL.',
                 ],
             ],
         ];
@@ -396,28 +415,23 @@ class GuideController extends Controller
                 'target' => '0 selisih harga satuan',
             ],
             [
-                'waktu' => 'Pagi (Mulai Kasir)',
-                'cek' => 'Hitung uang modal laci kasir lalu klik Open Shift Harian.',
-                'target' => 'Modal awal tercatat resmi',
-            ],
-            [
                 'waktu' => 'Saat Barang Datang',
-                'cek' => 'Input STB pakai konversi ke Satuan POS -> jalankan QC Droping -> transfer stok ke Etalase POS bila dipajang.',
+                'cek' => 'Input STB pakai konversi ke Satuan POS -> jalankan QC Droping -> transfer stok ke Etalase POS bila dipajang (menutup stok minus bila sebelumnya ada nota backdate).',
                 'target' => 'Stok gudang & etalase sinkron',
             ],
             [
-                'waktu' => 'Setiap Transaksi POS',
-                'cek' => 'Samakan tanggal transaksi, item, qty, harga, pembeli (Warga/Petani), metode bayar (Tunai/Non-Tunai) dengan POS utama + lampirkan bukti aplikasi luar.',
+                'waktu' => 'Setiap Transaksi POS (Manual / AI)',
+                'cek' => 'Samakan Tanggal & Jam Transaksi, No. Invoice Agrinas, item, qty, harga satuan (Historical Price Snapshot), pembeli (Warga/Petani), kanal bayar (Tunai/Non-Tunai), & lampiran bukti aplikasi luar.',
                 'target' => 'Omzet & bukti 100% cocok',
             ],
             [
-                'waktu' => 'Sore / Tutup Gerai',
-                'cek' => 'Cocokkan total transaksi & nominal dengan POS utama sebelum Close Shift. Bila ada salah input nota, koreksi lewat Edit Penjualan, lalu proses Tutup Shift + Kirim Laporan WA.',
-                'target' => 'Selisih Kas = Rp 0',
+                'waktu' => 'Sore / Akhir Hari Penjualan',
+                'cek' => 'Cocokkan total nota & nominal pada tanggal tersebut dengan POS utama. Bila ada salah input nota atau selisih harga, koreksi lewat Edit / Koreksi Penjualan lalu kirim Laporan Harian WA.',
+                'target' => 'Rekap harian = POS utama',
             ],
             [
-                'waktu' => 'Setelah Close Shift',
-                'cek' => 'Input Setoran Transfer Agrinas (untuk porsi Tunai Agrinas yang wajib disetor) + unggah bukti transfer bank.',
+                'waktu' => 'Setoran Agrinas Harian',
+                'cek' => 'Buka tab Bukti Transfer Rekening Agrinas, pilih Tanggal Penjualan (DATE) terkait, cek saldo Omzet Tunai Agrinas wajib setor vs Sudah Disetor, lalu unggah bukti transfer bank.',
                 'target' => 'Saldo wajib setor klop',
             ],
         ];
@@ -435,23 +449,27 @@ class GuideController extends Controller
             ],
             [
                 'masalah' => 'Nota kemarin masih memakai harga lama (mis. Rp 45.000), namun baru sempat diinput hari ini saat Master Produk sudah naik (Rp 47.000)',
-                'solusi' => 'Simpan transaksi dengan mengisi Tanggal Transaksi sesuai waktu nota kemarin, lalu segera klik tombol Edit / Koreksi Penjualan (ikon pensil) pada nota tersebut dan ubah harga satuan dari 47.000 kembali ke 45.000. Nota hari kemarin tetap tercatat Rp 45.000 dan Master Produk hari ini tetap Rp 47.000.',
+                'solusi' => 'Form Penjualan terbuka langsung tanpa Shift. Isi Tanggal Transaksi sesuai waktu nota kemarin, ubah langsung kolom Harga Satuan di form input (atau via Scan Struk AI) dari 47.000 ke 45.000 lalu simpan (atau sesuaikan melalui Edit / Koreksi Penjualan). Nota kemarin tetap Rp 45.000 dan harga Master Produk hari ini tidak berubah.',
             ],
             [
-                'masalah' => 'Tombol "+ Catat Transaksi Penjualan" terkunci / tidak bisa diklik',
-                'solusi' => 'Kasir wajib menekan "Open Shift Hari Ini" terlebih dahulu di banner merah atas tab Penjualan atau di tab Rekonsiliasi Tutup Shift.',
+                'masalah' => 'Stok produk atau saldo gas menjadi minus setelah mencatat transaksi backdate',
+                'solusi' => 'Pengurangan stok bersifat matematis murni (tidak memblokir pencatatan) agar saldo tetap simetris saat nota lampau diinput lebih dahulu. Begitu STB & QC Droping atau Koreksi Stok (ikon timbangan di Master Produk) diinput, saldo otomatis kembali akurat.',
             ],
             [
-                'masalah' => 'Nota hari kemarin tidak muncul di daftar Penjualan',
-                'solusi' => 'Secara default tab Penjualan menampilkan filter Hari Ini agar kasir fokus pada shift berjalan. Ubah DateRangePicker Periode Transaksi ke tanggal nota yang dicari.',
+                'masalah' => 'Produk atau Konsumen tidak ikut terhapus saat klik Hapus / Hapus Terpilih (Bulk Delete)',
+                'solusi' => 'Aplikasi menerapkan Orphan-Safe Dependency Guard yang melindungi produk terkait Penjualan POS, STB, Retur, Batch, Mutasi Stok, Rak, atau Tabung Gas serta konsumen terkait Penjualan atau UMKM. Item terlindungi dibiarkan utuh dan ditampilkan alasannya di ringkasan hasil.',
+            ],
+            [
+                'masalah' => 'Nota hari kemarin tidak muncul di daftar Penjualan atau Setoran Agrinas',
+                'solusi' => 'Secara default tab Penjualan menampilkan filter Hari Ini agar kasir fokus pada transaksi berjalan. Ubah DateRangePicker Periode Transaksi ke tanggal nota tersebut; pada tab Bukti Transfer Rekening Agrinas, pilih Tanggal Penjualan (DATE) sesuai tanggal nota.',
             ],
             [
                 'masalah' => 'Qty STB di faktur tertulis Dus/Bal/Renceng, sementara di POS dijual eceran (Pcs/Sachet)',
                 'solusi' => 'Aktifkan toggle "Konversi Satuan" pada baris barang di form Input STB (pilih Mode 2 Tingkat atau 3 Tingkat). Sistem mengisi total satuan POS untuk stok sekaligus menyimpan info satuan kemasan atas untuk cetakan STB.',
             ],
             [
-                'masalah' => 'Selisih kas muncul saat Tutup Shift padahal uang laci sudah benar',
-                'solusi' => 'Cek 3 hal: (1) Apakah ada transaksi QRIS/Transfer yang salah terinput sebagai Tunai, (2) Apakah Modal Awal saat Open Shift terisi sesuai uang modal laci, dan (3) Pastikan semua nota pada tanggal tersebut sudah terinput lengkap sesuai POS utama.',
+                'masalah' => 'Tombol Scan AI tidak aktif atau muncul peringatan kuota harian Gemini habis',
+                'solusi' => 'Jika kuota gratis harian Google AI Studio tercapai (HTTP 429), Auto-Shutoff mematikan tombol AI sementara hingga reset pukul 15.00 WIB (ditampilkan hitung mundur di /pengaturan/gemini-ai). Selama AI jeda, seluruh form Produk, Penjualan, dan KTP/KK tetap berjalan normal 100% secara manual.',
             ],
         ];
     }
