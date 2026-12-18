@@ -62,7 +62,16 @@
         </div>
 
         <div class="grid sm:grid-cols-2 gap-4">
-            <div><label class="block text-xs font-bold mb-1">Nama Aplikasi</label><input type="text" name="settings[app_name]" value="{{ $settings['app_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                    <label class="block text-xs font-bold mb-1">Nama Aplikasi</label>
+                    <input type="text" name="settings[app_name]" value="{{ $settings['app_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-1">Versi Aplikasi</label>
+                    <input type="text" name="settings[app_version]" value="{{ $settings['app_version'] ?? config('app.version', '1.8.2') }}" placeholder="1.8.2" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono">
+                </div>
+            </div>
             <div><label class="block text-xs font-bold mb-1">Nama Gerai / Koperasi</label><input type="text" name="settings[gerai_name]" value="{{ $settings['gerai_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
             <div><label class="block text-xs font-bold mb-1">Badan Hukum / SK AHU</label><input type="text" name="settings[badan_hukum]" value="{{ $settings['badan_hukum'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
             <div><label class="block text-xs font-bold mb-1">Telepon / WhatsApp Gerai</label><input type="text" name="settings[telepon_wa]" value="{{ $settings['telepon_wa'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
@@ -298,18 +307,18 @@
                     <span>💬 Panduan Template &amp; Variabel Laporan WhatsApp Lengkap</span>
                 </div>
                 <span class="px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800">
-                    Mendukung Laporan Penjualan, Shift, STB &amp; Retur
+                    Mendukung Penjualan, STB, Hasil QC Droping, Retur &amp; Link Publik
                 </span>
             </div>
             <div class="grid md:grid-cols-3 gap-2.5 text-[11px] leading-relaxed text-emerald-900/90 pt-1">
                 <div class="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
-                    <strong>1. Kategori Template:</strong> Pilih <strong>Penjualan / Shift</strong> untuk mengirim rekap <em>Total Jumlah Transaksi, Total Nominal, &amp; List Barang</em> dari menu <strong>Penjualan &amp; Tutup Shift</strong>; pilih <strong>STB</strong> untuk laporan barang masuk; pilih <strong>Retur</strong> untuk klaim retur; atau <strong>Umum</strong> agar tersedia di semua modul.
+                    <strong>1. Kategori Template:</strong> Pilih <strong>Penjualan</strong> untuk mengirim rekap <em>Total Transaksi, Nominal, &amp; List Barang</em>; pilih <strong>STB</strong> untuk penerimaan barang; pilih <strong>Hasil QC Droping</strong> untuk laporan pemeriksaan QC; pilih <strong>Retur</strong> untuk klaim retur; atau <strong>Umum</strong> agar tampil di semua modul.
                 </div>
                 <div class="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
-                    <strong>2. Format Teks WhatsApp:</strong> Gunakan <code class="bg-emerald-100 px-1 rounded">*teks*</code> untuk <strong>tebal</strong>, <code class="bg-emerald-100 px-1 rounded">_teks_</code> untuk <em>miring</em>, serta klik tombol variabel di bawah untuk menyisipkan tepat di posisi kursor.
+                    <strong>2. Link Publik &amp; Masa Berlaku:</strong> Sisipkan <code class="bg-emerald-100 px-1 rounded">{LINK_PUBLIK}</code>, <code class="bg-emerald-100 px-1 rounded">{MASA_BERLAKU_LINK}</code>, dan <code class="bg-emerald-100 px-1 rounded">{APLIKASI_BRANDING}</code> pada template STB / QC agar penerima dapat langsung mengunduh PDF A4 &amp; foto bukti.
                 </div>
                 <div class="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
-                    <strong>3. Variabel Ringkasan &amp; List Barang:</strong> Gunakan <code class="bg-emerald-100 px-1 rounded">{TOTAL_TRANSAKSI}</code>, <code class="bg-emerald-100 px-1 rounded">{TOTAL_NOMINAL}</code>, <code class="bg-emerald-100 px-1 rounded">{RINCIAN_PEMBAYARAN}</code>, dan <code class="bg-emerald-100 px-1 rounded">{DAFTAR_BARANG}</code> agar laporan WA otomatis terisi lengkap.
+                    <strong>3. Variabel Ringkasan &amp; List Barang:</strong> Gunakan <code class="bg-emerald-100 px-1 rounded">*teks*</code> (tebal), <code class="bg-emerald-100 px-1 rounded">_teks_</code> (miring), serta <code class="bg-emerald-100 px-1 rounded">{TOTAL_NOMINAL}</code>, <code class="bg-emerald-100 px-1 rounded">{RINCIAN_PEMBAYARAN}</code>, dan <code class="bg-emerald-100 px-1 rounded">{DAFTAR_BARANG}</code>.
                 </div>
             </div>
         </div>
@@ -321,8 +330,14 @@
                     <p class="text-xs text-slate-500">Pilih template di bawah untuk mengedit, atau buat template baru dan lihat pratinjau gelembung WhatsApp secara langsung.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" @click="loadStbLinkPreset()" class="px-3 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[#134E5E] text-xs font-bold transition cursor-pointer">
+                        📦 Format STB + Link
+                    </button>
+                    <button type="button" @click="loadQcLinkPreset()" class="px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-bold transition cursor-pointer">
+                        ✓ Format Hasil QC + Link
+                    </button>
                     <button type="button" @click="loadSalesPreset()" class="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition cursor-pointer">
-                        📊 Contoh Format Laporan Penjualan Lengkap
+                        📊 Format Penjualan
                     </button>
                     <button type="button" @click="newTemplate()" class="px-3.5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold transition cursor-pointer">
                         + Template Baru
@@ -336,6 +351,7 @@
                     @php
                         $catBadge = match ($tpl->kategori) {
                             'penjualan' => 'bg-emerald-100 text-emerald-800',
+                            'qc' => 'bg-indigo-100 text-indigo-800',
                             'retur' => 'bg-rose-100 text-rose-800',
                             'umum' => 'bg-sky-100 text-sky-800',
                             default => 'bg-teal-100 text-[#134E5E]',
@@ -372,8 +388,9 @@
                         <div>
                             <label class="block text-[11px] font-bold mb-1">Kategori *</label>
                             <select name="kategori" x-model="kategori" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-semibold">
-                                <option value="penjualan">Penjualan / Shift</option>
-                                <option value="stb">STB (Barang Masuk)</option>
+                                <option value="penjualan">Penjualan</option>
+                                <option value="stb">STB (Penerimaan Barang)</option>
+                                <option value="qc">Hasil QC Droping</option>
                                 <option value="retur">Retur Barang</option>
                                 <option value="umum">Umum (Semua Modul)</option>
                             </select>
@@ -477,6 +494,11 @@
     const KDKMP_WA_CONFIG = {
         storeUrl: @js(route('pengaturan.wa.store')),
         firstTemplate: @js($firstTpl),
+        appName: @js($settings['app_name'] ?? config('app.name', 'KDKMP Monitoring')),
+        appVersion: @js('v'.kdkmp_app_version()),
+        appBranding: @js(kdkmp_app_branding()),
+        sampleStbLink: @js(url('/bukti-stb/9a2c4f80-12ab-4cde-9012-abcdef123456')),
+        sampleQcLink: @js(url('/bukti-qc/7b3d8e10-56cd-4ef0-8910-abcdef654321')),
         geraiName: @js($settings['gerai_name'] ?? 'KDKMP Desa Lawatan'),
         geraiAlamat: @js($geraiAlamatSample),
         geraiTelp: @js($geraiTelpSample),
@@ -512,13 +534,26 @@
                     ]
                 },
                 {
+                    key: 'link_branding',
+                    title: 'Link Publik & Branding Aplikasi',
+                    titleClass: 'text-indigo-700',
+                    btnClass: 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-700 hover:text-white',
+                    items: [
+                        { token: '{LINK_PUBLIK}', desc: 'Tautan publik aman (PDF A4 & foto bukti STB / Hasil QC)', sample: KDKMP_WA_CONFIG.sampleStbLink, badgeClass: 'bg-indigo-100 text-indigo-800' },
+                        { token: '{MASA_BERLAKU_LINK}', desc: 'Keterangan durasi & batas akhir aktif link publik', sample: 'Link ini hanya berlaku selama 3 hari (aktif hingga 21 Des 2026, 17:30 WIB).', badgeClass: 'bg-indigo-100 text-indigo-800' },
+                        { token: '{NAMA_APLIKASI}', desc: 'Nama aplikasi dari Master Pengaturan', sample: KDKMP_WA_CONFIG.appName, badgeClass: 'bg-indigo-100 text-indigo-800' },
+                        { token: '{VERSI_APLIKASI}', desc: 'Versi aplikasi dari Master Pengaturan', sample: KDKMP_WA_CONFIG.appVersion, badgeClass: 'bg-indigo-100 text-indigo-800' },
+                        { token: '{APLIKASI_BRANDING}', desc: 'Gabungan Nama & Versi Aplikasi otomatis', sample: KDKMP_WA_CONFIG.appBranding, badgeClass: 'bg-indigo-100 text-indigo-800' },
+                    ]
+                },
+                {
                     key: 'penjualan',
-                    title: 'Laporan Penjualan, Jumlah Transaksi, Nominal & Shift',
+                    title: 'Laporan Penjualan, Jumlah Transaksi & Nominal',
                     titleClass: 'text-emerald-700',
                     btnClass: 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-700 hover:text-white',
                     items: [
-                        { token: '{NAMA_SHIFT}', desc: 'Nama sesi shift atau periode laporan penjualan', sample: 'Shift Harian — Minggu, 13 Des 2026', badgeClass: 'bg-emerald-100 text-emerald-800' },
-                        { token: '{KASIR}', desc: 'Nama petugas kasir / penanggung jawab shift', sample: KDKMP_WA_CONFIG.userName, badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{NAMA_SHIFT}', desc: 'Nama sesi atau periode laporan penjualan', sample: 'Rekap Penjualan Harian — 18 Des 2026', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{KASIR}', desc: 'Nama petugas kasir / penanggung jawab laporan', sample: KDKMP_WA_CONFIG.userName, badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{TOTAL_TRANSAKSI}', desc: 'Total jumlah transaksi / nota penjualan', sample: '24', badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{TOTAL_QTY_TERJUAL}', desc: 'Total kuantitas seluruh barang terjual', sample: '118 unit', badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{TOTAL_NOMINAL}', desc: 'Total nominal omzet penjualan (Rp)', sample: 'Rp 4.850.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
@@ -527,21 +562,21 @@
                         { token: '{TOTAL_AGRINAS}', desc: 'Total omzet barang segmen Agrinas (Rp)', sample: 'Rp 3.400.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{TOTAL_UMKM}', desc: 'Total omzet barang segmen UMKM lokal (Rp)', sample: 'Rp 1.450.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{TOTAL_KEUNTUNGAN}', desc: 'Estimasi total laba kotor penjualan (Rp)', sample: 'Rp 625.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
-                        { token: '{TUNAI_FISIK_LACI}', desc: 'Uang tunai fisik di laci saat tutup shift (Rp)', sample: 'Rp 3.100.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
-                        { token: '{SELISIH_KAS}', desc: 'Selisih kas fisik vs sistem (Rp)', sample: 'Rp 0', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TUNAI_FISIK_LACI}', desc: 'Uang tunai fisik di laci (opsional) (Rp)', sample: 'Rp 3.100.000', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{SELISIH_KAS}', desc: 'Selisih kas fisik vs sistem (opsional) (Rp)', sample: 'Rp 0', badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{RINCIAN_PEMBAYARAN}', desc: 'Rincian jumlah transaksi & nominal per metode bayar', sample: '• Tunai: 16x (Rp 3.100.000)\n• QRIS: 8x (Rp 1.750.000)', badgeClass: 'bg-emerald-100 text-emerald-800' },
-                        { token: '{NO_NOTA}', desc: 'Nomor nota transaksi (khusus struk satuan)', sample: 'INV-20261213-024', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{NO_NOTA}', desc: 'Nomor nota transaksi (khusus struk satuan)', sample: 'INV-20261218-024', badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{PEMBELI}', desc: 'Nama pembeli / konsumen', sample: 'Budi Santoso (Warga Desa)', badgeClass: 'bg-emerald-100 text-emerald-800' },
                         { token: '{METODE_BAYAR}', desc: 'Metode pembayaran yang dipakai', sample: 'Tunai / QRIS', badgeClass: 'bg-emerald-100 text-emerald-800' },
                     ]
                 },
                 {
                     key: 'stb_retur',
-                    title: 'Penerimaan Barang (STB) & Retur',
+                    title: 'Penerimaan Barang (STB), Hasil QC Droping & Retur',
                     titleClass: 'text-[#134E5E]',
                     btnClass: 'bg-teal-50 border-teal-200 text-[#134E5E] hover:bg-[#134E5E] hover:text-white',
                     items: [
-                        { token: '{NO_STB}', desc: 'Nomor Surat Terima Barang (STB)', sample: 'STB-20261213-001', badgeClass: 'bg-teal-100 text-[#134E5E]' },
+                        { token: '{NO_STB}', desc: 'Nomor Surat Terima Barang (STB)', sample: 'STB-20261218-001', badgeClass: 'bg-teal-100 text-[#134E5E]' },
                         { token: '{NO_DO}', desc: 'Nomor Delivery Order (DO)', sample: 'DO-2026-081', badgeClass: 'bg-teal-100 text-[#134E5E]' },
                         { token: '{NO_PO}', desc: 'Nomor Purchase Order (PO)', sample: 'PO-0091', badgeClass: 'bg-teal-100 text-[#134E5E]' },
                         { token: '{PENYALUR}', desc: 'Nama penyalur / agen / pemasok', sample: 'PT. Agrinas Pangan Nusantara', badgeClass: 'bg-teal-100 text-[#134E5E]' },
@@ -550,7 +585,11 @@
                         { token: '{TOTAL_QTY}', desc: 'Total kuantitas barang masuk / retur', sample: '70', badgeClass: 'bg-teal-100 text-[#134E5E]' },
                         { token: '{TOTAL_NILAI_STB}', desc: 'Estimasi total nilai harga beli pada STB (Rp)', sample: 'Rp 3.140.000', badgeClass: 'bg-teal-100 text-[#134E5E]' },
                         { token: '{JUMLAH_FOTO}', desc: 'Jumlah lampiran bukti foto', sample: '3', badgeClass: 'bg-teal-100 text-[#134E5E]' },
-                        { token: '{NO_RETUR}', desc: 'Nomor dokumen klaim retur barang', sample: 'RTR-20261213-001', badgeClass: 'bg-rose-100 text-rose-800' },
+                        { token: '{TANGGAL_QC}', desc: 'Tanggal & jam pemeriksaan fisik QC (WIB)', sample: '18 Des 2026, 17:45 WIB', badgeClass: 'bg-indigo-100 text-indigo-800' },
+                        { token: '{PETUGAS_QC}', desc: 'Nama petugas pemeriksa QC gudang', sample: KDKMP_WA_CONFIG.userName, badgeClass: 'bg-indigo-100 text-indigo-800' },
+                        { token: '{TOTAL_BAIK}', desc: 'Total kuantitas barang lolos QC (Baik)', sample: '68', badgeClass: 'bg-emerald-100 text-emerald-800' },
+                        { token: '{TOTAL_RUSAK}', desc: 'Total kuantitas barang rusak / retur hasil QC', sample: '2', badgeClass: 'bg-rose-100 text-rose-800' },
+                        { token: '{NO_RETUR}', desc: 'Nomor dokumen klaim retur barang', sample: 'RTR-20261218-001', badgeClass: 'bg-rose-100 text-rose-800' },
                         { token: '{ALASAN_RETUR}', desc: 'Alasan kerusakan / pengajuan retur', sample: 'Kemasan sobek 2 sak', badgeClass: 'bg-rose-100 text-rose-800' },
                     ]
                 },
@@ -624,6 +663,49 @@
                 this.isi = '';
             },
 
+            loadStbLinkPreset() {
+                this.editMode = false;
+                this.selectedId = null;
+                this.editUrl = KDKMP_WA_CONFIG.storeUrl;
+                this.kode = 'stb-link-custom-' + Math.floor(100 + Math.random() * 899);
+                this.nama = 'Laporan Penerimaan Barang (STB) + Link Publik';
+                this.kategori = 'stb';
+                this.isi = "*LAPORAN PENERIMAAN BARANG (STB)*\n"
+                    + "{NAMA_KDKMP}\n\n"
+                    + "No. STB: *{NO_STB}*\n"
+                    + "Tanggal: {TANGGAL} ({JAM_WIB})\n"
+                    + "Penyalur: {PENYALUR}\n"
+                    + "No. DO / PO: {NO_DO} / {NO_PO}\n"
+                    + "Penerima: {PENERIMA}\n\n"
+                    + "*Daftar Barang:*\n"
+                    + "{DAFTAR_BARANG}\n\n"
+                    + "Silakan buka & unduh PDF A4 / foto bukti melalui tautan resmi berikut:\n"
+                    + "{LINK_PUBLIK}\n\n"
+                    + "⏳ {MASA_BERLAKU_LINK}\n"
+                    + "— Dikirim melalui {APLIKASI_BRANDING}";
+            },
+
+            loadQcLinkPreset() {
+                this.editMode = false;
+                this.selectedId = null;
+                this.editUrl = KDKMP_WA_CONFIG.storeUrl;
+                this.kode = 'qc-link-custom-' + Math.floor(100 + Math.random() * 899);
+                this.nama = 'Laporan Hasil QC Droping + Link Publik';
+                this.kategori = 'qc';
+                this.isi = "*LAPORAN HASIL QC DROPING*\n"
+                    + "{NAMA_KDKMP}\n\n"
+                    + "No. STB: *{NO_STB}*\n"
+                    + "Tanggal Terima: {TANGGAL} ({JAM_WIB})\n"
+                    + "Penyalur: {PENYALUR}\n"
+                    + "Tanggal QC: {TANGGAL_QC}\n"
+                    + "Petugas QC: {PETUGAS_QC}\n"
+                    + "Ringkasan: Baik {TOTAL_BAIK} | Rusak {TOTAL_RUSAK}\n\n"
+                    + "Silakan buka & unduh PDF A4 / foto bukti QC melalui tautan resmi berikut:\n"
+                    + "{LINK_PUBLIK}\n\n"
+                    + "⏳ {MASA_BERLAKU_LINK}\n"
+                    + "— Dikirim melalui {APLIKASI_BRANDING}";
+            },
+
             loadSalesPreset() {
                 this.editMode = false;
                 this.selectedId = null;
@@ -631,10 +713,10 @@
                 this.kode = 'penjualan-custom-' + Math.floor(100 + Math.random() * 899);
                 this.nama = 'Laporan Penjualan Lengkap (Transaksi, Nominal & Barang)';
                 this.kategori = 'penjualan';
-                this.isi = "*LAPORAN PENJUALAN & REKAP SHIFT*\n"
+                this.isi = "*LAPORAN PENJUALAN HARIAN*\n"
                     + "Gerai: {NAMA_KDKMP}\n"
                     + "Alamat: {ALAMAT_KDKMP}\n"
-                    + "Shift / Periode: {NAMA_SHIFT}\n"
+                    + "Periode: {NAMA_SHIFT}\n"
                     + "Tanggal: {TANGGAL} ({JAM_WIB})\n"
                     + "Kasir / Petugas: {KASIR}\n\n"
                     + "*Ringkasan Transaksi & Nominal:*\n"
@@ -648,7 +730,8 @@
                     + "{RINCIAN_PEMBAYARAN}\n\n"
                     + "*List Barang Terjual:*\n"
                     + "{DAFTAR_BARANG}\n\n"
-                    + "Catatan: {CATATAN}";
+                    + "Catatan: {CATATAN}\n"
+                    + "— Dikirim melalui {APLIKASI_BRANDING}";
             },
 
             get liveBubble() {
@@ -662,6 +745,9 @@
                 const sample = {};
                 this.allVarsList.forEach(v => { sample[v.token] = v.sample; });
                 sample['{DAFTAR_BARANG}'] = daftarSample;
+                sample['{LINK_PUBLIK}'] = this.kategori === 'qc'
+                    ? KDKMP_WA_CONFIG.sampleQcLink
+                    : KDKMP_WA_CONFIG.sampleStbLink;
 
                 Object.entries(sample).forEach(([k, v]) => {
                     txt = txt.split(k).join(v);

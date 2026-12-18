@@ -139,7 +139,25 @@ class InitialDataSeeder extends Seeder
             [
                 'nama' => 'Laporan Penerimaan Barang (Grup Gerai)',
                 'kategori' => 'stb',
-                'isi_template' => "*LAPORAN PENERIMAAN BARANG (STB)*\nGerai: {NAMA_KDKMP}\nTanggal: {TANGGAL} ({JAM_WIB})\nPenyalur: {PENYALUR}\nNo. DO: {NO_DO}\nNo. PO: {NO_PO}\nPenerima: {PENERIMA}\n\n*Daftar Barang:*\n{DAFTAR_BARANG}\n\nBukti Foto: {JUMLAH_FOTO} lampiran\nCatatan: {CATATAN}",
+                'isi_template' => "*LAPORAN PENERIMAAN BARANG (STB)*\nGerai: {NAMA_KDKMP}\nNo. STB: {NO_STB}\nTanggal: {TANGGAL} ({JAM_WIB})\nPenyalur: {PENYALUR}\nNo. DO: {NO_DO}\nNo. PO: {NO_PO}\nPenerima: {PENERIMA}\n\n*Daftar Barang:*\n{DAFTAR_BARANG}\n\nBukti Foto: {JUMLAH_FOTO} lampiran\nCatatan: {CATATAN}\n\n*Tautan Dokumen Resmi & PDF A4:*\n{LINK_PUBLIK}\n⏳ {MASA_BERLAKU_LINK}\n— Dikirim melalui {APLIKASI_BRANDING}",
+                'is_active' => true,
+            ]
+        );
+        WaTemplate::firstOrCreate(
+            ['kode' => 'stb-link-publik'],
+            [
+                'nama' => 'Bagikan Link Publik Penerimaan STB',
+                'kategori' => 'stb',
+                'isi_template' => "*Laporan Penerimaan Barang (STB)*\n{NAMA_KDKMP}\n\nNo. STB: *{NO_STB}*\nTanggal Terima: {TANGGAL}, {JAM_WIB}\nPenyalur: {PENYALUR}\n\nSilakan buka & unduh PDF A4 / foto bukti melalui tautan resmi berikut:\n{LINK_PUBLIK}\n\n⏳ {MASA_BERLAKU_LINK}\n— Dikirim melalui {APLIKASI_BRANDING}",
+                'is_active' => true,
+            ]
+        );
+        WaTemplate::firstOrCreate(
+            ['kode' => 'qc-link-publik'],
+            [
+                'nama' => 'Bagikan Link Publik Hasil QC Droping',
+                'kategori' => 'qc',
+                'isi_template' => "*Laporan Hasil QC Droping*\n{NAMA_KDKMP}\n\nNo. STB: *{NO_STB}*\nTanggal Terima: {TANGGAL}, {JAM_WIB}\nPenyalur: {PENYALUR}\nTanggal QC: {TANGGAL_QC}\nPetugas QC: {PETUGAS_QC}\nRingkasan: Baik {TOTAL_BAIK} | Rusak {TOTAL_RUSAK}\n\nSilakan buka & unduh PDF A4 / foto bukti QC melalui tautan resmi berikut:\n{LINK_PUBLIK}\n\n⏳ {MASA_BERLAKU_LINK}\n— Dikirim melalui {APLIKASI_BRANDING}",
                 'is_active' => true,
             ]
         );
@@ -148,7 +166,7 @@ class InitialDataSeeder extends Seeder
             [
                 'nama' => 'Laporan Droping ke Babinsa / Pendamping',
                 'kategori' => 'stb',
-                'isi_template' => "Yth. Bapak Babinsa / Pendamping,\nKami laporkan barang masuk di *{NAMA_KDKMP}* pada {TANGGAL} pukul {JAM_WIB}.\nSumber: {PENYALUR} (DO: {NO_DO})\nRincian:\n{DAFTAR_BARANG}\nPetugas Penerima: {PENERIMA}. Terima kasih.",
+                'isi_template' => "Yth. Bapak Babinsa / Pendamping,\nKami laporkan barang masuk di *{NAMA_KDKMP}* pada {TANGGAL} pukul {JAM_WIB}.\nSumber: {PENYALUR} (DO: {NO_DO})\nRincian:\n{DAFTAR_BARANG}\nPetugas Penerima: {PENERIMA}.\n\nDokumen & Foto Resmi:\n{LINK_PUBLIK}\n({MASA_BERLAKU_LINK})\n— {APLIKASI_BRANDING}",
                 'is_active' => true,
             ]
         );

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\SaveStbShareRequest;
 use App\Models\AppSetting;
 use App\Models\Product;
 use App\Models\Stb;
@@ -11,13 +12,14 @@ use App\Models\WaTemplate;
 use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
 use App\Services\QrService;
+use App\Services\StbPublicReportService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class StbController extends Controller
 {
-    public function index(Request $request, DynamicConfigService $config)
+    public function index(Request $request, DynamicConfigService $config, StbPublicReportService $reportService)
     {
         $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
             ? (int) $request->query('per_page', 10) : 10;
@@ -25,7 +27,7 @@ class StbController extends Controller
         $sort = (string) $request->query('sort', '');
         $dir = strtolower((string) $request->query('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
 
-        $query = Stb::with(['supplier', 'receiver', 'items.product.unit']);
+        $query = Stb::with(['supplier', 'receiver', 'items.product.unit', 'inspections.inspector']);
         if ($q !== '') {
             $query->where(function ($sub) use ($q) {
                 $sub->where('no_stb', 'like', "%{$q}%")
@@ -59,8 +61,11 @@ class StbController extends Controller
 
         $nextNoStb = $this->generateNextNoStb();
         $lastConversions = $this->loadLastConversions($config);
+        $sharePayloads = $stbs->getCollection()->mapWithKeys(fn (Stb $stbItem) => [
+            (string) $stbItem->id => $reportService->adminModalPayload($stbItem, 'stb'),
+        ])->all();
 
-        return view('stb.index', compact('stbs', 'suppliers', 'products', 'waTemplates', 'nextNoStb', 'lastConversions'));
+        return view('stb.index', compact('stbs', 'suppliers', 'products', 'waTemplates', 'nextNoStb', 'lastConversions', 'sharePayloads'));
     }
 
     public function create(DynamicConfigService $config)
@@ -599,5 +604,40 @@ class StbController extends Controller
         } while (Stb::where('no_stb', $candidate)->exists());
 
         return $candidate;
+    }
+
+    public function saveShareLink(SaveStbShareRequest $request, Stb $stb, StbPublicReportService $reportService)
+    {
+        $validated = $request->validated();
+        $action = (string) ($validated['action_mode'] ?? 'save');
+        $hadToken = $stb->getShareToken('stb') !== null;
+
+        $updated = $reportService->updateShareSettings($stb, 'stb', $validated, $action);
+
+        $logMsg = $action === 'regenerate' || ! $hadToken
+            ? "Membuat link publik STB {$updated->no_stb}"
+            : "Memperbarui pengaturan link publik STB {$updated->no_stb}";
+        \App\Services\ActivityLogger::log('SHARE_STB', 'STB', $logMsg, $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => $action === 'regenerate'
+                ? 'Link publik baru berhasil dibuat dan token lama dinonaktifkan.'
+                : 'Pengaturan link publik penerimaan STB berhasil disimpan.',
+            'share' => $reportService->adminModalPayload($updated, 'stb'),
+        ]);
+    }
+
+    public function revokeShareLink(Request $request, Stb $stb, StbPublicReportService $reportService)
+    {
+        $updated = $reportService->revokeShareLink($stb, 'stb');
+
+        \App\Services\ActivityLogger::log('REVOKE_SHARE_STB', 'STB', "Mencabut link publik STB {$updated->no_stb}", $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => "Link publik STB {$updated->no_stb} berhasil dicabut dan langsung dikunci.",
+            'share' => $reportService->adminModalPayload($updated, 'stb'),
+        ]);
     }
 }

@@ -15,7 +15,7 @@ class DynamicConfigService
     {
         return [
             'app_name' => 'KDKMP Monitoring',
-            'app_version' => '1.2.0',
+            'app_version' => '1.8.2',
             'gerai_name' => 'KDKMP Desa Lawatan',
             'badan_hukum' => 'AHU-0000000.AH.01.26.TAHUN 2025',
             'alamat_gerai' => 'Jl. Raya Lawatan, RT 01 / RW 01',
@@ -299,6 +299,40 @@ class DynamicConfigService
                 'show_logo_kanan' => ($settings['kop_show_logo_kanan'] ?? '1') === '1',
                 'show_footer' => ($settings['kop_show_footer'] ?? '1') === '1',
             ],
+        ];
+    }
+
+    /**
+     * Resolve logo kop untuk dokumen / link publik sesuai mode ('logo_1', 'logo_2', 'both').
+     *
+     * @return array{
+     *   mode: string,
+     *   logo_1_url: ?string,
+     *   logo_2_url: ?string,
+     *   show_logo_1: bool,
+     *   show_logo_2: bool,
+     *   has_any: bool
+     * }
+     */
+    public function resolveShareLogos(string $mode = 'both'): array
+    {
+        $normalized = in_array($mode, ['logo_1', 'logo_2', 'both'], true) ? $mode : 'both';
+        $logo1Path = $this->localPathFromSetting('logo_kop_kiri') ?: $this->localPathFromSetting('logo_utama');
+        $logo2Path = $this->localPathFromSetting('logo_kop_kanan');
+
+        $logo1Url = $logo1Path ? asset($logo1Path) : null;
+        $logo2Url = $logo2Path ? asset($logo2Path) : null;
+
+        $showLogo1 = in_array($normalized, ['logo_1', 'both'], true) && $logo1Url !== null;
+        $showLogo2 = in_array($normalized, ['logo_2', 'both'], true) && $logo2Url !== null;
+
+        return [
+            'mode' => $normalized,
+            'logo_1_url' => $logo1Url,
+            'logo_2_url' => $logo2Url,
+            'show_logo_1' => $showLogo1,
+            'show_logo_2' => $showLogo2,
+            'has_any' => $showLogo1 || $showLogo2,
         ];
     }
 

@@ -308,7 +308,7 @@ class SettingsController extends Controller
         $data = $request->validate([
             'kode' => 'required|string|alpha_dash|max:60|unique:wa_templates,kode',
             'nama' => 'required|string|max:120',
-            'kategori' => 'required|in:stb,penjualan,retur,umum',
+            'kategori' => 'required|in:stb,qc,penjualan,retur,umum',
             'isi_template' => 'required|string',
         ]);
         WaTemplate::create(array_merge($data, ['is_active' => true]));
@@ -319,7 +319,7 @@ class SettingsController extends Controller
     {
         $data = $request->validate([
             'nama' => 'required|string|max:120',
-            'kategori' => 'required|in:stb,penjualan,retur,umum',
+            'kategori' => 'required|in:stb,qc,penjualan,retur,umum',
             'isi_template' => 'required|string',
         ]);
         $waTemplate->update($data);

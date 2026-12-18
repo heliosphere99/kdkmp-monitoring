@@ -2598,7 +2598,7 @@ class KdkmpWorkflowTest extends TestCase
         $this->get(route('pengaturan.update-app.index'))
             ->assertOk()
             ->assertSee('Pembaruan Aplikasi via Paket ZIP')
-            ->assertSee('v1.2.0')
+            ->assertSee('v'.\App\Services\DynamicConfigService::defaults()['app_version'])
             ->assertSee('Protected Paths');
 
         // Aktifkan Telegram settings untuk uji backup PDO .sql pre-update

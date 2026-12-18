@@ -24,6 +24,7 @@ use App\Http\Controllers\OperasionalController;
 use App\Http\Controllers\PortalAdminController;
 use App\Http\Controllers\PortalArticleController;
 use App\Http\Controllers\PublicPortalController;
+use App\Http\Controllers\PublicStbShareController;
 use App\Http\Controllers\QcGudangController;
 use App\Http\Controllers\RackController;
 use App\Http\Controllers\RackDisplayController;
@@ -75,6 +76,29 @@ Route::get('/portal/media/{fileId}', [PublicPortalController::class, 'media'])
 Route::get('/download/telegram/{fileId}', [PublicPortalController::class, 'downloadDocument'])
     ->where('fileId', '[A-Za-z0-9_-]+')
     ->name('portal.download.telegram');
+
+// Link Publik Aman Berbasis Token UUID untuk Laporan Penerimaan STB & Hasil QC Droping
+Route::middleware('throttle:60,1')->group(function () {
+    Route::get('/bukti-stb/{token}', [PublicStbShareController::class, 'showStb'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.stb.show');
+    Route::get('/bukti-stb/{token}/pdf', [PublicStbShareController::class, 'stbPdf'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.stb.pdf');
+    Route::get('/bukti-stb/{token}/foto/{photo}', [PublicStbShareController::class, 'stbPhoto'])
+        ->where(['token' => '[A-Za-z0-9-]+', 'photo' => '[0-9]+'])
+        ->name('public.stb.photo');
+
+    Route::get('/bukti-qc/{token}', [PublicStbShareController::class, 'showQc'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.qc.show');
+    Route::get('/bukti-qc/{token}/pdf', [PublicStbShareController::class, 'qcPdf'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.qc.pdf');
+    Route::get('/bukti-qc/{token}/foto/{photo}', [PublicStbShareController::class, 'qcPhoto'])
+        ->where(['token' => '[A-Za-z0-9-]+', 'photo' => '[0-9]+'])
+        ->name('public.qc.photo');
+});
 
 // Maintenance Bypass
 Route::get('/maintenance-bypass/{token}', [AuthController::class, 'maintenanceBypass'])->name('maintenance.bypass');
@@ -222,12 +246,18 @@ Route::middleware('auth')->group(function () {
         Route::put('/{stb}', [StbController::class, 'update'])->middleware('module:stb,can_edit')->name('stb.update');
         Route::delete('/{stb}', [StbController::class, 'destroy'])->middleware('module:stb,can_delete')->name('stb.destroy');
         Route::get('/{stb}/pdf', [StbController::class, 'pdf'])->name('stb.pdf');
+        Route::post('/{stb}/share', [StbController::class, 'saveShareLink'])->middleware('module:stb,can_edit')->name('stb.share.save');
+        Route::delete('/{stb}/share', [StbController::class, 'revokeShareLink'])->middleware('module:stb,can_edit')->name('stb.share.revoke');
     });
 
     // QC Droping, Stok, Retur & Gas
     Route::prefix('qc-gudang')->middleware('module:qc_gudang,can_view')->group(function () {
         Route::get('/', [QcGudangController::class, 'index'])->name('qc.index');
         Route::post('/qc/{stb}', [QcGudangController::class, 'submitQc'])->middleware('module:qc_gudang,can_create')->name('qc.submit');
+        Route::get('/qc/{stb}/pdf', [QcGudangController::class, 'qcReportPdf'])->name('qc.report.pdf');
+        Route::get('/qc/{stb}/foto/{photo}', [QcGudangController::class, 'qcReportPhoto'])->where('photo', '[0-9]+')->name('qc.report.photo');
+        Route::post('/qc/{stb}/share', [QcGudangController::class, 'saveQcShareLink'])->middleware('module:qc_gudang,can_edit')->name('qc.share.save');
+        Route::delete('/qc/{stb}/share', [QcGudangController::class, 'revokeQcShareLink'])->middleware('module:qc_gudang,can_edit')->name('qc.share.revoke');
         Route::post('/transfer-display/{product}', [QcGudangController::class, 'transferDisplayStock'])->middleware('module:qc_gudang,can_edit')->name('qc.transfer-display');
         Route::post('/batches', [QcGudangController::class, 'storeBatch'])->middleware('module:qc_gudang,can_create')->name('qc.batches.store');
         Route::put('/batches/{batch}', [QcGudangController::class, 'updateBatch'])->middleware('module:qc_gudang,can_edit')->name('qc.batches.update');

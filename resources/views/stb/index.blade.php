@@ -55,6 +55,19 @@
         waData: {},
         waPreview: '',
         waPhone: '',
+        shareMap: @js($sharePayloads ?? []),
+        updateShareState(share) {
+            if (!share || share.type !== 'stb' || !share.stb_id) return;
+            this.shareMap = { ...this.shareMap, [String(share.stb_id)]: share };
+            if (this.waOpen && String(this.waData?.stb_id) === String(share.stb_id)) {
+                this.waData = {
+                    ...this.waData,
+                    link_publik: share.is_active && share.url ? share.url : '(Link publik belum diaktifkan)',
+                    masa_berlaku_link: share.is_active && share.expiry_sentence ? share.expiry_sentence : 'Link belum aktif',
+                };
+                this.renderWaPreview();
+            }
+        },
         filteredFilterSuppliers() {
             const q = (this.filterSupSearch || '').toLowerCase().trim();
             if (!q) return this.suppliersList;
@@ -75,8 +88,13 @@
             this.detailOpen = true;
         },
         openWaModal(data) {
-            this.waData = data;
-            this.waPhone = (data.supplier_wa || '').replace(/[^0-9]/g, '');
+            const liveShare = data?.stb_id ? this.shareMap[String(data.stb_id)] : null;
+            this.waData = {
+                ...data,
+                link_publik: liveShare && liveShare.is_active && liveShare.url ? liveShare.url : (data.link_publik || '(Link publik belum diaktifkan)'),
+                masa_berlaku_link: liveShare && liveShare.is_active && liveShare.expiry_sentence ? liveShare.expiry_sentence : (data.masa_berlaku_link || 'Link belum aktif'),
+            };
+            this.waPhone = (this.waData.supplier_wa || '').replace(/[^0-9]/g, '');
             this.renderWaPreview();
             this.waOpen = true;
         },
@@ -100,7 +118,16 @@
                 '{TOTAL_NILAI_STB}': this.waData.total_nilai_stb || 'Rp 0',
                 '{DAFTAR_BARANG}': this.waData.daftar_barang || '-',
                 '{JUMLAH_FOTO}': String(this.waData.jumlah_foto || 0),
-                '{CATATAN}': this.waData.catatan || '-'
+                '{CATATAN}': this.waData.catatan || '-',
+                '{TANGGAL_QC}': this.waData.tanggal_qc || '-',
+                '{PETUGAS_QC}': this.waData.petugas_qc || '-',
+                '{TOTAL_BAIK}': this.waData.total_baik || '0',
+                '{TOTAL_RUSAK}': this.waData.total_rusak || '0',
+                '{LINK_PUBLIK}': this.waData.link_publik || '(Link publik belum diaktifkan)',
+                '{MASA_BERLAKU_LINK}': this.waData.masa_berlaku_link || 'Link belum aktif',
+                '{NAMA_APLIKASI}': @js(kdkmp_setting('app_name', config('app.name', 'KDKMP Monitoring'))),
+                '{VERSI_APLIKASI}': @js('v'.kdkmp_app_version()),
+                '{APLIKASI_BRANDING}': @js(kdkmp_app_branding()),
             };
             Object.entries(rep).forEach(([k, v]) => { txt = txt.split(k).join(v); });
             this.waPreview = txt;
@@ -118,6 +145,7 @@
         }
     }"
     class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5"
+    @stb-share-updated.window="updateShareState($event.detail)"
 >
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
         <div>
@@ -241,7 +269,10 @@
                         })->implode("\n");
                         $totalQtyStb = (float) $s->items->sum('qty_diterima');
                         $totalNilaiStb = (float) $s->items->sum(fn($it) => (float) $it->qty_diterima * (float) ($it->harga_beli_satuan ?? 0));
+                        $stbShareInfo = $sharePayloads[(string) $s->id] ?? [];
+                        $latestQc = $s->inspections->sortByDesc('inspected_at')->first();
                         $waPayload = [
+                            'stb_id' => $s->id,
                             'no_stb' => $s->no_stb ?: '-',
                             'no_do' => $s->no_do ?: '-',
                             'no_po' => $s->no_po ?: '-',
@@ -256,6 +287,18 @@
                             'daftar_barang' => $daftarLines,
                             'jumlah_foto' => count($s->photos ?? []),
                             'catatan' => $s->catatan ?: '-',
+                            'tanggal_qc' => $latestQc?->inspected_at
+                                ? format_tanggal_id($latestQc->inspected_at, true)
+                                : '-',
+                            'petugas_qc' => $latestQc?->inspector?->name ?? '-',
+                            'total_baik' => rtrim(rtrim(number_format((float) $s->items->sum('qty_baik'), 2, ',', '.'), '0'), ','),
+                            'total_rusak' => rtrim(rtrim(number_format((float) $s->items->sum('qty_rusak'), 2, ',', '.'), '0'), ','),
+                            'link_publik' => ! empty($stbShareInfo['is_active']) && ! empty($stbShareInfo['url'])
+                                ? $stbShareInfo['url']
+                                : '(Link publik belum diaktifkan)',
+                            'masa_berlaku_link' => ! empty($stbShareInfo['is_active']) && ! empty($stbShareInfo['expiry_sentence'])
+                                ? $stbShareInfo['expiry_sentence']
+                                : 'Link belum aktif',
                         ];
                         $stbDetail = [
                             'no_stb' => $s->no_stb,
@@ -330,6 +373,24 @@
                         </td>
                         <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <div class="inline-flex items-center justify-center gap-1">
+                                <template x-if="shareMap['{{ $s->id }}'] && shareMap['{{ $s->id }}'].is_active">
+                                    <button type="button"
+                                            @click="$dispatch('open-stb-share', shareMap['{{ $s->id }}'])"
+                                            :title="'Link Publik Aktif • ' + (shareMap['{{ $s->id }}'].views_count || 0) + ' kali dilihat'"
+                                            class="px-2 h-7 inline-flex items-center gap-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-[#134E5E] text-[10px] font-extrabold transition cursor-pointer">
+                                        👁️ <span x-text="shareMap['{{ $s->id }}'].views_count || 0"></span>
+                                    </button>
+                                </template>
+                                @if(kdkmp_can('stb', 'can_edit'))
+                                    <button type="button"
+                                            @click="$dispatch('open-stb-share', shareMap['{{ $s->id }}'])"
+                                            title="Bagikan Link Publik STB"
+                                            aria-label="Bagikan Link Publik STB"
+                                            class="w-7 h-7 inline-flex items-center justify-center rounded-lg border transition cursor-pointer"
+                                            :class="(shareMap['{{ $s->id }}'] && shareMap['{{ $s->id }}'].is_active) ? 'bg-[#134E5E] border-[#134E5E] text-white' : 'bg-teal-50 border-teal-200 hover:bg-[#134E5E] text-[#134E5E] hover:text-white'">
+                                        🔗
+                                    </button>
+                                @endif
                                 <button type="button" @click='openDetail(@json($stbDetail))' title="Detail STB" aria-label="Detail STB" class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"><x-action-icon name="detail" /></button>
                                 <button type="button" @click='openWaModal(@json($waPayload))' title="Kirim Resume WA" aria-label="Kirim Resume WA" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white transition cursor-pointer"><x-action-icon name="wa" /></button>
                                 <a href="{{ route('stb.pdf', $s) }}" target="_blank" title="Cetak PDF A4" aria-label="Cetak PDF A4" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"><x-action-icon name="pdf" /></a>
@@ -543,5 +604,6 @@
     @if(kdkmp_can('stb', 'can_create'))
         @include('stb.partials.excel_import_modal')
     @endif
+    <x-stb-share-modal />
 </div>
 @endsection

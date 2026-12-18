@@ -147,6 +147,9 @@ document.addEventListener('alpine:init', () => {
                 '{METODE_BAYAR}': this.payload.metode_bayar || this.payload.rincian_pembayaran || '-',
                 '{DAFTAR_BARANG}': this.payload.daftar_barang || '-',
                 '{CATATAN}': this.payload.catatan || '-',
+                '{NAMA_APLIKASI}': @js(kdkmp_setting('app_name', config('app.name', 'KDKMP Monitoring'))),
+                '{VERSI_APLIKASI}': @js('v'.kdkmp_app_version()),
+                '{APLIKASI_BRANDING}': @js(kdkmp_app_branding()),
             };
             Object.entries(map).forEach(([k, v]) => {
                 txt = txt.split(k).join(String(v));

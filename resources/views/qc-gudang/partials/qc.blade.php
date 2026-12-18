@@ -4,6 +4,11 @@
         qcModalOpen: false,
         formDirty: false,
         activeStb: { id: null, no_stb: '', no_do: '', no_po: '', supplier: '', tanggal_terima: '', submit_url: '', catatan: '', items: [] },
+        qcShareMap: @js($qcSharePayloads ?? []),
+        updateQcShareState(share) {
+            if (!share || share.type !== 'qc' || !share.stb_id) return;
+            this.qcShareMap = { ...this.qcShareMap, [String(share.stb_id)]: share };
+        },
         openQcModal(payload) {
             this.activeStb = {
                 id: payload.id,
@@ -50,6 +55,7 @@
         }
     }"
     @keydown.escape.window="if (qcModalOpen) attemptCloseModal()"
+    @stb-share-updated.window="updateQcShareState($event.detail)"
     class="space-y-5"
 >
     <!-- Antrean Pemeriksaan Fisik (Tabel Ringkas + Paginasi Terpisah qc_page) -->
@@ -214,7 +220,7 @@
         </div>
         <div class="overflow-x-auto rounded-xl border border-slate-200">
             <table class="w-full text-xs simkop-table">
-                <thead><tr><th class="px-3 py-2.5 text-left">Waktu QC</th><th class="px-3 py-2.5 text-left">No. STB &amp; Penyalur</th><th class="px-3 py-2.5 text-left">Petugas QC</th><th class="px-3 py-2.5 text-left">Catatan</th></tr></thead>
+                <thead><tr><th class="px-3 py-2.5 text-left">Waktu QC</th><th class="px-3 py-2.5 text-left">No. STB &amp; Penyalur</th><th class="px-3 py-2.5 text-left">Petugas QC</th><th class="px-3 py-2.5 text-left">Catatan</th><th class="px-3 py-2.5 text-center">Aksi</th></tr></thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse($inspections as $ins)
                         <tr>
@@ -222,9 +228,38 @@
                             <td class="px-3 py-2.5 font-bold">{{ $ins->stb?->no_stb }} <span class="font-normal text-slate-500">({{ $ins->stb?->supplier?->nama }})</span></td>
                             <td class="px-3 py-2.5">{{ $ins->inspector?->name }}</td>
                             <td class="px-3 py-2.5 text-slate-600">{{ $ins->catatan ?: '-' }}</td>
+                            <td class="px-3 py-2.5 text-center whitespace-nowrap">
+                                @if($ins->stb)
+                                    <div class="inline-flex items-center justify-center gap-1">
+                                        <template x-if="qcShareMap['{{ $ins->stb->id }}'] && qcShareMap['{{ $ins->stb->id }}'].is_active">
+                                            <button type="button"
+                                                    @click="$dispatch('open-stb-share', qcShareMap['{{ $ins->stb->id }}'])"
+                                                    :title="'Link Publik QC Aktif • ' + (qcShareMap['{{ $ins->stb->id }}'].views_count || 0) + ' kali dilihat'"
+                                                    class="px-2 h-7 inline-flex items-center gap-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-[#134E5E] text-[10px] font-extrabold transition cursor-pointer">
+                                                👁️ <span x-text="qcShareMap['{{ $ins->stb->id }}'].views_count || 0"></span>
+                                            </button>
+                                        </template>
+                                        @if(kdkmp_can('qc_gudang', 'can_edit') && $ins->stb->qc_status === 'completed')
+                                            <button type="button"
+                                                    @click="$dispatch('open-stb-share', qcShareMap['{{ $ins->stb->id }}'])"
+                                                    title="Bagikan Link Publik Hasil QC"
+                                                    class="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border text-[11px] font-bold transition cursor-pointer"
+                                                    :class="(qcShareMap['{{ $ins->stb->id }}'] && qcShareMap['{{ $ins->stb->id }}'].is_active) ? 'bg-[#134E5E] border-[#134E5E] text-white' : 'bg-teal-50 border-teal-200 hover:bg-[#134E5E] text-[#134E5E] hover:text-white'">
+                                                🔗 Bagikan Link
+                                            </button>
+                                        @endif
+                                        <a href="{{ route('qc.report.pdf', $ins->stb) }}" target="_blank" title="Cetak PDF A4 Hasil QC"
+                                           class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                                            <x-action-icon name="pdf" />
+                                        </a>
+                                    </div>
+                                @else
+                                    <span class="text-slate-400">-</span>
+                                @endif
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="4" class="py-6 text-center text-slate-400">Belum ada riwayat QC.</td></tr>
+                        <tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada riwayat QC.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -385,5 +420,7 @@
             </form>
         </div>
     </div>
+
+    <x-stb-share-modal />
 </div>
 </div>

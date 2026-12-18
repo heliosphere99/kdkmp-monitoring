@@ -2,7 +2,7 @@
     $appName = kdkmp_setting('app_name', 'KDKMP Monitoring');
     $geraiName = kdkmp_setting('gerai_name', 'KDKMP Desa Lawatan');
     $logoUrl = kdkmp_logo('logo_utama');
-    $appVersion = kdkmp_setting('app_version', config('app.version', '1.2.0'));
+    $appVersion = kdkmp_app_version();
     $fontConfig = \App\Services\DynamicConfigService::resolveFontConfig(kdkmp_setting('google_font', 'Plus Jakarta Sans'));
     $tz = $tz ?? (string) kdkmp_setting('timezone', 'Asia/Jakarta');
     $nowWib = now($tz);

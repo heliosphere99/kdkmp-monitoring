@@ -27,7 +27,10 @@
                 '{NO_DO}': this.waData.no_do || '-',
                 '{DAFTAR_BARANG}': this.waData.daftar_barang || '-',
                 '{ALASAN_RETUR}': this.waData.alasan || '-',
-                '{JUMLAH_FOTO}': String(this.waData.jumlah_foto || 0)
+                '{JUMLAH_FOTO}': String(this.waData.jumlah_foto || 0),
+                '{NAMA_APLIKASI}': @js(kdkmp_setting('app_name', config('app.name', 'KDKMP Monitoring'))),
+                '{VERSI_APLIKASI}': @js('v'.kdkmp_app_version()),
+                '{APLIKASI_BRANDING}': @js(kdkmp_app_branding()),
             }).forEach(([k, v]) => { txt = txt.split(k).join(v); });
             this.waPreview = txt;
         }

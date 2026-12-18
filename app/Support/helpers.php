@@ -143,3 +143,22 @@ if (! function_exists('kdkmp_ai_model')) {
             ?: \App\Services\GeminiAiService::DEFAULT_MODEL;
     }
 }
+
+if (! function_exists('kdkmp_app_version')) {
+    function kdkmp_app_version(): string
+    {
+        $raw = trim((string) kdkmp_setting('app_version', config('app.version', '1.8.2')));
+        $clean = ltrim($raw, "vV \t\n\r\0\x0B");
+
+        return $clean !== '' ? $clean : '1.8.2';
+    }
+}
+
+if (! function_exists('kdkmp_app_branding')) {
+    function kdkmp_app_branding(): string
+    {
+        $name = trim((string) kdkmp_setting('app_name', config('app.name', 'KDKMP Monitoring'))) ?: 'KDKMP Monitoring';
+
+        return $name.' v'.kdkmp_app_version();
+    }
+}

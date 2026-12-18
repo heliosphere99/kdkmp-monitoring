@@ -152,11 +152,14 @@
                         @yield('a4_content')
                     </div>
 
-                    @if((!isset($layout['show_footer']) || !empty($layout['show_footer'])) && !empty($identitas['kop_footer']))
-                        <div class="mt-8 pt-2.5 border-t border-slate-300 text-center text-[10px] text-slate-500">
-                            {{ $identitas['kop_footer'] }}
+                    <div class="mt-8 pt-2.5 border-t border-slate-300 text-center text-[10px] text-slate-500 space-y-0.5">
+                        @if((!isset($layout['show_footer']) || !empty($layout['show_footer'])) && !empty($identitas['kop_footer']))
+                            <div>{{ $identitas['kop_footer'] }}</div>
+                        @endif
+                        <div class="text-[9.5px] text-slate-400">
+                            Diterbitkan melalui <strong class="text-slate-600">{{ kdkmp_app_branding() }}</strong>
                         </div>
-                    @endif
+                    </div>
                 </div>
             </div>
         </div>

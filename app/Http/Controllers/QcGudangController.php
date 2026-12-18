@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ExpiredBatchExport;
+use App\Http\Requests\SaveStbShareRequest;
 use App\Http\Requests\StoreProductBatchRequest;
 use App\Models\GasCirculationLog;
 use App\Models\GasCylinderBalance;
@@ -17,6 +18,7 @@ use App\Models\WaTemplate;
 use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
 use App\Services\QrService;
+use App\Services\StbPublicReportService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -24,7 +26,7 @@ use Illuminate\Support\Facades\DB;
 
 class QcGudangController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, StbPublicReportService $reportService)
     {
         $tab = $request->query('tab', 'qc');
         $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
@@ -53,6 +55,7 @@ class QcGudangController extends Controller
         $allProducts = Product::with('unit')->where('is_active', true)->orderBy('nama')->get();
         $waReturTemplates = WaTemplate::where('is_active', true)->whereIn('kategori', ['retur', 'umum'])->get();
 
+        $qcSharePayloads = [];
         if ($tab === 'qc') {
             $qcPerPage = in_array((int) $request->query('qc_per_page', 10), [10, 25, 50, 100], true)
                 ? (int) $request->query('qc_per_page', 10) : 10;
@@ -88,6 +91,12 @@ class QcGudangController extends Controller
                 $insQuery->whereHas('stb', fn ($s) => $s->where('no_stb', 'like', "%{$q}%"));
             }
             $inspections = $insQuery->latest('inspected_at')->paginate($perPage)->withQueryString();
+
+            foreach ($inspections as $ins) {
+                if ($ins->stb && ! isset($qcSharePayloads[(string) $ins->stb->id])) {
+                    $qcSharePayloads[(string) $ins->stb->id] = $reportService->adminModalPayload($ins->stb, 'qc');
+                }
+            }
         } elseif ($tab === 'stok') {
             $prodQuery = Product::with('unit')->where('is_active', true);
             if ($q !== '') {
@@ -187,7 +196,8 @@ class QcGudangController extends Controller
             'timezone',
             'thresholdDays',
             'nextBatchCode',
-            'categories'
+            'categories',
+            'qcSharePayloads'
         ));
     }
 
@@ -710,5 +720,67 @@ class QcGudangController extends Controller
         } while (ReturnItem::where('no_retur', $candidate)->exists());
 
         return $candidate;
+    }
+
+    public function qcReportPdf(Stb $stb, StbPublicReportService $reportService)
+    {
+        if ($stb->qc_status !== 'completed') {
+            return redirect()->route('qc.index', ['tab' => 'qc'])->with('warning', 'Laporan PDF Hasil QC hanya tersedia untuk STB yang sudah selesai diperiksa.');
+        }
+
+        $data = $reportService->buildQcReport($stb, null);
+
+        return view('public-share.qc-pdf', array_merge($data, [
+            'backUrl' => route('qc.index', ['tab' => 'qc']),
+        ]));
+    }
+
+    public function qcReportPhoto(Request $request, Stb $stb, string $photo, StbPublicReportService $reportService)
+    {
+        $inspection = $stb->inspections()->latest('inspected_at')->first();
+
+        return $reportService->streamPhotoByIndex((array) ($inspection?->photos ?? []), $photo, $request->boolean('download'));
+    }
+
+    public function saveQcShareLink(SaveStbShareRequest $request, Stb $stb, StbPublicReportService $reportService)
+    {
+        if ($stb->qc_status !== 'completed') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Link publik Hasil QC hanya dapat dibuat setelah pemeriksaan QC selesai.',
+            ], 422);
+        }
+
+        $validated = $request->validated();
+        $action = (string) ($validated['action_mode'] ?? 'save');
+        $hadToken = $stb->getShareToken('qc') !== null;
+
+        $updated = $reportService->updateShareSettings($stb, 'qc', $validated, $action);
+
+        $logMsg = $action === 'regenerate' || ! $hadToken
+            ? "Membuat link publik Hasil QC {$updated->no_stb}"
+            : "Memperbarui pengaturan link publik Hasil QC {$updated->no_stb}";
+        \App\Services\ActivityLogger::log('SHARE_QC', 'QC Gudang', $logMsg, $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => $action === 'regenerate'
+                ? 'Link publik Hasil QC baru berhasil dibuat dan token lama dinonaktifkan.'
+                : 'Pengaturan link publik Hasil QC berhasil disimpan.',
+            'share' => $reportService->adminModalPayload($updated, 'qc'),
+        ]);
+    }
+
+    public function revokeQcShareLink(Request $request, Stb $stb, StbPublicReportService $reportService)
+    {
+        $updated = $reportService->revokeShareLink($stb, 'qc');
+
+        \App\Services\ActivityLogger::log('REVOKE_SHARE_QC', 'QC Gudang', "Mencabut link publik Hasil QC {$updated->no_stb}", $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => "Link publik Hasil QC {$updated->no_stb} berhasil dicabut dan langsung dikunci.",
+            'share' => $reportService->adminModalPayload($updated, 'qc'),
+        ]);
     }
 }
