@@ -1,3 +1,4 @@
+<div data-kdkmp-partial-zone="master-satuan">
 <div x-data="{ modalOpen: false, editMode: false, actionUrl: '{{ route('master.satuan.store') }}', form: { kode: '', nama: '', keterangan: '', is_active: true } }" class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
         <div>
@@ -77,4 +78,5 @@
             </form>
         </div>
     </div>
+</div>
 </div>

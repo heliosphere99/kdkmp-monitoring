@@ -211,12 +211,14 @@ Route::middleware('auth')->group(function () {
     // Penerimaan Barang / STB
     Route::prefix('stb')->middleware('module:stb,can_view')->group(function () {
         Route::get('/', [StbController::class, 'index'])->name('stb.index');
+        Route::get('/create', [StbController::class, 'create'])->middleware('module:stb,can_create')->name('stb.create');
         Route::get('/export', [StbImportExportController::class, 'export'])->middleware('module:stb,can_export')->name('stb.export');
         Route::get('/template', [StbImportExportController::class, 'template'])->name('stb.template');
         Route::post('/import/preview', [StbImportExportController::class, 'preview'])->middleware('module:stb,can_create')->name('stb.import.preview');
         Route::post('/import/commit', [StbImportExportController::class, 'commit'])->middleware('module:stb,can_create')->name('stb.import.commit');
         Route::get('/import/log/{filename}', [StbImportExportController::class, 'downloadLog'])->name('stb.import.log');
         Route::post('/', [StbController::class, 'store'])->middleware('module:stb,can_create')->name('stb.store');
+        Route::get('/{stb}/edit', [StbController::class, 'edit'])->middleware('module:stb,can_edit')->name('stb.edit');
         Route::put('/{stb}', [StbController::class, 'update'])->middleware('module:stb,can_edit')->name('stb.update');
         Route::delete('/{stb}', [StbController::class, 'destroy'])->middleware('module:stb,can_delete')->name('stb.destroy');
         Route::get('/{stb}/pdf', [StbController::class, 'pdf'])->name('stb.pdf');

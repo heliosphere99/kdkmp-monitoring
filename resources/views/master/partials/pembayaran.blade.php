@@ -1,3 +1,4 @@
+<div data-kdkmp-partial-zone="master-pembayaran">
 <div class="grid lg:grid-cols-2 gap-5">
     <!-- Kanal Pembayaran -->
     <div x-data="{ modalOpen: false, editMode: false, actionUrl: '{{ route('master.pembayaran.store') }}', form: { nama:'', nomor_rekening:'', atas_nama:'' } }" class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5">
@@ -249,4 +250,5 @@
             </form>
         </div>
     </div>
+</div>
 </div>

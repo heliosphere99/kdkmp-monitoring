@@ -2,6 +2,7 @@
 @section('title', 'Kepegawaian / SDM')
 
 @section('content')
+<div data-kdkmp-partial-zone="sdm-index">
 <div
     x-data="{
         modalOpen: false,
@@ -733,5 +734,6 @@
             <div class="mt-4 text-right"><button type="button" @click="revealOpen=false" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Tutup</button></div>
         </div>
     </div>
+</div>
 </div>
 @endsection

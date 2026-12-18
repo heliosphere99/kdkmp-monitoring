@@ -1,3 +1,4 @@
+<div data-kdkmp-partial-zone="master-produk">
 <div
     x-data="{
         modalOpen: false,
@@ -348,7 +349,7 @@
                     <th class="px-3 py-3 text-center w-10">No</th>
                     <th class="px-3 py-3 text-center">Foto</th>
                     <x-sort-th column="sku" label="SKU / Kode" />
-                    <x-sort-th column="sumber_barang" label="Sumber" />
+                    <x-sort-th column="is_subsidi" label="Sumber" />
                     <x-sort-th column="nama" label="Nama Produk & Kemasan" />
                     <th class="px-3.5 py-3 text-left">Satuan & Konversi</th>
                     <x-sort-th column="harga_jual" label="Harga Jual" />
@@ -418,11 +419,10 @@
                             @endif
                         </td>
                         <td class="px-3.5 py-2.5">
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $p->sumber_barang === 'AGRINAS' ? 'bg-teal-50 text-[#134E5E]' : 'bg-amber-50 text-amber-700' }}">
-                                {{ $p->sumber_barang }}
-                            </span>
                             @if($p->is_subsidi)
-                                <div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-green-100 text-green-800 border border-green-300 text-[10px] font-bold">✓ Subsidi</div>
+                                <span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">Subsidi</span>
+                            @else
+                                <span class="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">Non Subsidi</span>
                             @endif
                             @if($p->tanpa_kadaluarsa)
                                 <div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-semibold">∞ Tanpa Expired</div>
@@ -437,6 +437,9 @@
                         <td class="px-3.5 py-2.5">
                             <div class="font-bold text-slate-800">{{ $p->nama }}</div>
                             <div class="mt-0.5 flex flex-wrap items-center gap-1">
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold {{ $p->sumber_barang === 'AGRINAS' ? 'bg-teal-50 text-[#134E5E] border border-teal-200' : 'bg-indigo-50 text-indigo-800 border border-indigo-200' }}">
+                                    {{ $p->sumber_barang }}
+                                </span>
                                 <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">{{ $p->kategori_display }}</span>
                             </div>
                             @if($p->supplier)
@@ -1041,6 +1044,7 @@
             </div>
         </div>
     </div>
+</div>
 </div>
 @if(kdkmp_can('master', 'can_create'))
     @include('master.partials.excel_import_modal', ['type' => 'barang'])

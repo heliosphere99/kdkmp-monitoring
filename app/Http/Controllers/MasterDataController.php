@@ -109,7 +109,7 @@ class MasterDataController extends Controller
                     $query->whereColumn('stok_jual', '<=', 'stok_kritis');
                 }
             }
-            $allowedSorts = ['sku', 'nama', 'sumber_barang', 'harga_beli', 'harga_jual', 'stok_jual', 'stok_gudang'];
+            $allowedSorts = ['sku', 'nama', 'sumber_barang', 'is_subsidi', 'harga_beli', 'harga_jual', 'stok_jual', 'stok_gudang'];
             if (in_array($sort, $allowedSorts, true)) {
                 $query->orderBy($sort, $dir);
             } else {
@@ -840,6 +840,16 @@ class MasterDataController extends Controller
 
         $data = $this->validateCustomer($request);
         $customer = $this->persistCustomer(new Customer(), $data, $request, $crypto, $media);
+
+        if ($request->header('X-Kdkmp-Modal-Partial') === '1') {
+            return response()->json([
+                'ok' => true,
+                'partial_refresh' => true,
+                'level' => 'success',
+                'message' => "Data {$customer->nama_lengkap} berhasil disimpan.",
+                'customer' => $customer,
+            ]);
+        }
 
         if ($request->header('X-Kdkmp-Modal-Ajax') === '1') {
             $redirectUrl = route('master.index', ['tab' => 'konsumen']);

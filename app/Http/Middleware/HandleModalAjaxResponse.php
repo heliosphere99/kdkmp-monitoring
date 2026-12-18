@@ -70,6 +70,19 @@ class HandleModalAjaxResponse
             ], 422);
         }
 
+        if ($request->header('X-Kdkmp-Modal-Partial') === '1') {
+            $successMsg = $session->get('success');
+            $warningMsg = $session->get('warning');
+            $session->forget(['success', 'warning']);
+
+            return response()->json([
+                'ok' => true,
+                'partial_refresh' => true,
+                'level' => ($warningMsg && ! $successMsg) ? 'warning' : 'success',
+                'message' => (string) ($successMsg ?: $warningMsg ?: 'Data berhasil disimpan.'),
+            ]);
+        }
+
         return response()->json([
             'ok' => true,
             'redirect' => $response->getTargetUrl(),

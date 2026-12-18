@@ -484,6 +484,9 @@ class KdkmpWorkflowTest extends TestCase
             ->assertSee('openDetail');
         $this->get(route('stb.index'))
             ->assertOk()
+            ->assertSee('Cari nama / kode penyalur');
+        $this->get(route('stb.create'))
+            ->assertOk()
             ->assertSee('Ketik nama penyalur')
             ->assertSee('Ketik nama produk, SKU, barcode');
 
@@ -3287,8 +3290,12 @@ class KdkmpWorkflowTest extends TestCase
 
         $this->actingAs($manager);
 
-        // 1. Halaman /stb memuat papan peringatan acuan satuan POS, kalkulator 2 & 3 tingkat, saran rasio & dialog konfirmasi
+        // 1. Halaman /stb memuat link ke halaman penuh /stb/create, dan /stb/create memuat papan peringatan acuan satuan POS, kalkulator 2 & 3 tingkat, serta dialog konfirmasi
         $this->get(route('stb.index'))
+            ->assertOk()
+            ->assertSee(route('stb.create'), false);
+
+        $this->get(route('stb.create'))
             ->assertOk()
             ->assertSee('Panduan Wajib Penerimaan Barang & Acuan Satuan POS', false)
             ->assertSee('Acuan Satuan Terkecil POS')
@@ -3354,8 +3361,8 @@ class KdkmpWorkflowTest extends TestCase
             ->assertSee('Dibuat Oleh,')
             ->assertSee('Diterima Oleh,');
 
-        // 3. Kunjungan berikutnya ke /stb menerima riwayat konversi terakhir untuk product tersebut di view / Alpine
-        $nextPage = $this->get(route('stb.index'));
+        // 3. Kunjungan berikutnya ke /stb/create menerima riwayat konversi terakhir untuk product tersebut di view / Alpine
+        $nextPage = $this->get(route('stb.create'));
         $nextPage->assertOk()
             ->assertViewHas('lastConversions', function (array $conversions) use ($product) {
                 $c = $conversions[(string) $product->id] ?? null;
@@ -3824,12 +3831,16 @@ TXT;
         $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'manajer_stb_xlsx']);
         $this->actingAs($manager);
 
-        // 1. Halaman /stb menampilkan menu Export, Template, Import & alur QC Droping -> Stok Gudang -> POS
+        // 1. Halaman /stb menampilkan menu Export, Template, Import & tautan ke halaman penuh /stb/create (papan alur QC Droping)
         $this->get(route('stb.index'))
             ->assertOk()
             ->assertSee('Export .xlsx')
             ->assertSee('Template')
             ->assertSee('Import Excel')
+            ->assertSee(route('stb.create'), false);
+
+        $this->get(route('stb.create'))
+            ->assertOk()
             ->assertSee('Panduan Wajib Penerimaan Barang & Acuan Satuan POS', false)
             ->assertSee('QC Droping &amp; Gudang', false);
 

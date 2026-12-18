@@ -1,3 +1,4 @@
+<div data-kdkmp-partial-zone="master-konsumen">
 <div
     x-data="{
         modalOpen: false,
@@ -625,6 +626,7 @@
             </div>
         </div>
     </div>
+</div>
 </div>
 @if(kdkmp_can('master', 'can_create'))
     @include('master.partials.excel_import_modal', ['type' => 'warga'])

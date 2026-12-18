@@ -69,6 +69,9 @@
     })->all();
 @endphp
 
+<div data-kdkmp-partial-zone="umkm-data">
+<script type="application/json" data-kdkmp-json-sync="KDKMP_UMKM_MAP">@json($umkmJsMap)</script>
+<script type="application/json" data-kdkmp-json-sync="KDKMP_UMKM_CUSTOMERS">@json($customersQuickPick)</script>
 <div x-data="kdkmpUmkmPage()" class="space-y-5">
     <!-- KPI Ringkasan -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -892,6 +895,7 @@
             </div>
         </div>
     </div>
+</div>
 </div>
 
 @push('scripts')

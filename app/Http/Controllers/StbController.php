@@ -63,6 +63,144 @@ class StbController extends Controller
         return view('stb.index', compact('stbs', 'suppliers', 'products', 'waTemplates', 'nextNoStb', 'lastConversions'));
     }
 
+    public function create(DynamicConfigService $config)
+    {
+        return view('stb.form', array_merge($this->formCatalogData($config), [
+            'mode' => 'create',
+            'stb' => null,
+            'nextNoStb' => $this->generateNextNoStb(),
+            'existingItems' => [],
+            'baseCatatan' => '',
+        ]));
+    }
+
+    public function edit(Stb $stb, DynamicConfigService $config)
+    {
+        $stb->load(['supplier', 'receiver', 'items.product.unit']);
+        $rawMeta = $config->get("stb_item_meta_{$stb->id}");
+        $itemMetaMap = is_string($rawMeta) ? (json_decode($rawMeta, true) ?: []) : (is_array($rawMeta) ? $rawMeta : []);
+
+        $existingItems = $stb->items->map(function (StbItem $item) use ($itemMetaMap) {
+            $meta = is_array($itemMetaMap[(string) $item->id] ?? null) ? $itemMetaMap[(string) $item->id] : [];
+            $convNote = (string) ($meta['keterangan'] ?? '');
+            $preset = $this->extractConversionPreset(null, $convNote);
+
+            return [
+                'product_id' => (string) $item->product_id,
+                'qty_diterima' => (float) $item->qty_diterima,
+                'harga_beli_satuan' => $item->harga_beli_satuan !== null ? (float) $item->harga_beli_satuan : '',
+                'expired_date' => $item->expired_date ? $item->expired_date->format('Y-m-d') : '',
+                'kode_batch' => (string) ($item->kode_batch ?? ''),
+                'kondisi_gas' => (string) ($item->kondisi_gas ?: 'Tabung Isi'),
+                'kondisi_item' => (string) ($meta['kondisi'] ?? 'Baik'),
+                'catatan_konversi' => $convNote,
+                'conv_preset' => $preset,
+            ];
+        })->values()->all();
+
+        $rawCatatan = (string) ($stb->catatan ?? '');
+        $baseCatatan = $rawCatatan;
+        if ($stb->qc_status !== 'completed') {
+            $markerPos = mb_strpos($rawCatatan, "\n\nRincian Konversi Kemasan:\n");
+            if ($markerPos !== false) {
+                $baseCatatan = trim(mb_substr($rawCatatan, 0, $markerPos));
+            } elseif (str_starts_with($rawCatatan, "Rincian Konversi Kemasan:\n")) {
+                $baseCatatan = '';
+            }
+        }
+
+        return view('stb.form', array_merge($this->formCatalogData($config), [
+            'mode' => 'edit',
+            'stb' => $stb,
+            'nextNoStb' => $stb->no_stb,
+            'existingItems' => $existingItems,
+            'baseCatatan' => $baseCatatan,
+        ]));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formCatalogData(DynamicConfigService $config): array
+    {
+        return [
+            'suppliers' => Supplier::where('is_active', true)->orderBy('nama')->get(),
+            'products' => Product::with('unit')->where('is_active', true)->orderBy('nama')->get(),
+            'lastConversions' => $this->loadLastConversions($config),
+        ];
+    }
+
+    /**
+     * @return array{0: ?string, 1: array<string, mixed>}
+     */
+    private function buildFinalCatatanAndPresets(?string $rawCatatan, array $items, $productNames, DynamicConfigService $config): array
+    {
+        $conversionLines = [];
+        $updatedPresets = $this->loadLastConversions($config);
+
+        foreach ($items as $item) {
+            $pid = (string) $item['product_id'];
+            $pName = $productNames[$item['product_id']] ?? "Produk #{$pid}";
+            $convNote = trim((string) ($item['catatan_konversi'] ?? ''));
+
+            if ($convNote !== '') {
+                $conversionLines[] = "• {$pName} — {$convNote}";
+            }
+
+            $preset = $this->extractConversionPreset($item['conv_preset'] ?? null, $convNote);
+            if ($preset !== null) {
+                $updatedPresets[$pid] = $preset;
+            }
+        }
+
+        $baseCatatan = trim((string) ($rawCatatan ?? ''));
+        if (count($conversionLines) > 0) {
+            $traceBlock = "Rincian Konversi Kemasan:\n".implode("\n", $conversionLines);
+            $finalCatatan = $baseCatatan !== '' ? ($baseCatatan."\n\n".$traceBlock) : $traceBlock;
+        } else {
+            $finalCatatan = $baseCatatan !== '' ? $baseCatatan : null;
+        }
+
+        return [$finalCatatan, $updatedPresets];
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function syncStbItems(Stb $stb, array $items): array
+    {
+        $itemPrintMeta = [];
+
+        foreach ($items as $item) {
+            $product = Product::with('unit')->find($item['product_id']);
+            $stbItem = StbItem::create([
+                'stb_id' => $stb->id,
+                'product_id' => $item['product_id'],
+                'qty_diterima' => $item['qty_diterima'],
+                'harga_beli_satuan' => (isset($item['harga_beli_satuan']) && $item['harga_beli_satuan'] !== '') ? $item['harga_beli_satuan'] : ($product?->harga_beli ?? null),
+                'expired_date' => ($item['expired_date'] ?? null) ?: null,
+                'kode_batch' => ! empty($item['kode_batch']) ? strtoupper(trim($item['kode_batch'])) : null,
+                'kondisi_gas' => ($product && $product->is_gas_lpg) ? (($item['kondisi_gas'] ?? null) ?: 'Tabung Isi') : null,
+            ]);
+
+            $convNote = trim((string) ($item['catatan_konversi'] ?? ''));
+            $topPackaging = $this->extractTopLevelPackaging($item['conv_preset'] ?? null, $convNote, $product);
+            $kondisiVal = ($product && $product->is_gas_lpg)
+                ? ($stbItem->kondisi_gas ?: 'Tabung Isi')
+                : (trim((string) ($item['kondisi_item'] ?? '')) ?: 'Baik');
+
+            $itemPrintMeta[(string) $stbItem->id] = [
+                'qty_atas' => $topPackaging['qty_atas'],
+                'satuan_atas' => $topPackaging['satuan_atas'],
+                'spesifikasi' => $topPackaging['spesifikasi'],
+                'kondisi' => $kondisiVal,
+                'keterangan' => $convNote,
+            ];
+        }
+
+        return $itemPrintMeta;
+    }
+
     public function store(Request $request, HybridMediaService $media, DynamicConfigService $config)
     {
         $data = $request->validate([
@@ -93,32 +231,7 @@ class StbController extends Controller
 
         $photos = $media->processUploaderItems([], $request->input('photos', []), 'stb', "STB {$data['no_stb']}", 5);
         $productNames = Product::whereIn('id', collect($data['items'])->pluck('product_id'))->pluck('nama', 'id');
-
-        $conversionLines = [];
-        $updatedPresets = $this->loadLastConversions($config);
-
-        foreach ($data['items'] as $item) {
-            $pid = (string) $item['product_id'];
-            $pName = $productNames[$item['product_id']] ?? "Produk #{$pid}";
-            $convNote = trim((string) ($item['catatan_konversi'] ?? ''));
-
-            if ($convNote !== '') {
-                $conversionLines[] = "• {$pName} — {$convNote}";
-            }
-
-            $preset = $this->extractConversionPreset($item['conv_preset'] ?? null, $convNote);
-            if ($preset !== null) {
-                $updatedPresets[$pid] = $preset;
-            }
-        }
-
-        $baseCatatan = trim((string) ($data['catatan'] ?? ''));
-        if (count($conversionLines) > 0) {
-            $traceBlock = "Rincian Konversi Kemasan:\n" . implode("\n", $conversionLines);
-            $finalCatatan = $baseCatatan !== '' ? ($baseCatatan . "\n\n" . $traceBlock) : $traceBlock;
-        } else {
-            $finalCatatan = $baseCatatan !== '' ? $baseCatatan : null;
-        }
+        [$finalCatatan, $updatedPresets] = $this->buildFinalCatatanAndPresets($data['catatan'] ?? null, $data['items'], $productNames, $config);
 
         $stbCreated = null;
         $itemPrintMeta = [];
@@ -136,33 +249,7 @@ class StbController extends Controller
                 'qc_status' => 'pending',
             ]);
             $stbCreated = $stb;
-
-            foreach ($data['items'] as $item) {
-                $product = Product::with('unit')->find($item['product_id']);
-                $stbItem = StbItem::create([
-                    'stb_id' => $stb->id,
-                    'product_id' => $item['product_id'],
-                    'qty_diterima' => $item['qty_diterima'],
-                    'harga_beli_satuan' => (isset($item['harga_beli_satuan']) && $item['harga_beli_satuan'] !== '') ? $item['harga_beli_satuan'] : ($product?->harga_beli ?? null),
-                    'expired_date' => ($item['expired_date'] ?? null) ?: null,
-                    'kode_batch' => ! empty($item['kode_batch']) ? strtoupper(trim($item['kode_batch'])) : null,
-                    'kondisi_gas' => ($product && $product->is_gas_lpg) ? (($item['kondisi_gas'] ?? null) ?: 'Tabung Isi') : null,
-                ]);
-
-                $convNote = trim((string) ($item['catatan_konversi'] ?? ''));
-                $topPackaging = $this->extractTopLevelPackaging($item['conv_preset'] ?? null, $convNote, $product);
-                $kondisiVal = ($product && $product->is_gas_lpg)
-                    ? ($stbItem->kondisi_gas ?: 'Tabung Isi')
-                    : (trim((string) ($item['kondisi_item'] ?? '')) ?: 'Baik');
-
-                $itemPrintMeta[(string) $stbItem->id] = [
-                    'qty_atas' => $topPackaging['qty_atas'],
-                    'satuan_atas' => $topPackaging['satuan_atas'],
-                    'spesifikasi' => $topPackaging['spesifikasi'],
-                    'kondisi' => $kondisiVal,
-                    'keterangan' => $convNote,
-                ];
-            }
+            $itemPrintMeta = $this->syncStbItems($stb, $data['items']);
         });
 
         if ($stbCreated && ! empty($itemPrintMeta)) {
@@ -233,26 +320,77 @@ class StbController extends Controller
         return null;
     }
 
-    public function update(Request $request, Stb $stb, HybridMediaService $media)
+    public function update(Request $request, Stb $stb, HybridMediaService $media, DynamicConfigService $config)
     {
-        $data = $request->validate([
+        $canEditItems = $stb->qc_status !== 'completed' && $request->has('items');
+
+        $rules = [
             'no_do' => 'nullable|string|max:80',
             'no_po' => 'nullable|string|max:80',
             'tanggal_terima' => 'required|date',
             'supplier_id' => 'required|exists:suppliers,id',
             'catatan' => 'nullable|string|max:1000',
             'photos' => 'nullable|array|max:5',
-        ]);
+        ];
 
+        if ($canEditItems) {
+            $rules = array_merge($rules, [
+                'items' => 'required|array|min:1',
+                'items.*.product_id' => 'required|exists:products,id',
+                'items.*.qty_diterima' => 'required|numeric|min:0.01',
+                'items.*.harga_beli_satuan' => 'nullable|numeric|min:0',
+                'items.*.expired_date' => 'nullable|date',
+                'items.*.kode_batch' => 'nullable|string|max:80',
+                'items.*.kondisi_gas' => 'nullable|in:Tabung Isi,Tabung Kosong,Tabung Isi Rusak,Tabung Kosong Rusak',
+                'items.*.kondisi_item' => 'nullable|string|max:80',
+                'items.*.catatan_konversi' => 'nullable|string|max:255',
+                'items.*.conv_preset' => 'nullable|array',
+                'items.*.conv_preset.level' => 'nullable|in:2,3',
+                'items.*.conv_preset.unit_besar' => 'nullable|string|max:40',
+                'items.*.conv_preset.qty_besar' => 'nullable|numeric|min:0.01',
+                'items.*.conv_preset.isi_menengah' => 'nullable|numeric|min:0.01',
+                'items.*.conv_preset.unit_menengah' => 'nullable|string|max:40',
+                'items.*.conv_preset.isi_kecil' => 'nullable|numeric|min:0.01',
+            ]);
+        }
+
+        $data = $request->validate($rules);
         $photos = $media->processUploaderItems($stb->photos ?? [], $request->input('photos', []), 'stb', "STB {$stb->no_stb}", 5);
-        $stb->update([
-            'no_do' => $data['no_do'] ?? null,
-            'no_po' => $data['no_po'] ?? null,
-            'tanggal_terima' => $data['tanggal_terima'],
-            'supplier_id' => $data['supplier_id'],
-            'catatan' => $data['catatan'] ?? null,
-            'photos' => $photos,
-        ]);
+
+        $itemPrintMeta = [];
+        $updatedPresets = [];
+
+        if ($canEditItems) {
+            $productNames = Product::whereIn('id', collect($data['items'])->pluck('product_id'))->pluck('nama', 'id');
+            [$finalCatatan, $updatedPresets] = $this->buildFinalCatatanAndPresets($data['catatan'] ?? null, $data['items'], $productNames, $config);
+        } else {
+            $finalCatatan = $data['catatan'] ?? null;
+        }
+
+        DB::transaction(function () use ($stb, $data, $photos, $finalCatatan, $canEditItems, &$itemPrintMeta) {
+            $stb->update([
+                'no_do' => $data['no_do'] ?? null,
+                'no_po' => $data['no_po'] ?? null,
+                'tanggal_terima' => $data['tanggal_terima'],
+                'supplier_id' => $data['supplier_id'],
+                'catatan' => $finalCatatan,
+                'photos' => $photos,
+            ]);
+
+            if ($canEditItems) {
+                $stb->items()->delete();
+                $itemPrintMeta = $this->syncStbItems($stb, $data['items']);
+            }
+        });
+
+        if ($canEditItems) {
+            $config->set("stb_item_meta_{$stb->id}", $itemPrintMeta, 'json', 'stb');
+            if (count($updatedPresets) > 0) {
+                $config->set('stb_last_conversions', $updatedPresets, 'json', 'stb');
+            }
+        }
+
+        \App\Services\ActivityLogger::log('EDIT_STB', 'STB', "Memperbarui STB {$stb->no_stb}", $request->user(), $request);
 
         return redirect()->route('stb.index')->with('success', "STB {$stb->no_stb} berhasil diperbarui.");
     }

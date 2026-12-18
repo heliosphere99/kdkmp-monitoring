@@ -570,10 +570,75 @@ document.addEventListener('submit', (e) => {
         }
     });
 
+    window.kdkmpRefreshPartialZone = async function kdkmpRefreshPartialZone(zoneId, toastMessage = '', toastLevel = 'success') {
+        const zone = zoneId
+            ? document.querySelector(`[data-kdkmp-partial-zone="${zoneId}"]`)
+            : null;
+        if (!zone) {
+            window.location.reload();
+            return false;
+        }
+
+        try {
+            const res = await fetch(window.location.href, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'text/html',
+                },
+            });
+
+            if (!res.ok) {
+                window.location.reload();
+                return false;
+            }
+
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const nextZone = doc.querySelector(`[data-kdkmp-partial-zone="${zoneId}"]`);
+            if (!nextZone) {
+                window.location.reload();
+                return false;
+            }
+
+            const sx = window.scrollX;
+            const sy = window.scrollY;
+
+            nextZone.querySelectorAll('script[data-kdkmp-json-sync]').forEach((sc) => {
+                const targetVar = sc.getAttribute('data-kdkmp-json-sync');
+                if (targetVar) {
+                    try {
+                        window[targetVar] = JSON.parse(sc.textContent || '{}');
+                    } catch (e) {}
+                }
+            });
+
+            window.Alpine?.destroyTree?.(zone);
+            zone.innerHTML = nextZone.innerHTML;
+            window.Alpine?.initTree?.(zone);
+
+            window.scrollTo(sx, sy);
+
+            if (toastMessage) {
+                window.showToast?.(toastLevel || 'success', toastMessage);
+            }
+
+            window.dispatchEvent(new CustomEvent('kdkmp-partial-refreshed', { detail: { zoneId } }));
+            return true;
+        } catch (err) {
+            window.location.reload();
+            return false;
+        }
+    };
+
     window.submitModalFormAjax = async function submitModalFormAjax(form, submitter = null) {
         if (!form || form.dataset.kdkmpModalSubmitting === '1') return;
         form.dataset.kdkmpModalSubmitting = '1';
         clearModalFormErrors(form);
+
+        const partialZone = form.closest('[data-kdkmp-partial-zone]');
+        const partialZoneId = partialZone?.dataset?.kdkmpPartialZone || '';
 
         const submitButtons = Array.from(form.querySelectorAll('button[type="submit"], input[type="submit"]'));
         const btnStates = submitButtons.map((btn) => ({
@@ -597,15 +662,20 @@ document.addEventListener('submit', (e) => {
             }
 
             const actionUrl = form.getAttribute('action') || window.location.href;
+            const reqHeaders = {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Kdkmp-Modal-Ajax': '1',
+            };
+            if (partialZoneId) {
+                reqHeaders['X-Kdkmp-Modal-Partial'] = '1';
+            }
+
             const res = await fetch(actionUrl, {
                 method: 'POST',
                 body: formData,
                 credentials: 'same-origin',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-Kdkmp-Modal-Ajax': '1',
-                },
+                headers: reqHeaders,
             });
 
             const contentType = res.headers.get('content-type') || '';
@@ -615,6 +685,10 @@ document.addEventListener('submit', (e) => {
             }
 
             if (res.ok && json && json.ok) {
+                if (json.partial_refresh && partialZoneId) {
+                    await window.kdkmpRefreshPartialZone(partialZoneId, json.message || 'Data berhasil disimpan.', json.level || 'success');
+                    return;
+                }
                 const targetUrl = json.redirect || window.location.href;
                 if (targetUrl === window.location.href) {
                     window.location.reload();

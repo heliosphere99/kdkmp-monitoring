@@ -1,5 +1,8 @@
 <div
-    x-data="aiPosProductScanModal(@js($activeProductCategories ?? \App\Models\Product::categoryNames(true)))"
+    x-data="aiPosProductScanModal(
+        @js($activeProductCategories ?? \App\Models\Product::categoryNames(true)),
+        @js(($units ?? collect())->map(fn($u) => ['id' => $u->id, 'kode' => $u->kode, 'nama' => $u->nama])->values()->all())
+    )"
     x-on:open-ai-product-scan.window="openModal()"
     x-show="open"
     x-cloak
@@ -146,8 +149,15 @@
                                                 <span x-text="row.is_ppn ? 'PPN' : 'NON PPN'"></span>
                                             </label>
                                         </td>
-                                        <td class="px-2 py-2">
-                                            <input type="text" x-model="row.satuan" class="w-full rounded-lg border border-slate-300 px-2 py-1.5">
+                                        <td class="px-2 py-2 space-y-1">
+                                            <select x-model="row.satuan" @change="row.satuan_unmatched = false; row.satuan_warning = ''" class="w-full rounded-lg border bg-white px-2 py-1.5 font-mono font-bold" :class="row.satuan_unmatched ? 'border-amber-400 bg-amber-50/70' : 'border-slate-300'">
+                                                <template x-for="u in units" :key="u.kode">
+                                                    <option :value="u.kode" :selected="u.kode === row.satuan" x-text="u.kode + ' — ' + u.nama"></option>
+                                                </template>
+                                            </select>
+                                            <template x-if="row.satuan_unmatched && row.satuan_warning">
+                                                <div class="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-1.5 py-0.5 leading-tight font-medium" x-text="row.satuan_warning"></div>
+                                            </template>
                                         </td>
                                         <td class="px-2 py-2">
                                             <input type="number" min="0" step="1" x-model.number="row.harga_jual" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-right font-bold">
@@ -182,10 +192,11 @@
 
 @push('scripts')
 <script>
-function aiPosProductScanModal(initialCategories) {
+function aiPosProductScanModal(initialCategories, initialUnits) {
     return {
         open: false,
         categories: Array.isArray(initialCategories) ? initialCategories : [],
+        units: Array.isArray(initialUnits) ? initialUnits : [],
         files: [],
         previews: [],
         items: [],
@@ -247,6 +258,9 @@ function aiPosProductScanModal(initialCategories) {
                 if (Array.isArray(d.categories) && d.categories.length > 0) {
                     this.categories = d.categories;
                 }
+                if (Array.isArray(d.units) && d.units.length > 0) {
+                    this.units = d.units;
+                }
                 this.items = (d.items || []).map(it => ({
                     ...it,
                     matched_product_id: it.matched_product?.id || null,
@@ -278,7 +292,15 @@ function aiPosProductScanModal(initialCategories) {
                     this.errorMsg = json.message || 'Gagal menyimpan data produk ke database.';
                     return;
                 }
-                window.location.href = json.redirect || '{{ route('master.index', ['tab' => 'produk']) }}';
+                if (typeof window.kdkmpRefreshPartialZone === 'function' && document.querySelector('[data-kdkmp-partial-zone="master-produk"]')) {
+                    this.closeModal();
+                    this.items = [];
+                    this.files = [];
+                    this.previews = [];
+                    await window.kdkmpRefreshPartialZone('master-produk', json.message || 'Produk hasil scan AI berhasil disimpan.');
+                } else {
+                    window.location.href = json.redirect || '{{ route('master.index', ['tab' => 'produk']) }}';
+                }
             } catch (e) {
                 this.errorMsg = 'Terjadi gangguan saat menyimpan data ke database.';
             } finally {

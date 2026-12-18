@@ -14,7 +14,7 @@
     @foreach($tabs as $key => $label)
         <a
             href="{{ route('qc.index', ['tab' => $key]) }}"
-            class="py-3 text-sm font-semibold border-b-2 transition {{ $tab === $key ? 'border-[#16A34A] text-[#134E5E]' : 'border-transparent text-slate-500 hover:text-slate-700' }}"
+            class="py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition {{ $tab === $key ? 'border-[#16A34A] text-[#134E5E]' : 'border-transparent text-slate-500 hover:text-slate-700' }}"
         >
             {{ $label }}
         </a>

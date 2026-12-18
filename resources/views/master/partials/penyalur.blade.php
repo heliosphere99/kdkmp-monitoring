@@ -1,3 +1,5 @@
+<div data-kdkmp-partial-zone="master-penyalur">
+<script type="application/json" data-kdkmp-json-sync="KDKMP_SUPPLIER_UMKMS">@json($umkmsForSupplier ?? [])</script>
 <div x-data="kdkmpMasterSupplierPage()" class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
         <div>
@@ -157,6 +159,7 @@
             </form>
         </div>
     </div>
+</div>
 </div>
 
 @push('scripts')

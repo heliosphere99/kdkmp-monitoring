@@ -34,6 +34,8 @@ class QcGudangController extends Controller
         $dir = strtolower((string) $request->query('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
 
         $pendingStbs = null;
+        $pendingTotalCount = 0;
+        $qcQ = trim((string) $request->query('qc_q', ''));
         $inspections = null;
         $products = null;
         $batches = null;
@@ -52,10 +54,34 @@ class QcGudangController extends Controller
         $waReturTemplates = WaTemplate::where('is_active', true)->whereIn('kategori', ['retur', 'umum'])->get();
 
         if ($tab === 'qc') {
-            $pendingStbs = Stb::with(['supplier', 'items.product.unit'])
-                ->where('qc_status', 'pending')
+            $qcPerPage = in_array((int) $request->query('qc_per_page', 10), [10, 25, 50, 100], true)
+                ? (int) $request->query('qc_per_page', 10) : 10;
+
+            $pendingTotalCount = Stb::where('qc_status', 'pending')->count();
+
+            $pendingQuery = Stb::with(['supplier', 'items.product.unit'])
+                ->where('qc_status', 'pending');
+
+            if ($qcQ !== '') {
+                $pendingQuery->where(function (Builder $sub) use ($qcQ) {
+                    $sub->where('no_stb', 'like', "%{$qcQ}%")
+                        ->orWhere('no_do', 'like', "%{$qcQ}%")
+                        ->orWhere('no_po', 'like', "%{$qcQ}%")
+                        ->orWhereHas('supplier', fn (Builder $s) => $s->where('nama', 'like', "%{$qcQ}%"));
+                });
+            }
+
+            $pendingStbs = (clone $pendingQuery)
                 ->latest('tanggal_terima')
-                ->get();
+                ->paginate($qcPerPage, ['*'], 'qc_page')
+                ->withQueryString();
+
+            if ($pendingStbs->isEmpty() && $pendingStbs->currentPage() > 1 && $pendingStbs->total() > 0) {
+                $pendingStbs = $pendingQuery
+                    ->latest('tanggal_terima')
+                    ->paginate($qcPerPage, ['*'], 'qc_page', $pendingStbs->lastPage())
+                    ->withQueryString();
+            }
 
             $insQuery = QcInspection::with(['stb.supplier', 'inspector']);
             if ($q !== '') {
@@ -146,6 +172,8 @@ class QcGudangController extends Controller
         return view('qc-gudang.index', compact(
             'tab',
             'pendingStbs',
+            'pendingTotalCount',
+            'qcQ',
             'inspections',
             'products',
             'batches',

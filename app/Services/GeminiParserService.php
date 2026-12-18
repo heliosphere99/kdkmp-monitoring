@@ -31,7 +31,8 @@ class GeminiParserService
     public function parsePosProductImages(array $images, User $actor): array
     {
         $categories = Product::categoryNames(true);
-        $units = Unit::query()->where('is_active', true)->orderBy('nama')->get(['id', 'kode', 'nama']);
+        $units = Unit::query()->where('is_active', true)->orderBy('kode')->get(['id', 'kode', 'nama']);
+        $unitPromptList = $units->map(fn (Unit $u) => ['kode' => $u->kode, 'nama' => $u->nama])->values()->all();
 
         $prompt = "Anda adalah parser data inventaris POS Koperasi Agrinas yang sangat presisi.\n"
             ."Baca seluruh baris barang yang terlihat pada foto layar POS di lampiran dan kembalikan HANYA JSON object valid:\n"
@@ -41,7 +42,7 @@ class GeminiParserService
             ."      \"sku\": \"nilai kolom ID Inventory, contoh: 19351\",\n"
             ."      \"barcode\": \"nilai kolom Nomor SKU pada foto, contoh: PUPUK0005 (kosong jika tidak ada)\",\n"
             ."      \"nama\": \"nilai kolom Nama Barang persis tanpa nomor urut\",\n"
-            ."      \"satuan\": \"nilai kolom Satuan, contoh: kg, pcs, btl, sak, tabung\",\n"
+            ."      \"satuan\": \"KODE satuan dari daftar database, contoh: KG atau PCS\",\n"
             ."      \"harga_jual\": 1800,\n"
             ."      \"kategori\": \"pilih 1 nama kategori paling cocok dari daftar database di bawah\",\n"
             ."      \"is_subsidi\": true,\n"
@@ -59,7 +60,9 @@ class GeminiParserService
             ."4. 'is_subsidi' = true untuk komoditas bersubsidi (Pupuk Urea, ZA, SP-36, NPK, Phonska, Petroganik, LPG 3 kg, Beras SPHP). 'is_pupuk_subsidi' = true khusus pupuk subsidi. 'is_gas_lpg' = true khusus gas LPG.\n"
             ."5. Baca label 'NON PPN' atau 'PPN' bila tercantum pada baris/layar.\n"
             ."6. Daftar Kategori Produk di database (pilih persis salah satu): ".json_encode($categories, JSON_UNESCAPED_UNICODE)."\n"
-            ."7. Daftar Satuan aktif di database sebagai referensi penulisan: ".json_encode($units->map(fn ($u) => $u->nama.' ('.$u->kode.')')->values()->all(), JSON_UNESCAPED_UNICODE);
+            ."7. Daftar Satuan aktif di database: ".json_encode($unitPromptList, JSON_UNESCAPED_UNICODE)."\n"
+            ."   WAJIB isi kolom 'satuan' HANYA dengan nilai 'kode' dari daftar di atas (misal 'KG', 'PCS', 'SAK', 'BTL', 'LTR', 'PCK', 'DUS', 'TBG'). "
+            ."DILARANG menggabungkan nama dan kode, menambahkan tanda kurung, atau menggandakan kode (contoh TERLARANG: 'Kg (KG)', 'Pcs (PCS)', 'KGKG', 'PCSPCS').";
 
         $ai = $this->gemini->analyzeImagesWithJsonPrompt($images, $prompt, $actor, ['maxOutputTokens' => 8192]);
         $rawItems = $ai['data']['items'] ?? (is_array($ai['data']) && array_is_list($ai['data']) ? $ai['data'] : []);
@@ -91,7 +94,8 @@ class GeminiParserService
             }
             $seenKeys[$dedupeKey] = true;
 
-            $satuan = $this->normalizeUnitLabel((string) ($row['satuan'] ?? 'Pcs'));
+            $unitMatch = $this->resolveUnitMatch((string) ($row['satuan'] ?? 'PCS'));
+            $satuan = $unitMatch['code'];
             $hargaJual = max(0, (float) preg_replace('/[^\d.]/', '', str_replace(',', '.', (string) ($row['harga_jual'] ?? 0))));
             $kategori = $this->resolveCategoryName((string) ($row['kategori'] ?? ''), $nama, $categories);
 
@@ -136,6 +140,8 @@ class GeminiParserService
                 'nama' => $nama,
                 'kategori' => $kategori,
                 'satuan' => $satuan,
+                'satuan_unmatched' => $unitMatch['unmatched'],
+                'satuan_warning' => $unitMatch['warning'],
                 'harga_jual' => $hargaJual,
                 'is_subsidi' => $isSubsidi,
                 'is_pupuk_subsidi' => $isPupukSubsidi,
@@ -165,6 +171,7 @@ class GeminiParserService
             'images_processed' => $ai['images_processed'],
             'temp_files_cleaned' => $ai['temp_files_cleaned'],
             'categories' => $categories,
+            'units' => $units->map(fn (Unit $u) => ['id' => $u->id, 'kode' => $u->kode, 'nama' => $u->nama])->values()->all(),
         ];
     }
 
@@ -186,6 +193,9 @@ class GeminiParserService
             'selling_price' => (float) $p->harga_jual,
             'is_subsidi' => (bool) ($p->is_subsidi || $p->is_pupuk_subsidi),
         ])->values()->all();
+
+        $units = Unit::query()->where('is_active', true)->orderBy('kode')->get(['id', 'kode', 'nama']);
+        $unitPromptList = $units->map(fn (Unit $u) => ['kode' => $u->kode, 'nama' => $u->nama])->values()->all();
 
         $prompt = "Anda adalah parser struk penjualan POS Agrinas / KDKMP yang sangat akurat.\n"
             ."Ekstrak seluruh data dari foto struk pada lampiran dan cocokkan tiap item ke katalog Master Produk berikut.\n"
@@ -214,7 +224,8 @@ class GeminiParserService
             ."ATURAN PENCOCOKAN:\n"
             ."1. Pasangkan item struk dengan 'id' dari Master Produk aktif di bawah bila cocok (berdasarkan SKU, barcode, atau kemiripan nama barang). Jika benar-benar tidak ada di Master Produk, isi matched_product_id = null.\n"
             ."2. Konversikan bulan teks Indonesia (DES -> 12, JAN -> 01, OKT -> 10, dll.) ke YYYY-MM-DD HH:MM.\n"
-            ."3. Daftar Master Produk Aktif: ".json_encode($catalogForPrompt, JSON_UNESCAPED_UNICODE);
+            ."3. Daftar Satuan aktif di database (gunakan kode standar bila menyebut satuan, jangan buat kode gabungan seperti KGKG/PCSPCS): ".json_encode($unitPromptList, JSON_UNESCAPED_UNICODE)."\n"
+            ."4. Daftar Master Produk Aktif: ".json_encode($catalogForPrompt, JSON_UNESCAPED_UNICODE);
 
         $ai = $this->gemini->analyzeImagesWithJsonPrompt([$image], $prompt, $actor, ['maxOutputTokens' => 4096]);
         $parsed = $ai['data'];
@@ -553,83 +564,194 @@ class GeminiParserService
     }
 
     /**
-     * Resolve atau buat Unit baru secara otomatis dari label satuan hasil scan POS.
+     * Peta sinonim label satuan umum ke kode standar database (`units.kode`).
+     *
+     * @var array<string, string>
+     */
+    private const UNIT_SYNONYMS = [
+        'kg' => 'KG',
+        'kilogram' => 'KG',
+        'kilo' => 'KG',
+        'pcs' => 'PCS',
+        'pc' => 'PCS',
+        'buah' => 'PCS',
+        'biji' => 'PCS',
+        'bh' => 'PCS',
+        'unit' => 'PCS',
+        'sak' => 'SAK',
+        'karung' => 'SAK',
+        'krg' => 'SAK',
+        'zak' => 'SAK',
+        'ltr' => 'LTR',
+        'liter' => 'LTR',
+        'lt' => 'LTR',
+        'btl' => 'BTL',
+        'botol' => 'BTL',
+        'pck' => 'PCK',
+        'pack' => 'PCK',
+        'pak' => 'PCK',
+        'bungkus' => 'PCK',
+        'bks' => 'PCK',
+        'dus' => 'DUS',
+        'karton' => 'DUS',
+        'box' => 'DUS',
+        'tbg' => 'TBG',
+        'tabung' => 'TBG',
+    ];
+
+    /**
+     * Ekstrak seluruh kandidat kode/nama satuan bersih dari string output AI maupun unit duplikat lama.
+     *
+     * @return array<int, string>
+     */
+    public static function extractUnitCandidates(string $rawLabel): array
+    {
+        $raw = trim(preg_replace('/\s+/', ' ', $rawLabel) ?? $rawLabel);
+        if ($raw === '') {
+            return [];
+        }
+
+        $candidates = [];
+
+        // 1. Jika ada format "Kg (KG)" / "Pcs (PCS)", ambil isi dalam kurung DAN teks sebelum kurung
+        if (preg_match('/^(.*?)\(([^)]+)\)\s*$/', $raw, $m)) {
+            $inside = trim($m[2]);
+            $outside = trim($m[1]);
+            if ($inside !== '') {
+                $candidates[] = $inside;
+            }
+            if ($outside !== '') {
+                $candidates[] = $outside;
+            }
+        }
+
+        // 2. Hilangkan seluruh tanda kurung untuk teks mentah
+        $withoutParens = trim((string) preg_replace('/\([^)]*\)/', '', $raw));
+        if ($withoutParens !== '') {
+            $candidates[] = $withoutParens;
+        }
+        $candidates[] = $raw;
+
+        // 3. Perluas dengan pemecahan spasi, alfanumerik, & deteksi kode terduplikasi persis (KGKG -> KG, PCSPCS -> PCS)
+        $expanded = [];
+        foreach ($candidates as $cand) {
+            $cand = trim($cand);
+            if ($cand === '') {
+                continue;
+            }
+            $expanded[] = $cand;
+
+            $alnum = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $cand));
+            if ($alnum !== '') {
+                $len = strlen($alnum);
+                if ($len >= 4 && $len % 2 === 0) {
+                    $half = substr($alnum, 0, intdiv($len, 2));
+                    if ($half === substr($alnum, intdiv($len, 2))) {
+                        $expanded[] = $half;
+                    }
+                }
+                $expanded[] = $alnum;
+            }
+
+            foreach (preg_split('/[\s\/,;|\-]+/', $cand) ?: [] as $token) {
+                $token = trim($token);
+                if ($token !== '') {
+                    $expanded[] = $token;
+                }
+            }
+        }
+
+        return array_values(array_unique($expanded));
+    }
+
+    /**
+     * Cari satuan induk yang sudah terdaftar di database tanpa pernah membuat baris baru.
+     */
+    public static function resolveCanonicalUnit(string $rawLabel, ?int $excludeUnitId = null): ?Unit
+    {
+        $candidates = self::extractUnitCandidates($rawLabel);
+        if (empty($candidates)) {
+            return null;
+        }
+
+        $query = Unit::query();
+        if ($excludeUnitId !== null) {
+            $query->where('id', '!=', $excludeUnitId);
+        }
+        $allUnits = $query->orderByDesc('is_active')->orderBy('id')->get();
+
+        // Tahap 1: Pencocokan persis (case-insensitive) ke kode maupun nama, lalu sinonim ke kode standar DB
+        foreach ($candidates as $cand) {
+            $lower = strtolower($cand);
+
+            $direct = $allUnits->first(fn (Unit $u) => strtolower(trim((string) $u->kode)) === $lower
+                || strtolower(trim((string) $u->nama)) === $lower);
+            if ($direct) {
+                return $direct;
+            }
+
+            if (isset(self::UNIT_SYNONYMS[$lower])) {
+                $targetCode = strtolower(self::UNIT_SYNONYMS[$lower]);
+                $bySyn = $allUnits->first(fn (Unit $u) => strtolower(trim((string) $u->kode)) === $targetCode);
+                if ($bySyn) {
+                    return $bySyn;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Cocokkan label satuan ke database dengan fallback aman ke PCS tanpa membuat baris baru.
+     *
+     * @return array{unit: Unit, matched: bool, unmatched: bool, code: string, warning: ?string}
+     */
+    public function resolveUnitMatch(string $satuanLabel): array
+    {
+        $raw = trim($satuanLabel);
+        $matched = self::resolveCanonicalUnit($raw);
+
+        if ($matched) {
+            return [
+                'unit' => $matched,
+                'matched' => true,
+                'unmatched' => false,
+                'code' => $matched->kode,
+                'warning' => null,
+            ];
+        }
+
+        $fallback = Unit::query()->whereRaw('LOWER(kode) = ?', ['pcs'])->first()
+            ?? Unit::query()->where('is_active', true)->orderBy('id')->first()
+            ?? Unit::query()->orderBy('id')->first();
+
+        if (! $fallback) {
+            $fallback = Unit::create([
+                'kode' => 'PCS',
+                'nama' => 'Pcs',
+                'keterangan' => 'Satuan standar default',
+                'is_active' => true,
+            ]);
+        }
+
+        $displayRaw = $raw !== '' ? $raw : '-';
+
+        return [
+            'unit' => $fallback,
+            'matched' => false,
+            'unmatched' => true,
+            'code' => $fallback->kode,
+            'warning' => "Satuan \"{$displayRaw}\" belum terdaftar di Master Satuan — diarahkan ke {$fallback->kode}. Pilih satuan yang sesuai atau tambah manual di tab Satuan.",
+        ];
+    }
+
+    /**
+     * Resolve satuan ke database tanpa membuat duplikat (kompatibel dengan pemanggil eksisting).
      */
     public function resolveOrCreateUnit(string $satuanLabel): Unit
     {
-        $raw = trim($satuanLabel);
-        $lower = strtolower($raw);
-
-        $aliasMap = [
-            'kg' => ['kode' => 'KG', 'nama' => 'Kg'],
-            'kilogram' => ['kode' => 'KG', 'nama' => 'Kg'],
-            'gr' => ['kode' => 'GR', 'nama' => 'Gram'],
-            'gram' => ['kode' => 'GR', 'nama' => 'Gram'],
-            'pcs' => ['kode' => 'PCS', 'nama' => 'Pcs'],
-            'pc' => ['kode' => 'PCS', 'nama' => 'Pcs'],
-            'buah' => ['kode' => 'PCS', 'nama' => 'Pcs'],
-            'btl' => ['kode' => 'BTL', 'nama' => 'Botol'],
-            'botol' => ['kode' => 'BTL', 'nama' => 'Botol'],
-            'ltr' => ['kode' => 'LTR', 'nama' => 'Liter'],
-            'liter' => ['kode' => 'LTR', 'nama' => 'Liter'],
-            'sak' => ['kode' => 'SAK', 'nama' => 'Sak'],
-            'karung' => ['kode' => 'KRG', 'nama' => 'Karung'],
-            'tabung' => ['kode' => 'TBG', 'nama' => 'Tabung'],
-            'tbg' => ['kode' => 'TBG', 'nama' => 'Tabung'],
-            'dus' => ['kode' => 'DUS', 'nama' => 'Dus'],
-            'pack' => ['kode' => 'PCK', 'nama' => 'Pack'],
-            'pak' => ['kode' => 'PCK', 'nama' => 'Pack'],
-            'bks' => ['kode' => 'BKS', 'nama' => 'Bungkus'],
-            'bungkus' => ['kode' => 'BKS', 'nama' => 'Bungkus'],
-            'sachet' => ['kode' => 'SCH', 'nama' => 'Sachet'],
-        ];
-
-        $mapped = $aliasMap[$lower] ?? null;
-        $searchKode = $mapped ? $mapped['kode'] : strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $raw) ?: 'UNIT', 0, 12));
-        $searchNama = $mapped ? $mapped['nama'] : ($raw !== '' ? ucwords($raw) : 'Pcs');
-
-        $found = Unit::query()
-            ->whereRaw('LOWER(kode) = ?', [$lower])
-            ->orWhereRaw('LOWER(nama) = ?', [$lower])
-            ->orWhereRaw('LOWER(kode) = ?', [strtolower($searchKode)])
-            ->orWhereRaw('LOWER(nama) = ?', [strtolower($searchNama)])
-            ->first();
-
-        if ($found) {
-            return $found;
-        }
-
-        // Hindari bentrok kode unique
-        $uniqueKode = $searchKode;
-        $seq = 1;
-        while (Unit::whereRaw('LOWER(kode) = ?', [strtolower($uniqueKode)])->exists()) {
-            $uniqueKode = substr($searchKode, 0, 10).$seq;
-            $seq++;
-        }
-
-        return Unit::create([
-            'kode' => $uniqueKode,
-            'nama' => $searchNama,
-            'keterangan' => 'Dibuat otomatis dari hasil scan AI POS',
-            'is_active' => true,
-        ]);
-    }
-
-    private function normalizeUnitLabel(string $raw): string
-    {
-        $clean = trim($raw);
-        if ($clean === '') {
-            return 'Pcs';
-        }
-        $lower = strtolower($clean);
-
-        return match ($lower) {
-            'kg', 'kilogram' => 'kg',
-            'pcs', 'pc' => 'pcs',
-            'btl', 'botol' => 'btl',
-            'ltr', 'liter' => 'ltr',
-            default => $clean,
-        };
+        return $this->resolveUnitMatch($satuanLabel)['unit'];
     }
 
     /**
