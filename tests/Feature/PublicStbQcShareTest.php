@@ -514,4 +514,65 @@ class PublicStbQcShareTest extends TestCase
         $this->assertStringContainsString('berlaku selama 3 hari', $waText);
         $this->assertStringContainsString('via '.kdkmp_app_branding(), $waText);
     }
+
+    public function test_pengaturan_wa_ajax_crud_and_paginated_variable_controls(): void
+    {
+        $manager = $this->makeManager();
+
+        $this->actingAs($manager)
+            ->get(route('pengaturan.index', ['tab' => 'wa']))
+            ->assertOk()
+            ->assertSee('guideOpen: false', false)
+            ->assertSee('varPerPage: 10', false)
+            ->assertSee('Memuat data...')
+            ->assertSee("key: 'kejadian'", false)
+            ->assertSee('{NO_LAPORAN}')
+            ->assertSee('{OBJEK_KEJADIAN}');
+
+        // 422 validasi gagal via JSON AJAX
+        $this->actingAs($manager)
+            ->postJson(route('pengaturan.wa.store'), [
+                'kode' => '',
+                'nama' => '',
+                'kategori' => 'invalid',
+                'isi_template' => '',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['kode', 'nama', 'kategori', 'isi_template']);
+
+        // Store via JSON AJAX
+        $storeRes = $this->actingAs($manager)
+            ->postJson(route('pengaturan.wa.store'), [
+                'kode' => 'wa-ajax-test-01',
+                'nama' => 'Template WA AJAX',
+                'kategori' => 'kejadian',
+                'isi_template' => 'Laporan {NO_LAPORAN}: {OBJEK_KEJADIAN}',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('template.kode', 'wa-ajax-test-01');
+
+        $tplId = $storeRes->json('template.id');
+        $this->assertIsArray($storeRes->json('templates'));
+
+        // Update via JSON AJAX
+        $this->actingAs($manager)
+            ->putJson(route('pengaturan.wa.update', $tplId), [
+                'nama' => 'Template WA AJAX Diperbarui',
+                'kategori' => 'kejadian',
+                'isi_template' => 'Update {NO_LAPORAN} - {STATUS_KEJADIAN}',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('template.nama', 'Template WA AJAX Diperbarui');
+
+        // Destroy via JSON AJAX
+        $this->actingAs($manager)
+            ->deleteJson(route('pengaturan.wa.destroy', $tplId))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('deleted_id', $tplId);
+
+        $this->assertDatabaseMissing('wa_templates', ['id' => $tplId]);
+    }
 }

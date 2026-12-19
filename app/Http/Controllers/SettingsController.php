@@ -308,10 +308,20 @@ class SettingsController extends Controller
         $data = $request->validate([
             'kode' => 'required|string|alpha_dash|max:60|unique:wa_templates,kode',
             'nama' => 'required|string|max:120',
-            'kategori' => 'required|in:stb,qc,penjualan,retur,umum',
+            'kategori' => 'required|in:stb,qc,kejadian,penjualan,retur,umum',
             'isi_template' => 'required|string',
         ]);
-        WaTemplate::create(array_merge($data, ['is_active' => true]));
+        $template = WaTemplate::create(array_merge($data, ['is_active' => true]));
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => 'Template WA baru ditambahkan.',
+                'template' => $template,
+                'templates' => WaTemplate::orderBy('kategori')->orderBy('nama')->get(),
+            ]);
+        }
+
         return redirect()->route('pengaturan.index', ['tab' => 'wa'])->with('success', 'Template WA baru ditambahkan.');
     }
 
@@ -319,16 +329,38 @@ class SettingsController extends Controller
     {
         $data = $request->validate([
             'nama' => 'required|string|max:120',
-            'kategori' => 'required|in:stb,qc,penjualan,retur,umum',
+            'kategori' => 'required|in:stb,qc,kejadian,penjualan,retur,umum',
             'isi_template' => 'required|string',
         ]);
         $waTemplate->update($data);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => "Template {$waTemplate->nama} diperbarui.",
+                'template' => $waTemplate->fresh(),
+                'templates' => WaTemplate::orderBy('kategori')->orderBy('nama')->get(),
+            ]);
+        }
+
         return redirect()->route('pengaturan.index', ['tab' => 'wa'])->with('success', "Template {$waTemplate->nama} diperbarui.");
     }
 
-    public function destroyWaTemplate(WaTemplate $waTemplate)
+    public function destroyWaTemplate(Request $request, WaTemplate $waTemplate)
     {
+        $deletedId = $waTemplate->id;
+        $nama = $waTemplate->nama;
         $waTemplate->delete();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => "Template {$nama} dihapus.",
+                'deleted_id' => $deletedId,
+                'templates' => WaTemplate::orderBy('kategori')->orderBy('nama')->get(),
+            ]);
+        }
+
         return back()->with('success', 'Template WA dihapus.');
     }
 

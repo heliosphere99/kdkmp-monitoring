@@ -6,7 +6,7 @@
     try {
         if (\Illuminate\Support\Facades\Schema::hasTable('wa_templates')) {
             $waShareTemplates = \App\Models\WaTemplate::where('is_active', true)
-                ->whereIn('kategori', ['stb', 'qc', 'umum'])
+                ->whereIn('kategori', ['stb', 'qc', 'kejadian', 'umum'])
                 ->orderBy('kategori')
                 ->orderBy('nama')
                 ->get(['id', 'kode', 'nama', 'kategori', 'isi_template']);
@@ -44,11 +44,13 @@
             revoke_url: ''
         },
         get availableWaTemplates() {
-            const targetCat = this.share.type === 'qc' ? 'qc' : 'stb';
+            const targetCat = this.share.type === 'qc' ? 'qc' : (this.share.type === 'kejadian' ? 'kejadian' : 'stb');
             return (this.waTemplatesAll || []).filter(t => t.kategori === targetCat || t.kategori === 'umum');
         },
         pickDefaultWaTemplateId() {
-            const prefKode = this.share.type === 'qc' ? 'qc-link-publik' : 'stb-link-publik';
+            const prefKode = this.share.type === 'qc'
+                ? 'qc-link-publik'
+                : (this.share.type === 'kejadian' ? 'kejadian-link-publik' : 'stb-link-publik');
             const pref = this.availableWaTemplates.find(t => t.kode === prefKode) || this.availableWaTemplates[0];
             return pref ? String(pref.id) : '';
         },
@@ -241,7 +243,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                     <h3 class="text-sm sm:text-base font-extrabold">🔗 Bagikan Link Publik</h3>
                     <span class="px-2.5 py-0.5 rounded-full bg-white/15 text-white text-[10px] font-bold uppercase tracking-wide"
-                          x-text="share.type === 'qc' ? 'Laporan Hasil QC Droping' : 'Laporan Penerimaan STB'"></span>
+                          x-text="share.type === 'qc' ? 'Laporan Hasil QC Droping' : (share.type === 'kejadian' ? 'Berita Acara Kejadian SARPRAS' : 'Laporan Penerimaan STB')"></span>
                 </div>
                 <p class="text-[11px] text-teal-100 mt-1 truncate">
                     <strong x-text="share.no_stb" class="font-mono"></strong> &bull;

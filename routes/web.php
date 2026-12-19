@@ -24,6 +24,7 @@ use App\Http\Controllers\OperasionalController;
 use App\Http\Controllers\PortalAdminController;
 use App\Http\Controllers\PortalArticleController;
 use App\Http\Controllers\PublicPortalController;
+use App\Http\Controllers\PublicSarprasIncidentController;
 use App\Http\Controllers\PublicStbShareController;
 use App\Http\Controllers\QcGudangController;
 use App\Http\Controllers\RackController;
@@ -31,6 +32,7 @@ use App\Http\Controllers\RackDisplayController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ResetDataController;
 use App\Http\Controllers\SalesController;
+use App\Http\Controllers\SarprasController;
 use App\Http\Controllers\SdmController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\StorageTelegramController;
@@ -98,6 +100,16 @@ Route::middleware('throttle:60,1')->group(function () {
     Route::get('/bukti-qc/{token}/foto/{photo}', [PublicStbShareController::class, 'qcPhoto'])
         ->where(['token' => '[A-Za-z0-9-]+', 'photo' => '[0-9]+'])
         ->name('public.qc.photo');
+
+    Route::get('/bukti-kejadian/{token}', [PublicSarprasIncidentController::class, 'show'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.incident.show');
+    Route::get('/bukti-kejadian/{token}/pdf', [PublicSarprasIncidentController::class, 'pdf'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.incident.pdf');
+    Route::get('/bukti-kejadian/{token}/foto/{photo}', [PublicSarprasIncidentController::class, 'photo'])
+        ->where(['token' => '[A-Za-z0-9-]+', 'photo' => '[A-Za-z0-9_-]+'])
+        ->name('public.incident.photo');
 });
 
 // Maintenance Bypass
@@ -315,6 +327,49 @@ Route::middleware('auth')->group(function () {
         Route::post('/kunjungan', [OperasionalController::class, 'storeVisit'])->middleware('module:operasional,can_create')->name('operasional.kunjungan.store');
         Route::put('/kunjungan/{visit}', [OperasionalController::class, 'updateVisit'])->middleware('module:operasional,can_edit')->name('operasional.kunjungan.update');
         Route::delete('/kunjungan/{visit}', [OperasionalController::class, 'destroyVisit'])->middleware('module:operasional,can_delete')->name('operasional.kunjungan.destroy');
+    });
+
+    // SARPRAS & Utilitas (4 Tab: Aset + Kategori, Kejadian/Kerusakan/Bencana, Listrik/Wi-Fi/Air, BBM Kendaraan)
+    Route::prefix('sarpras')->middleware('module:sarpras,can_view')->name('sarpras.')->group(function () {
+        Route::get('/', [SarprasController::class, 'index'])->name('index');
+
+        Route::post('/kategori', [SarprasController::class, 'storeCategory'])->middleware('module:sarpras,can_create')->name('kategori.store');
+        Route::put('/kategori/{category}', [SarprasController::class, 'updateCategory'])->middleware('module:sarpras,can_edit')->name('kategori.update');
+        Route::delete('/kategori/{category}', [SarprasController::class, 'destroyCategory'])->middleware('module:sarpras,can_delete')->name('kategori.destroy');
+
+        Route::get('/aset/export', [SarprasController::class, 'exportAssets'])->middleware('module:sarpras,can_export')->name('aset.export');
+        Route::get('/aset/template', [SarprasController::class, 'downloadAssetTemplate'])->middleware('module:sarpras,can_create')->name('aset.template');
+        Route::get('/aset/template-kemenkop', [SarprasController::class, 'downloadKemenkopTemplate'])->middleware('module:sarpras,can_create')->name('aset.template-kemenkop');
+        Route::post('/aset/import/preview', [SarprasController::class, 'previewAssetImport'])->middleware('module:sarpras,can_create')->name('aset.import.preview');
+        Route::post('/aset/import/commit', [SarprasController::class, 'commitAssetImport'])->middleware('module:sarpras,can_create')->name('aset.import.commit');
+        Route::get('/aset/import/log/{filename}', [SarprasController::class, 'downloadImportLog'])->name('aset.import.log');
+        Route::post('/aset/bulk-destroy', [SarprasController::class, 'bulkDestroyAssets'])->middleware('module:sarpras,can_delete')->name('aset.bulk-destroy');
+
+        Route::post('/aset', [SarprasController::class, 'storeAsset'])->middleware('module:sarpras,can_create')->name('aset.store');
+        Route::put('/aset/{asset}', [SarprasController::class, 'updateAsset'])->middleware('module:sarpras,can_edit')->name('aset.update');
+        Route::delete('/aset/{asset}', [SarprasController::class, 'destroyAsset'])->middleware('module:sarpras,can_delete')->name('aset.destroy');
+
+        Route::post('/kejadian', [SarprasController::class, 'storeIncident'])->middleware('module:sarpras,can_create')->name('kejadian.store');
+        Route::put('/kejadian/{incident}', [SarprasController::class, 'updateIncident'])->middleware('module:sarpras,can_edit')->name('kejadian.update');
+        Route::delete('/kejadian/{incident}', [SarprasController::class, 'destroyIncident'])->middleware('module:sarpras,can_delete')->name('kejadian.destroy');
+        Route::get('/kejadian/{incident}/pdf', [SarprasController::class, 'incidentPdf'])->name('kejadian.pdf');
+        Route::get('/kejadian/{incident}/foto/{photo}', [SarprasController::class, 'incidentPhoto'])
+            ->where('photo', '[A-Za-z0-9_-]+')
+            ->name('kejadian.photo');
+        Route::post('/kejadian/{incident}/share', [SarprasController::class, 'saveIncidentShareLink'])->middleware('module:sarpras,can_edit')->name('kejadian.share.save');
+        Route::delete('/kejadian/{incident}/share', [SarprasController::class, 'revokeIncidentShareLink'])->middleware('module:sarpras,can_edit')->name('kejadian.share.revoke');
+
+        Route::post('/utilitas/akun', [SarprasController::class, 'storeUtilityAccount'])->middleware('module:sarpras,can_create')->name('utilitas.akun.store');
+        Route::put('/utilitas/akun/{account}', [SarprasController::class, 'updateUtilityAccount'])->middleware('module:sarpras,can_edit')->name('utilitas.akun.update');
+        Route::delete('/utilitas/akun/{account}', [SarprasController::class, 'destroyUtilityAccount'])->middleware('module:sarpras,can_delete')->name('utilitas.akun.destroy');
+
+        Route::post('/utilitas/log', [SarprasController::class, 'storeUtilityLog'])->middleware('module:sarpras,can_create')->name('utilitas.log.store');
+        Route::put('/utilitas/log/{utilityLog}', [SarprasController::class, 'updateUtilityLog'])->middleware('module:sarpras,can_edit')->name('utilitas.log.update');
+        Route::delete('/utilitas/log/{utilityLog}', [SarprasController::class, 'destroyUtilityLog'])->middleware('module:sarpras,can_delete')->name('utilitas.log.destroy');
+
+        Route::post('/bbm', [SarprasController::class, 'storeFuelLog'])->middleware('module:sarpras,can_create')->name('bbm.store');
+        Route::put('/bbm/{fuelLog}', [SarprasController::class, 'updateFuelLog'])->middleware('module:sarpras,can_edit')->name('bbm.update');
+        Route::delete('/bbm/{fuelLog}', [SarprasController::class, 'destroyFuelLog'])->middleware('module:sarpras,can_delete')->name('bbm.destroy');
     });
 
     // Pendataan & Kemitraan UMKM Desa

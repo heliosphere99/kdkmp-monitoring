@@ -22,6 +22,10 @@ use App\Models\ProductCategory;
 use App\Models\Rack;
 use App\Models\RackItem;
 use App\Models\Sale;
+use App\Models\SarprasAsset;
+use App\Models\SarprasCategory;
+use App\Models\SarprasFuelLog;
+use App\Models\SarprasIncident;
 use App\Models\ShiftReconciliation;
 use App\Models\Stb;
 use App\Models\StockMovement;
@@ -32,6 +36,8 @@ use App\Models\UmkmChallenge;
 use App\Models\UmkmClassification;
 use App\Models\UmkmPartnershipType;
 use App\Models\User;
+use App\Models\UtilityAccount;
+use App\Models\UtilityLog;
 use App\Models\VisitLog;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -52,7 +58,7 @@ class DataResetService
      * Mempertahankan: users, employees, units, payment_methods, expense_categories, product_categories,
      * module_permissions, wa_templates, store_schedules, app_settings,
      * database_backups, app_updates, user_sessions, user_activity_logs,
-     * umkm_classifications, umkm_partnership_types, umkm_challenges.
+     * umkm_classifications, umkm_partnership_types, umkm_challenges, sarpras_categories.
      */
     private const FRESH_TRUNCATE_TABLES = [
         'sale_items',
@@ -74,6 +80,11 @@ class DataResetService
         'suppliers',
         'customers',
         'umkms',
+        'sarpras_fuel_logs',
+        'utility_logs',
+        'sarpras_incidents',
+        'sarpras_assets',
+        'utility_accounts',
         'operational_expenses',
         'visit_logs',
         'guest_books',
@@ -115,6 +126,9 @@ class DataResetService
         'stbs',
         'gas_circulation_logs',
         'stock_movements',
+        'sarpras_fuel_logs',
+        'utility_logs',
+        'sarpras_incidents',
         'operational_expenses',
         'visit_logs',
         'guest_books',
@@ -167,12 +181,20 @@ class DataResetService
             + (Schema::hasTable('portal_faqs') ? DB::table('portal_faqs')->count() : 0)
             + (Schema::hasTable('portal_feedbacks') ? DB::table('portal_feedbacks')->count() : 0);
         $notesAccountsCount = Schema::hasTable('notes_accounts') ? NoteAccount::count() : 0;
+        $sarprasCategoriesCount = Schema::hasTable('sarpras_categories') ? SarprasCategory::count() : 0;
+        $sarprasAssetsCount = Schema::hasTable('sarpras_assets') ? SarprasAsset::count() : 0;
+        $utilityAccountsCount = Schema::hasTable('utility_accounts') ? UtilityAccount::count() : 0;
+        $sarprasIncidentsCount = Schema::hasTable('sarpras_incidents') ? SarprasIncident::count() : 0;
+        $utilityLogsCount = Schema::hasTable('utility_logs') ? UtilityLog::count() : 0;
+        $sarprasFuelLogsCount = Schema::hasTable('sarpras_fuel_logs') ? SarprasFuelLog::count() : 0;
+        $sarprasLogsCount = $sarprasIncidentsCount + $utilityLogsCount + $sarprasFuelLogsCount;
 
         $trxCardTotal = $totalSales + $totalStb + $totalGas + $shiftsCount + $batchesCount
             + $movementsCount + $expensesCount + $visitsCount + $guestBooksCount
-            + $attendancesCount + $agendasCount;
+            + $attendancesCount + $agendasCount + $sarprasLogsCount;
 
-        $freshCardTotal = $trxCardTotal + $productsCount + $suppliersCount + $customersCount + $umkmsCount + $racksCount + $portalCount + $notesAccountsCount;
+        $freshCardTotal = $trxCardTotal + $productsCount + $suppliersCount + $customersCount + $umkmsCount
+            + $racksCount + $portalCount + $notesAccountsCount + $sarprasAssetsCount + $utilityAccountsCount;
 
         $settings = $this->configService->all();
         $configuredIdentityCount = collect([
@@ -215,6 +237,13 @@ class DataResetService
                 'agendas' => $agendasCount,
                 'portal' => $portalCount,
                 'notes_accounts' => $notesAccountsCount,
+                'sarpras_categories' => $sarprasCategoriesCount,
+                'sarpras_assets' => $sarprasAssetsCount,
+                'utility_accounts' => $utilityAccountsCount,
+                'sarpras_logs' => $sarprasLogsCount,
+                'sarpras_incidents' => $sarprasIncidentsCount,
+                'utility_logs' => $utilityLogsCount,
+                'sarpras_fuel_logs' => $sarprasFuelLogsCount,
                 'settings_filled' => $configuredIdentityCount,
                 'users' => $usersCount,
                 'employees' => $employeesCount,

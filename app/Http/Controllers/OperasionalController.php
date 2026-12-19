@@ -78,6 +78,16 @@ class OperasionalController extends Controller
 
     public function updateExpense(Request $request, OperationalExpense $expense, HybridMediaService $media)
     {
+        if ($expense->isAutoSynced()) {
+            $badge = $expense->autoSourceBadge() ?? 'Auto Sync';
+            $msg = "Entri [{$badge}] disinkronkan otomatis dari modul SARPRAS & Utilitas. Silakan edit melalui modul SARPRAS & Utilitas agar angka kWh, liter, dan rupiah tetap sinkron.";
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 422);
+            }
+
+            return back()->with('error', $msg);
+        }
+
         $payload = $this->buildExpensePayload($request, $expense, $media);
         $expense->update($payload);
 
@@ -91,12 +101,13 @@ class OperasionalController extends Controller
             $sumberDana = 'kas_gerai';
         }
 
-        $nominalRule = $sumberDana === 'voucher_agrinas' ? 'nullable|numeric|min:0' : 'required|numeric|min:1';
+        $isVoucher = in_array($sumberDana, ['voucher_agrinas', 'voucher_bantuan'], true);
+        $nominalRule = $isVoucher ? 'nullable|numeric|min:0' : 'required|numeric|min:1';
 
         $data = $request->validate([
             'tanggal' => 'required|date',
             'expense_category_id' => 'required|exists:expense_categories,id',
-            'sumber_dana' => 'nullable|in:kas_gerai,voucher_agrinas,dana_pribadi',
+            'sumber_dana' => 'nullable|in:kas_gerai,voucher_agrinas,voucher_bantuan,dana_pribadi',
             'nominal' => $nominalRule,
             'id_pelanggan' => 'nullable|string|max:100',
             'kode_voucher' => 'nullable|string|max:120',
@@ -151,7 +162,7 @@ class OperasionalController extends Controller
             'sumber_dana' => $sumberDana,
             'nominal' => $request->filled('nominal') ? (float) $data['nominal'] : 0.0,
             'id_pelanggan' => trim((string) ($data['id_pelanggan'] ?? '')) ?: null,
-            'kode_voucher' => $sumberDana === 'voucher_agrinas' ? (trim((string) ($data['kode_voucher'] ?? '')) ?: null) : null,
+            'kode_voucher' => $isVoucher ? (trim((string) ($data['kode_voucher'] ?? '')) ?: null) : null,
             'reimburse_status' => $reimburseStatus,
             'reimburse_at' => $reimburseAt,
             'keterangan' => $data['keterangan'],
@@ -161,8 +172,18 @@ class OperasionalController extends Controller
         ];
     }
 
-    public function destroyExpense(OperationalExpense $expense)
+    public function destroyExpense(Request $request, OperationalExpense $expense)
     {
+        if ($expense->isAutoSynced()) {
+            $badge = $expense->autoSourceBadge() ?? 'Auto Sync';
+            $msg = "Entri [{$badge}] terkunci otomatis. Hapus melalui modul SARPRAS & Utilitas agar riwayat Utilitas/BBM tetap konsisten.";
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 422);
+            }
+
+            return back()->with('error', $msg);
+        }
+
         $expense->delete();
         return back()->with('success', 'Catatan pengeluaran dihapus.');
     }

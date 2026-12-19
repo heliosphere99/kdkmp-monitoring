@@ -421,17 +421,17 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-xs text-left">
-                    <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wide border-b border-slate-200">
+                <table class="w-full text-xs text-left simkop-table">
+                    <thead>
                         <tr>
-                            <th class="px-3 py-2.5 text-center w-10">No</th>
-                            <th class="px-3 py-2.5">Lokasi Rak</th>
-                            <th class="px-3 py-2.5 min-w-[220px]">Identitas &amp; Foto Barang</th>
-                            <th class="px-3 py-2.5">Kemasan &amp; Harga Jual</th>
-                            <th class="px-3 py-2.5 text-right">Stok Sistem</th>
-                            <th class="px-3 py-2.5">Exp. Terdekat (FEFO)</th>
-                            <th class="px-3 py-2.5 min-w-[170px] bg-amber-50/80 text-amber-800">Cek Fisik SO</th>
-                            <th class="px-3 py-2.5 text-right">Aksi</th>
+                            <th class="px-3 py-3 text-center w-10">No</th>
+                            <th class="px-3 py-3">Lokasi Rak</th>
+                            <th class="px-3 py-3 min-w-[220px]">Identitas &amp; Foto Barang</th>
+                            <th class="px-3 py-3">Kemasan &amp; Harga Jual</th>
+                            <th class="px-3 py-3 text-right">Stok Sistem</th>
+                            <th class="px-3 py-3">Exp. Terdekat (FEFO)</th>
+                            <th class="px-3 py-3 min-w-[170px]"><span class="inline-flex items-center px-2 py-0.5 rounded bg-amber-300 text-amber-950 font-bold text-[10px] uppercase">Cek Fisik SO</span></th>
+                            <th class="px-3 py-3 text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>

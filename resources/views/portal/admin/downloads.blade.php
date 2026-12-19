@@ -46,15 +46,15 @@
             @endif
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-xs border-collapse">
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-xs simkop-table">
                 <thead>
-                    <tr class="bg-slate-50 border-y border-slate-200 text-slate-600">
-                        <th class="px-3 py-2.5 text-left">Judul Dokumen</th>
-                        <th class="px-3 py-2.5 text-left w-36">Sumber &amp; Berkas</th>
-                        <th class="px-3 py-2.5 text-center w-24">Unduhan</th>
-                        <th class="px-3 py-2.5 text-center w-32">Status</th>
-                        <th class="px-3 py-2.5 text-right w-28">Aksi</th>
+                    <tr>
+                        <th class="px-3.5 py-3 text-left">Judul Dokumen</th>
+                        <th class="px-3.5 py-3 text-left w-40">Sumber &amp; Berkas</th>
+                        <th class="px-3.5 py-3 text-center w-24">Unduhan</th>
+                        <th class="px-3.5 py-3 text-center w-32">Status</th>
+                        <th class="px-3.5 py-3 text-center w-28">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">

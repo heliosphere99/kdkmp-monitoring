@@ -1,5 +1,6 @@
 <div data-kdkmp-partial-zone="master-produk">
 <div
+    @kdkmp-auto-table-swapped.window="selectedIds = [];"
     x-data="{
         modalOpen: false,
         selectedIds: [],

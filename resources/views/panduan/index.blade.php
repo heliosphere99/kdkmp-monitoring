@@ -7,6 +7,7 @@
         'penjualan.index' => kdkmp_can('penjualan', 'can_view'),
         'master.index' => kdkmp_can('master', 'can_view'),
         'stb.index' => kdkmp_can('stb', 'can_view'),
+        'sarpras.index' => kdkmp_can('sarpras', 'can_view'),
         'umkm.index' => kdkmp_can('umkm', 'can_view'),
         'laporan.index' => kdkmp_can('laporan', 'can_view'),
     ];
@@ -32,12 +33,12 @@
                     📘 SOP &amp; Buku Panduan Resmi Operasional
                 </span>
                 <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold">
-                    Edisi Terbaru v1.8.0
+                    Edisi Terbaru v{{ kdkmp_app_version() }}
                 </span>
             </div>
             <h1 class="text-xl font-extrabold text-[#134E5E]">Cara Penggunaan Aplikasi {{ $geraiName }}</h1>
             <p class="text-xs text-slate-600 max-w-3xl">
-                Panduan lengkap penggunaan sistem pendamping pelaporan agar seluruh pencatatan stok, transaksi harian (manual maupun Scan AI), rekap Agrinas harian, UMKM, catatan KaTeX, portal publik, &amp; keamanan data tersusun rapi dan <strong>nol selisih</strong>.
+                Panduan lengkap penggunaan sistem pendamping pelaporan agar seluruh pencatatan stok, transaksi harian (manual maupun Scan AI), rekap Agrinas harian, SARPRAS &amp; utilitas/BBM, UMKM, catatan KaTeX, portal publik, &amp; keamanan data tersusun rapi dan <strong>nol selisih</strong>.
             </p>
         </div>
 
@@ -88,7 +89,7 @@
                 <input
                     type="text"
                     x-model="q"
-                    placeholder="Ketik kata kunci: harga hari itu, koreksi nota, scan struk, gemini ai, bulk delete, agrinas harian, backdate, RT/RW..."
+                    placeholder="Ketik kata kunci: harga hari itu, koreksi nota, sarpras, verval kemenkop, utilitas, bbm, link publik, gemini ai, bulk delete, daterangepicker, template wa..."
                     class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs focus:border-[#134E5E] focus:outline-none"
                 >
             </div>

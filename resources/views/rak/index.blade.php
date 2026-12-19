@@ -3,7 +3,7 @@
 @section('title', 'Manajemen Master Rak')
 
 @section('content')
-<div x-data class="space-y-5">
+<div data-kdkmp-partial-zone="rak-index" x-data class="space-y-5">
     <!-- Header -->
     <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
@@ -61,18 +61,18 @@
     <!-- Table Master Rak -->
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="w-full text-xs text-left">
-                <thead class="bg-slate-50 text-slate-600 uppercase text-[11px] border-b border-slate-200">
+            <table class="w-full text-xs text-left simkop-table">
+                <thead>
                     <tr>
-                        <th class="px-4 py-3 text-center w-12">No</th>
-                        <th class="px-4 py-3 w-20">Foto Rak</th>
-                        <th class="px-4 py-3">Kode &amp; Nama Rak</th>
-                        <th class="px-4 py-3">Sisi Aktif</th>
-                        <th class="px-4 py-3 text-center">Tingkatan</th>
-                        <th class="px-4 py-3">Detail Lokasi</th>
-                        <th class="px-4 py-3 text-center">Barang Display</th>
-                        <th class="px-4 py-3 text-center">Status</th>
-                        <th class="px-4 py-3 text-right">Aksi</th>
+                        <th class="px-3.5 py-3 text-center w-12">No</th>
+                        <th class="px-3.5 py-3 w-20">Foto Rak</th>
+                        <th class="px-3.5 py-3">Kode &amp; Nama Rak</th>
+                        <th class="px-3.5 py-3">Sisi Aktif</th>
+                        <th class="px-3.5 py-3 text-center">Tingkatan</th>
+                        <th class="px-3.5 py-3">Detail Lokasi</th>
+                        <th class="px-3.5 py-3 text-center">Barang Display</th>
+                        <th class="px-3.5 py-3 text-center">Status</th>
+                        <th class="px-3.5 py-3 text-center">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">

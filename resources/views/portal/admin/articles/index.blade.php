@@ -18,32 +18,35 @@
 
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 sm:p-5 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <form method="GET" action="{{ route('portal.articles.index') }}" class="flex flex-wrap items-center gap-2 text-xs">
-                <input type="text" name="q" value="{{ $q }}" placeholder="Cari judul atau ringkasan artikel..." class="w-56 rounded-xl border border-slate-300 px-3 py-2">
-                <select name="status" class="rounded-xl border border-slate-300 px-3 py-2">
+            <form method="GET" action="{{ route('portal.articles.index') }}" class="flex flex-wrap items-center gap-2 text-xs p-2.5 rounded-2xl bg-slate-50/80 border border-slate-200/70">
+                <input type="text" name="q" value="{{ $q }}" placeholder="Cari judul atau ringkasan artikel..." class="w-full sm:w-56 rounded-xl border border-slate-200 bg-white px-3 py-2 focus:border-[#134E5E] focus:outline-none">
+                <select name="status" class="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium">
                     <option value="">Semua Status</option>
                     <option value="published" @selected($status === 'published')>Published</option>
                     <option value="draft" @selected($status === 'draft')>Draft</option>
                 </select>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white font-bold cursor-pointer">Filter</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white font-bold cursor-pointer transition">Filter</button>
+                @if($q !== '' || $status !== '')
+                    <a href="{{ route('portal.articles.index') }}" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 font-semibold transition">Reset</a>
+                @endif
             </form>
 
             @if($canCreate)
-                <a href="{{ route('portal.articles.create') }}" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold self-start sm:self-auto">
+                <a href="{{ route('portal.articles.create') }}" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs self-start sm:self-auto shrink-0 transition">
                     + Tulis Artikel Baru
                 </a>
             @endif
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-xs border-collapse">
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-xs simkop-table">
                 <thead>
-                    <tr class="bg-slate-50 border-y border-slate-200 text-slate-600">
-                        <th class="px-3 py-2.5 text-left w-24">Sampul</th>
-                        <th class="px-3 py-2.5 text-left">Judul Artikel &amp; Slug</th>
-                        <th class="px-3 py-2.5 text-center w-24">Pembaca</th>
-                        <th class="px-3 py-2.5 text-center w-32">Status</th>
-                        <th class="px-3 py-2.5 text-right w-32">Aksi</th>
+                    <tr>
+                        <th class="px-3.5 py-3 text-left w-24">Sampul</th>
+                        <th class="px-3.5 py-3 text-left">Judul Artikel &amp; Slug</th>
+                        <th class="px-3.5 py-3 text-center w-24">Pembaca</th>
+                        <th class="px-3.5 py-3 text-center w-32">Status</th>
+                        <th class="px-3.5 py-3 text-center w-32">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">

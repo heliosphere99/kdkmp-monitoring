@@ -3,6 +3,7 @@
 
 @section('content')
 <div
+    data-kdkmp-partial-zone="laporan-eksternal"
     x-data="{
         modalOpen: {{ $errors->any() ? 'true' : 'false' }},
         detailOpen: false,

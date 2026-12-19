@@ -647,6 +647,10 @@ class StorageDiagnosticService
             'guest_books' => ['model' => \App\Models\GuestBook::class, 'list' => ['photos'], 'single' => []],
             'sales' => ['model' => \App\Models\Sale::class, 'list' => ['proof_files', 'foto_penyerahan_pupuk'], 'single' => []],
             'umkms' => ['model' => \App\Models\Umkm::class, 'list' => ['photos'], 'single' => []],
+            'sarpras_assets' => ['model' => \App\Models\SarprasAsset::class, 'list' => ['photos'], 'single' => []],
+            'sarpras_incidents' => ['model' => \App\Models\SarprasIncident::class, 'list' => ['photos_before', 'photos_after'], 'single' => []],
+            'utility_logs' => ['model' => \App\Models\UtilityLog::class, 'list' => ['photo_struk'], 'single' => []],
+            'sarpras_fuel_logs' => ['model' => \App\Models\SarprasFuelLog::class, 'list' => ['photo_struk'], 'single' => []],
             'notes_accounts' => ['model' => \App\Models\NoteAccount::class, 'list' => ['attachments'], 'single' => []],
         ];
 

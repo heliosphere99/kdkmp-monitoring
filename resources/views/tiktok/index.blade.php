@@ -15,6 +15,8 @@
 @endphp
 
 <div
+    data-kdkmp-ajax-root
+    data-kdkmp-partial-zone="tiktok-index"
     x-data="tiktokAnalyticsManager({
         refreshTargets: @js($refreshTargets),
         showManualOnError: @js((bool) session('open_manual_tiktok')),
@@ -190,17 +192,17 @@
         </form>
     @endif
 
-    <!-- 3. Panel Filter & Pencarian -->
-    <form method="GET" action="{{ route('analisis-tiktok.index') }}" class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
+    <!-- 3. Panel Filter & Pencarian (Standard DateRangePicker + 12-col Fix + AJAX) -->
+    <form method="GET" action="{{ route('analisis-tiktok.index') }}" data-kdkmp-ajax-filter class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
         <input type="hidden" name="per_page" value="{{ $perPage }}">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-            <div class="lg:col-span-3">
+            <div class="lg:col-span-3 min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Cari Judul / Caption / Akun</label>
                 <input type="text" name="q" value="{{ $filters['q'] }}" placeholder="Cari caption, ID video, musik..."
-                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#134E5E]">
+                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#134E5E] focus:outline-none">
             </div>
-            <div class="lg:col-span-2">
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Filter Tag Kategori</label>
+            <div class="lg:col-span-2 min-w-0">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Tag Kategori</label>
                 <select name="tag" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white">
                     <option value="">Semua Tag</option>
                     @foreach($availableTags as $tg)
@@ -208,8 +210,8 @@
                     @endforeach
                 </select>
             </div>
-            <div class="lg:col-span-2">
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Kategori Performa ER</label>
+            <div class="lg:col-span-2 min-w-0">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Performa ER</label>
                 <select name="er_category" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white">
                     <option value="">Semua Performa</option>
                     <option value="sangat_viral" @selected($filters['er_category'] === 'sangat_viral')>Sangat Viral (≥ 10%)</option>
@@ -218,37 +220,44 @@
                     <option value="rendah" @selected($filters['er_category'] === 'rendah')>Rendah (&lt; 2%)</option>
                 </select>
             </div>
-            <div class="lg:col-span-2">
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Upload Dari</label>
-                <input type="date" name="start_date" value="{{ $filters['start_date'] }}"
-                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+            <div class="lg:col-span-3 min-w-0">
+                <x-daterangepicker
+                    :start-date="$filters['start_date']"
+                    :end-date="$filters['end_date']"
+                    :allow-empty="true"
+                    :ajax="true"
+                    :compact="true"
+                    label="Rentang Tanggal Upload"
+                />
             </div>
-            <div class="lg:col-span-2">
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Upload Sampai</label>
-                <input type="date" name="end_date" value="{{ $filters['end_date'] }}"
-                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-            </div>
-            <div class="lg:col-span-3">
+            <div class="lg:col-span-2 min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Urutkan</label>
-                <div class="flex gap-1.5">
-                    <select name="sort" class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white">
+                <div class="flex items-center gap-1.5 min-w-0">
+                    <select name="sort" class="flex-1 min-w-0 rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white">
                         <option value="terbaru" @selected($filters['sort'] === 'terbaru')>Terbaru</option>
-                        <option value="views" @selected($filters['sort'] === 'views')>Views Terbanyak</option>
-                        <option value="likes" @selected($filters['sort'] === 'likes')>Likes Terbanyak</option>
-                        <option value="saves" @selected($filters['sort'] === 'saves')>Saves Terbanyak</option>
-                        <option value="engagement" @selected($filters['sort'] === 'engagement')>Engagement Rate Tertinggi</option>
+                        <option value="views" @selected($filters['sort'] === 'views')>Views</option>
+                        <option value="likes" @selected($filters['sort'] === 'likes')>Likes</option>
+                        <option value="saves" @selected($filters['sort'] === 'saves')>Saves</option>
+                        <option value="engagement" @selected($filters['sort'] === 'engagement')>ER %</option>
                     </select>
-                    <button type="submit" class="px-3 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Filter</button>
-                    <a href="{{ route('analisis-tiktok.index') }}" class="px-2.5 py-2 rounded-xl border border-slate-300 text-slate-600 text-xs font-bold hover:bg-slate-50" title="Reset">✕</a>
+                    <a href="{{ route('analisis-tiktok.index') }}" data-kdkmp-ajax-reset data-reset-start="" data-reset-end=""
+                       class="px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-bold hover:bg-slate-50 shrink-0" title="Reset Filter">Reset</a>
                 </div>
             </div>
         </div>
     </form>
 
-    <!-- 4. Tabel Daftar Konten Teranalisis -->
-    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div class="overflow-x-auto">
-            <table class="w-full text-xs simkop-table">
+    <!-- 4. Tabel Daftar Konten Teranalisis (AJAX Swap Area) -->
+    <div class="relative bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div data-kdkmp-ajax-spinner class="hidden absolute inset-0 z-20 items-center justify-center bg-white/60 backdrop-blur-[1px]">
+            <div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#134E5E]">
+                <span class="w-3.5 h-3.5 rounded-full border-2 border-[#134E5E] border-t-transparent animate-spin"></span>
+                Memuat data...
+            </div>
+        </div>
+        <div data-kdkmp-ajax-swap="table" class="transition-opacity duration-150">
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs simkop-table">
                 <thead>
                     <tr>
                         <th class="px-3 py-3 text-center w-10">No</th>
@@ -380,7 +389,7 @@
                                     </button>
                                     @if($canDelete)
                                         <form action="{{ route('analisis-tiktok.destroy', $item) }}" method="POST" class="inline"
-                                              data-confirm="Hapus data analisis konten TikTok ID {{ $item->video_id }}?">
+                                              data-kdkmp-ajax-delete-confirm="Hapus data analisis konten TikTok ID {{ $item->video_id }}?">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" title="Hapus Konten" aria-label="Hapus Konten"
@@ -401,10 +410,11 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+            </div>
 
-        <div class="px-4 py-3 border-t border-slate-100">
-            {{ $contents->links('vendor.pagination.simkopdes') }}
+            <div class="px-4 py-3 border-t border-slate-100">
+                {{ $contents->links('vendor.pagination.simkopdes') }}
+            </div>
         </div>
     </div>
 

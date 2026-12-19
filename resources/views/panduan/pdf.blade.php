@@ -12,7 +12,7 @@
 
     <div class="text-center mb-4">
         <div class="text-sm font-black tracking-wide uppercase text-slate-900">
-            BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI {{ strtoupper($geraiName) }} (v1.8.0)
+            BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI {{ strtoupper($geraiName) }} (v{{ kdkmp_app_version() }})
         </div>
         <div class="text-[11px] text-slate-600 mt-0.5">
             Dicetak: {{ $printedAt }} oleh <strong>{{ $printedBy }}</strong>
@@ -31,7 +31,7 @@
         </ul>
     </div>
 
-    {{-- Bab 1 s/d Bab 8 --}}
+    {{-- Daftar Bab Panduan --}}
     <div class="space-y-4">
         @foreach($sections as $sec)
             <div class="border border-slate-300 rounded-xl p-3">

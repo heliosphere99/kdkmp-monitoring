@@ -3,7 +3,7 @@
 @section('page_title', 'Log Aktivitas & Audit Sesi User')
 
 @section('content')
-<div class="space-y-6">
+<div data-kdkmp-ajax-root data-kdkmp-partial-zone="log-aktivitas" class="space-y-6">
     {{-- Header Banner --}}
     <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
@@ -27,6 +27,8 @@
                 </button>
             </form>
             <a href="{{ route('log-aktivitas.pdf', request()->query()) }}"
+               data-kdkmp-ajax-export-link
+               data-base-url="{{ route('log-aktivitas.pdf') }}"
                target="_blank"
                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs sm:text-sm font-bold shadow-sm transition">
                 <i class="fa-solid fa-print"></i>
@@ -147,70 +149,79 @@
             </div>
         </div>
 
-        <form method="GET" action="{{ route('log-aktivitas.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mb-5 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+        <form method="GET" action="{{ route('log-aktivitas.index') }}" data-kdkmp-ajax-filter class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 mb-5 bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 items-end">
             <input type="hidden" name="scope" value="{{ $filters['scope'] ?? 'all' }}">
-            <div>
+            <div class="lg:col-span-2 min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">User</label>
-                <select name="user_id" class="w-full rounded-lg border-slate-300 text-xs py-2">
+                <select name="user_id" class="w-full rounded-xl border border-slate-300 bg-white text-xs px-3 py-2">
                     <option value="">Semua User</option>
                     @foreach($users as $u)
                         <option value="{{ $u->id }}" @selected((string) $u->id === $filters['user_id'])>{{ $u->name }} ({{ $u->role_jabatan }})</option>
                     @endforeach
                 </select>
             </div>
-            <div>
+            <div class="lg:col-span-2 min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Modul</label>
-                <select name="module" class="w-full rounded-lg border-slate-300 text-xs py-2">
+                <select name="module" class="w-full rounded-xl border border-slate-300 bg-white text-xs px-3 py-2">
                     <option value="">Semua Modul</option>
                     @foreach($modules as $mod)
                         <option value="{{ $mod }}" @selected($mod === $filters['module'])>{{ $mod }}</option>
                     @endforeach
                 </select>
             </div>
-            <div>
+            <div class="lg:col-span-2 min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Jenis Aksi</label>
-                <select name="action" class="w-full rounded-lg border-slate-300 text-xs py-2">
+                <select name="action" class="w-full rounded-xl border border-slate-300 bg-white text-xs px-3 py-2">
                     <option value="">Semua Aksi</option>
                     @foreach($actions as $act)
                         <option value="{{ $act }}" @selected($act === $filters['action'])>{{ $act }}</option>
                     @endforeach
                 </select>
             </div>
-            <div>
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Dari Tanggal</label>
-                <input type="date" name="start_date" value="{{ $filters['start_date'] }}" class="w-full rounded-lg border-slate-300 text-xs py-2">
+            <div class="lg:col-span-3 min-w-0">
+                <x-daterangepicker
+                    :start-date="$filters['start_date']"
+                    :end-date="$filters['end_date']"
+                    :allow-empty="true"
+                    :ajax="true"
+                    :compact="true"
+                    label="Rentang Tanggal"
+                />
             </div>
-            <div>
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Sampai Tanggal</label>
-                <input type="date" name="end_date" value="{{ $filters['end_date'] }}" class="w-full rounded-lg border-slate-300 text-xs py-2">
-            </div>
-            <div>
+            <div class="lg:col-span-3 min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Cari IP / Provider / Ket.</label>
-                <div class="flex gap-1.5">
+                <div class="flex gap-1.5 min-w-0">
                     <input type="text" name="q" value="{{ $filters['q'] }}" placeholder="INV-, STB-, Telkomsel..."
-                           class="w-full rounded-lg border-slate-300 text-xs py-2">
-                    <button type="submit" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0">
+                           class="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white text-xs px-3 py-2">
+                    <button type="submit" class="px-3 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shrink-0 cursor-pointer" title="Cari">
                         <i class="fa-solid fa-magnifying-glass"></i>
                     </button>
-                    @if(array_filter(array_diff_key($filters, ['scope' => true])))
-                        <a href="{{ route('log-aktivitas.index', ['scope' => $filters['scope'] ?? 'all']) }}" class="px-2.5 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold shrink-0" title="Reset Filter">
-                            <i class="fa-solid fa-rotate-left"></i>
-                        </a>
-                    @endif
+                    <a href="{{ route('log-aktivitas.index', ['scope' => $filters['scope'] ?? 'all']) }}" data-kdkmp-ajax-reset data-reset-start="" data-reset-end=""
+                       class="px-2.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold shrink-0 inline-flex items-center" title="Reset Filter">
+                        Reset
+                    </a>
                 </div>
             </div>
         </form>
 
-        <div class="overflow-x-auto rounded-xl border border-slate-200">
-            <table class="min-w-full divide-y divide-slate-200 text-xs">
-                <thead class="bg-slate-50 text-slate-700">
+        <div class="relative">
+            <div data-kdkmp-ajax-spinner class="hidden absolute inset-0 z-20 items-center justify-center rounded-xl bg-white/60 backdrop-blur-[1px]">
+                <div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#134E5E]">
+                    <span class="w-3.5 h-3.5 rounded-full border-2 border-[#134E5E] border-t-transparent animate-spin"></span>
+                    Memuat data...
+                </div>
+            </div>
+            <div data-kdkmp-ajax-swap="table" class="transition-opacity duration-150">
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="min-w-full divide-y divide-slate-200 text-xs simkop-table">
+                <thead>
                     <tr>
-                        <th class="px-3.5 py-3 text-left font-bold whitespace-nowrap">Waktu (WIB)</th>
-                        <th class="px-3.5 py-3 text-left font-bold whitespace-nowrap">User &amp; Role</th>
-                        <th class="px-3.5 py-3 text-left font-bold whitespace-nowrap">Modul &amp; Aksi</th>
-                        <th class="px-3.5 py-3 text-left font-bold">Keterangan</th>
-                        <th class="px-3.5 py-3 text-left font-bold whitespace-nowrap">Alamat IP &amp; Provider (ISP)</th>
-                        <th class="px-3.5 py-3 text-left font-bold whitespace-nowrap">Perangkat</th>
+                        <th class="px-3.5 py-3 text-left whitespace-nowrap">Waktu (WIB)</th>
+                        <th class="px-3.5 py-3 text-left whitespace-nowrap">User &amp; Role</th>
+                        <th class="px-3.5 py-3 text-left whitespace-nowrap">Modul &amp; Aksi</th>
+                        <th class="px-3.5 py-3 text-left">Keterangan</th>
+                        <th class="px-3.5 py-3 text-left whitespace-nowrap">Alamat IP &amp; Provider (ISP)</th>
+                        <th class="px-3.5 py-3 text-left whitespace-nowrap">Perangkat</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
@@ -272,13 +283,15 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+                </div>
 
-        @if($logs->hasPages())
-            <div class="mt-4">
-                {{ $logs->links() }}
+                @if($logs->hasPages())
+                    <div class="mt-4">
+                        {{ $logs->links() }}
+                    </div>
+                @endif
             </div>
-        @endif
+        </div>
     </div>
 </div>
 @endsection

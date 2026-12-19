@@ -20,6 +20,7 @@
 @endphp
 
 <div
+    data-kdkmp-partial-zone="qc-gudang-kadaluwarsa"
     x-data="{
         modalOpen: false,
         editMode: false,

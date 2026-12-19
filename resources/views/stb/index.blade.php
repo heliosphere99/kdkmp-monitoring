@@ -23,6 +23,7 @@
 @endphp
 
 <div
+    data-kdkmp-partial-zone="stb-index"
     x-data="{
         detailOpen: false,
         detailData: {},

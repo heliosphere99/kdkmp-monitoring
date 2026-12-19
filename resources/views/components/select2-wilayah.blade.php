@@ -7,6 +7,7 @@
     'optionsExpr' => '[]',
     'asyncUrl' => '',
     'placeholder' => '-- Pilih Wilayah --',
+    'searchPlaceholder' => '🔍 Ketik nama wilayah...',
     'disabledExpr' => 'false',
     'onChange' => '',
 ])
@@ -70,7 +71,7 @@
                 type="text"
                 x-model="search"
                 @input="onSearchInput()"
-                placeholder="🔍 Ketik nama wilayah..."
+                placeholder="{{ $searchPlaceholder }}"
                 class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-[#134E5E] focus:outline-none"
             >
         </div>

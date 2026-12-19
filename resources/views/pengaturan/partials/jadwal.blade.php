@@ -168,14 +168,14 @@
                 </div>
             </form>
 
-            <div class="overflow-x-auto">
-                <table class="w-full text-xs">
-                    <thead class="bg-slate-50 border-y border-slate-200 text-slate-500">
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-xs simkop-table">
+                    <thead>
                         <tr>
-                            <th class="px-3 py-2 text-left font-bold">Nama Libur</th>
-                            <th class="px-3 py-2 text-left font-bold">Rentang Tanggal</th>
-                            <th class="px-3 py-2 text-center font-bold">Status Absensi</th>
-                            <th class="px-3 py-2 text-right font-bold">Aksi</th>
+                            <th class="px-3.5 py-2.5 text-left">Nama Libur</th>
+                            <th class="px-3.5 py-2.5 text-left">Rentang Tanggal</th>
+                            <th class="px-3.5 py-2.5 text-center">Status Absensi</th>
+                            <th class="px-3.5 py-2.5 text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -287,14 +287,14 @@
                 </div>
             </form>
 
-            <div class="overflow-x-auto">
-                <table class="w-full text-xs">
-                    <thead class="bg-slate-50 border-y border-slate-200 text-slate-500">
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-xs simkop-table">
+                    <thead>
                         <tr>
-                            <th class="px-3 py-2 text-left font-bold">Karyawan</th>
-                            <th class="px-3 py-2 text-left font-bold">Jadwal Off</th>
-                            <th class="px-3 py-2 text-left font-bold">Keterangan</th>
-                            <th class="px-3 py-2 text-right font-bold">Aksi</th>
+                            <th class="px-3.5 py-2.5 text-left">Karyawan</th>
+                            <th class="px-3.5 py-2.5 text-left">Jadwal Off</th>
+                            <th class="px-3.5 py-2.5 text-left">Keterangan</th>
+                            <th class="px-3.5 py-2.5 text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">

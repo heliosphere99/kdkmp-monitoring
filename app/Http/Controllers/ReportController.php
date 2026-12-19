@@ -365,7 +365,7 @@ class ReportController extends Controller
                 'tunai' => (float) $sales->where('tipe_pembayaran', 'tunai')->sum('total_grand'),
                 'non_tunai' => (float) $nonTunaiSales->sum('total_grand'),
                 'setor_agrinas' => (float) $transfers->sum('nominal'),
-                'pengeluaran' => (float) $expenses->where('sumber_dana', '!=', 'voucher_agrinas')->sum('nominal'),
+                'pengeluaran' => (float) $expenses->whereNotIn('sumber_dana', ['voucher_agrinas', 'voucher_bantuan'])->sum('nominal'),
                 'total_hpp' => $totalHpp,
                 'total_keuntungan' => $totalKeuntungan,
             ];

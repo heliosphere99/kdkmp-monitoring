@@ -112,8 +112,8 @@ class GuideController extends Controller
                 'route_label' => 'Buka Master Data',
                 'steps' => [
                     [
-                        'judul' => 'Master Produk, Kategori CRUD, Pembaruan Harga & Scan POS (AI)',
-                        'detail' => 'Kelola SKU, Barcode, Kategori Produk (CRUD via tombol Kelola Kategori), Sumber (AGRINAS atau UMKM), Penyalur, Satuan POS, & Harga Beli/Jual. Tersedia Scan Foto Daftar Barang POS (AI) untuk impor massal tanpa stok awal dari foto layar tablet Agrinas, Import/Export Excel (.xlsx) 2 tahap, Cetak Label Rak A4, dan Hapus Massal Aman.',
+                        'judul' => 'Master Produk, Kategori CRUD, Kolom Subsidi, Pembaruan Harga & Scan POS (AI)',
+                        'detail' => 'Kelola SKU, Barcode, Kategori Produk (CRUD via tombol Kelola Kategori), Sumber Pengadaan (AGRINAS/UMKM — ditampilkan di bawah nama produk sementara kolom Sumber menegaskan Subsidi / Non Subsidi), Penyalur, Satuan POS, & Harga Beli/Jual. Tersedia modal AJAX tanpa reload posisi halaman/filter, Scan Foto Daftar Barang POS (AI) dengan pencocokan satuan aktif DB tanpa satuan duplikat, Import/Export Excel (.xlsx) 2 tahap, Cetak Label Rak A4, dan Hapus Massal Aman.',
                     ],
                     [
                         'judul' => 'Master Penyalur & Relasi UMKM Desa',
@@ -140,12 +140,12 @@ class GuideController extends Controller
                 'route_label' => 'Buka Penerimaan / STB',
                 'steps' => [
                     [
-                        'judul' => 'Langkah 1: Input Surat Terima Barang (/stb)',
-                        'detail' => 'Pilih Penyalur, No. DO/PO, tanggal terima, dan produk. Jika faktur memakai Dus/Bal/Renceng, aktifkan Kalkulator Konversi 2 atau 3 Tingkat agar sistem menghitung otomatis ke Satuan POS (serta menampilkan qty kemasan besar di cetakan STB resmi). Tersedia juga Import Excel STB.',
+                        'judul' => 'Langkah 1: Input Surat Terima Barang (/stb/create & /stb/{id}/edit Halaman Penuh)',
+                        'detail' => 'Form Input & Edit STB berjalan di halaman penuh agar leluasa memilih Penyalur, No. DO/PO, tanggal terima, dan daftar barang (saat status completed, hanya header & foto yang bisa diedit). Jika faktur memakai Dus/Bal/Renceng, aktifkan Kalkulator Konversi 2 atau 3 Tingkat agar sistem menghitung otomatis ke Satuan POS sekaligus menyimpan qty kemasan besar untuk cetakan STB & Link Publik /bukti-stb/{token}.',
                     ],
                     [
-                        'judul' => 'Langkah 2: Pemeriksaan QC Droping (/qc-gudang?tab=qc)',
-                        'detail' => 'Periksa kondisi fisik barang datang. Isi Qty Baik (otomatis menambah Stok Gudang dan membuat Batch Kedaluwarsa bila punya tanggal ED) dan Qty Rusak (otomatis membuat antrean Retur ke penyalur).',
+                        'judul' => 'Langkah 2: Pemeriksaan QC Droping (/qc-gudang) & Link Publik (/bukti-qc/{token})',
+                        'detail' => 'Antrean Menunggu QC tampil sebagai tabel ringkas berpaginasi terpisah (qc_page) dengan tombol modal "QC Sekarang". Isi Qty Baik (otomatis menambah Stok Gudang & Batch Kedaluwarsa bila punya ED) dan Qty Rusak (otomatis masuk antrean Retur). Dari Riwayat STB maupun Riwayat QC Selesai, klik Bagikan Link untuk membuat tautan publik UUID (opsi tampil/sembunyi catatan, pilih Logo Kiri/Logo Kanan/Kedua Logo, Download PDF A4, unduh foto bukti satu per satu, masa berlaku, & hitung jumlah pelihat).',
                     ],
                     [
                         'judul' => 'Langkah 3: Transfer Stok Gudang -> Stok Jual / Etalase & Stok Matematis Murni',
@@ -209,7 +209,7 @@ class GuideController extends Controller
                     ],
                     [
                         'judul' => 'Kalender Agenda (/kalender), Operasional (/operasional), Surat & Kop Surat',
-                        'detail' => 'Seluruh jadwal libur, dropping, rapat, STB, penjualan, expired, tamu, dan presensi terangkum di Kalender Agenda. Catat pengeluaran kas gerai/reimburse di Operasional, arsipkan surat di Telegram Cloud, dan atur desain Kop Surat Otomatis (termasuk Kabupaten/Kota tanggal cetak standar "{Kabupaten/Kota}, {d Bulan YYYY}").',
+                        'detail' => 'Seluruh jadwal libur, dropping, rapat, STB, penjualan, expired, tamu, dan presensi terangkum di Kalender Agenda. Catat pengeluaran kas gerai/reimburse di Operasional (termasuk entri otomatis "Auto: Utilitas", "Auto: BBM", dan badge "Voucher / Bantuan Rp 0" dari modul SARPRAS yang dikunci agar diedit dari sumbernya), arsipkan surat di Telegram Cloud (/surat), dan atur Template WhatsApp (/pengaturan?tab=wa) dengan panduan lipat, filter kategori, kelompok chip Kejadian/SARPRAS, serta tabel variabel berpaginasi.',
                     ],
                 ],
             ],
@@ -233,7 +233,7 @@ class GuideController extends Controller
                     ],
                     [
                         'judul' => 'Kontrol Keamanan, Audit Log, Backup SQL & Reset Data Manajer',
-                        'detail' => 'Manajer mengatur Matriks Hak Akses (dengan centang/hapus per kolom), memantau Log Aktivitas & status Online/IP/ISP seluruh user + cetak PDF, rotasi 10 Backup SQL ke Telegram, Update App via ZIP, serta Reset Data Safety Lock. Seluruh pesan error sistem disanitasi oleh SecuritySanitizer (API key/token/SQL disembunyikan), input rahasia Pengaturan termasker, dan rute sensitif dilindungi rate limiter (throttle) & aturan public/.htaccess.',
+                        'detail' => 'Manajer mengatur Matriks Hak Akses (dengan centang/hapus per kolom, termasuk modul SARPRAS & Utilitas), memantau Log Aktivitas & status Online/IP/ISP seluruh user + cetak PDF, rotasi 10 Backup SQL ke Telegram, Update App via ZIP (mengatur versi aplikasi dinamis), serta Reset Data Safety Lock (Kartu 1 Fresh menghapus transaksi & master termasuk aset/akun utilitas sambil mempertahankan kategori SARPRAS; Kartu 2 Reset Transaksi hanya menghapus log kejadian/utilitas/BBM tanpa menghapus master aset & akun utilitas). Seluruh pesan error sistem disanitasi oleh SecuritySanitizer, input rahasia termasker, dan rute sensitif dilindungi rate limiter & public/.htaccess.',
                     ],
                 ],
             ],
@@ -286,6 +286,34 @@ class GuideController extends Controller
                     [
                         'judul' => 'Scan Foto Struk Penjualan & Scan KTP/KK + Auto-Cross Check Wilayah Desa',
                         'detail' => 'Pada form Penjualan tersedia tombol "🧾 Isi Otomatis dari Foto Struk (AI)", dan pada Konsumen, Quick Customer POS, Antrean Scan, UMKM, serta SDM tersedia Scan KTP/KK AI yang membandingkan otomatis kelurahan/desa & kecamatan KTP terhadap identitas gerai di Pengaturan untuk memilih status Warga Desa vs Luar Desa. Seluruh foto sementara (temp_ai) otomatis dihapus permanen dari disk server setelah dibaca AI.',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'sarpras-utilitas',
+                'no' => '9',
+                'title' => 'SARPRAS, Utilitas, BBM Kendaraan & Verval Kemenkop (/sarpras)',
+                'badge' => 'ASET & UTILITAS',
+                'badge_color' => 'emerald',
+                'summary' => 'Manajemen terpadu aset fisik (4 tab), Template Verval Kemenkop 70 Sub-Item, laporan kejadian & Link Publik UUID, pencatatan listrik/Wi-Fi/PDAM, BBM kendaraan, serta sinkronisasi dua arah ke kas Operasional.',
+                'route_name' => 'sarpras.index',
+                'route_label' => 'Buka SARPRAS & Utilitas',
+                'steps' => [
+                    [
+                        'judul' => 'Tab 1 (?tab=aset): Buku Induk Aset, Template Verval 70 Sub-Item & Orphan-Safe Bulk Delete',
+                        'detail' => 'Kelola kategori aset (flag Kendaraan/is_vehicle menentukan pilihan Tab BBM) dan daftar aset tipe unit/massal (kode SRP-YYYY-XXX, maks. 5 foto). Unduh Export XLSX, Template Kosong XLSX, atau Template Resmi Verval Kemenkop 70 Sub-Item XLSX, lalu unggah lewat Import XLSX 2 tahap (pratinjau validasi, update massal tanpa menghapus foto/riwayat kejadian, serta unduh otomatis log .txt bila ada baris ditolak). Gunakan centang pilih banyak & Hapus Terpilih (Orphan-Safe: aset dengan riwayat kejadian atau log BBM otomatis dilindungi).',
+                    ],
+                    [
+                        'judul' => 'Tab 2 (?tab=kejadian): Laporan Kejadian, Select2 Aset & Link Publik (/bukti-kejadian/{token})',
+                        'detail' => 'Pilih aset terdampak dengan Select2 (mendukung filter kode/merk/plat), isi Identitas/Sub-Unit opsional (mis. "Rak Lorong 2" untuk aset massal), foto sebelum/sesudah, dan ubah status kondisi aset. Cetak PDF A4 atau buat Link Publik UUID (/bukti-kejadian/{token}) — nilai estimasi kerugian & biaya perbaikan otomatis disembunyikan dari halaman/PDF publik, lengkap dengan penghitung pelihat & masa berlaku.',
+                    ],
+                    [
+                        'judul' => 'Tab 3 & 4 (?tab=utilitas & ?tab=bbm): PLN/Wi-Fi/PDAM, BBM & Auto-Sync Operasional',
+                        'detail' => 'Daftarkan akun utilitas (token listrik/PLN tersamar XXXX-XXXX-••••-XXXX, catatan Pompa Sumur bisa ditautkan ke meter PLN), dan catat log BBM khusus kendaraan (dengan peringatan odometer mundur & hitung Rp/liter). Pilih sumber dana Kas Sendiri agar sistem membuat/memperbarui baris "Auto: Utilitas" atau "Auto: BBM" di /operasional secara otomatis, atau pilih Voucher / Bantuan (Rp 0) agar tercatat transparan tanpa mengurangi saldo kas.',
+                    ],
+                    [
+                        'judul' => 'Standar UI/UX Tabel Modern: DateRangePicker Seragam, Live Search & AJAX Tanpa Reload',
+                        'detail' => 'Seluruh tab /sarpras, /surat, /log-aktivitas, /analisis-tiktok, dan /pengaturan?tab=wa memakai DateRangePicker seragam (Hari Ini, 7 Hari Terakhir, Bulan Ini, Bulan Lalu, Semua Waktu), Live Search debounce dengan overlay indikator "Memuat data..." (AbortController anti-tabrakan ketikan), serta tambah/edit/hapus modal AJAX tanpa me-reset nomor halaman atau filter aktif.',
                     ],
                 ],
             ],
@@ -374,30 +402,39 @@ class GuideController extends Controller
             ],
             [
                 'role' => 'Pramuniaga / Gudang',
-                'fokus' => 'Kesesuaian fisik stok gudang, rak display, konversi satuan POS, koreksi stok minus & tanggal ED',
+                'fokus' => 'Kesesuaian fisik stok gudang, rak display, konversi satuan POS, QC Droping & pemeriksaan aset SARPRAS',
                 'tugas' => [
-                    'Input STB barang datang menggunakan Kalkulator Konversi ke Satuan Terkecil POS.',
-                    'Lakukan QC Droping (pisahkan barang baik vs rusak ke antrean Retur).',
-                    'Catat Transfer Stok Gudang -> Etalase setiap mengisi rak toko, dan rapikan stok yang sempat minus sementara (akibat nota backdate) via STB atau tombol Koreksi Stok (ikon timbangan).',
+                    'Input STB di halaman penuh menggunakan Kalkulator Konversi ke Satuan Terkecil POS.',
+                    'Lakukan QC Droping via modal "QC Sekarang" di tabel berpaginasi (pisahkan barang baik vs rusak ke Retur) & bagikan Link Publik STB/QC bila diminta.',
+                    'Catat Transfer Stok Gudang -> Etalase setiap mengisi rak toko, rapikan stok minus sementara via STB atau Koreksi Stok (ikon timbangan), & laporkan kerusakan aset di SARPRAS.',
                     'Sesuaikan manual sisa batch kedaluwarsa (qty_sisa) & cek susunan Rak Display secara berkala.',
                 ],
             ],
             [
-                'role' => 'Asisten Manajer / Admin',
-                'fokus' => 'Kelengkapan dokumen pelaporan, Scan KTP/KK wilayah, UMKM, Catatan & Akun, & verifikasi awal',
+                'role' => 'Supir',
+                'fokus' => 'Pemakaian BBM kendaraan operasional, pencatatan odometer & pelaporan insiden armada di SARPRAS',
                 'tugas' => [
-                    'Kelola Master Warga (RT/RW 3 digit & Scan KTP/KK Auto-Cross Check Warga Desa/Luar Desa), Data UMKM Desa, Catatan & Akun (rumus KaTeX & arsip akun), & Operasional/Reimburse.',
+                    'Catat setiap pengisian BBM kendaraan pada /sarpras?tab=bbm (pilih kendaraan, isi kilometer odometer terkini, jumlah liter, nominal / Voucher Bantuan, dan foto struk SPBU).',
+                    'Pastikan angka odometer sesuai panel kendaraan (sistem memberi peringatan apabila odometer lebih kecil dari catatan sebelumnya).',
+                    'Segera buat Laporan Kejadian di /sarpras?tab=kejadian jika terjadi kendala/kerusakan armada beserta foto kondisi awal.',
+                ],
+            ],
+            [
+                'role' => 'Asisten Manajer / Admin',
+                'fokus' => 'Kelengkapan dokumen pelaporan, Scan KTP/KK wilayah, UMKM, SARPRAS, Catatan & Akun, & verifikasi awal',
+                'tugas' => [
+                    'Kelola Master Warga (RT/RW 3 digit & Scan KTP/KK Auto-Cross Check Warga Desa/Luar Desa), Data UMKM Desa, Catatan & Akun (rumus KaTeX & arsip akun), SARPRAS & Utilitas (tagihan PLN/Wi-Fi/PDAM & insiden), & Operasional/Reimburse.',
                     'Lakukan audit transaksi POS bila ada selisih harga/qty melalui fitur Edit / Koreksi Penjualan, serta kelola kategori produk & konten Draft Portal Publik.',
                     'Siapkan laporan Terpadu/SHU, Sebaran Subsidi, & Rekap Konsumen untuk rapat pengurus.',
                 ],
             ],
             [
                 'role' => 'Manajer',
-                'fokus' => 'Pengawasan menyeluruh, verifikasi setoran Agrinas harian, Gemini AI, keamanan & backup data',
+                'fokus' => 'Pengawasan menyeluruh, verifikasi setoran Agrinas harian, Gemini AI, SARPRAS Verval, keamanan & backup data',
                 'tugas' => [
                     'Jaga sinkronisasi harga Master Produk, verifikasi Setoran Transfer Agrinas per tanggal penjualan (DATE), & pantau Grafik Bauran Retail vs Subsidi.',
-                    'Kelola konfigurasi & kuota Gemini AI (/pengaturan/gemini-ai), Matriks Hak Akses (centang/hapus per kolom), serta pemakaian Hapus Massal Aman (Orphan-Safe Bulk Delete).',
-                    'Pantau Log Aktivitas & Audit Sesi User (status online, IP, ISP, & cetak PDF ber-Kop), serta pastikan Telegram Cloud aktif untuk arsip foto & rotasi 10 Backup SQL.',
+                    'Kelola Template Verval Kemenkop 70 Sub-Item di /sarpras?tab=aset, konfigurasi & kuota Gemini AI (/pengaturan/gemini-ai), Template Pesan WA (/pengaturan?tab=wa), Matriks Hak Akses, serta Hapus Massal Aman (Orphan-Safe Bulk Delete).',
+                    'Pantau Log Aktivitas & Audit Sesi User (status online, IP, ISP, & cetak PDF ber-Kop), serta pastikan Telegram Cloud aktif untuk arsip foto, link publik STB/QC/Kejadian, & rotasi 10 Backup SQL.',
                 ],
             ],
         ];
@@ -466,6 +503,14 @@ class GuideController extends Controller
             [
                 'masalah' => 'Qty STB di faktur tertulis Dus/Bal/Renceng, sementara di POS dijual eceran (Pcs/Sachet)',
                 'solusi' => 'Aktifkan toggle "Konversi Satuan" pada baris barang di form Input STB (pilih Mode 2 Tingkat atau 3 Tingkat). Sistem mengisi total satuan POS untuk stok sekaligus menyimpan info satuan kemasan atas untuk cetakan STB.',
+            ],
+            [
+                'masalah' => 'Pengeluaran "Auto: Utilitas" atau "Auto: BBM" tidak bisa diedit atau dihapus langsung di menu /operasional',
+                'solusi' => 'Entri tersebut disinkronkan dua arah secara otomatis dari modul SARPRAS & Utilitas (/sarpras?tab=utilitas atau ?tab=bbm). Silakan ubah atau hapus catatan langsung di modul SARPRAS agar kas Operasional dan riwayat aset/voucher tetap konsisten.',
+            ],
+            [
+                'masalah' => 'Aset SARPRAS ditolak saat Hapus Terpilih (Bulk Delete) atau Import XLSX gagal di sebagian baris',
+                'solusi' => 'Aset yang masih memiliki riwayat Laporan Kejadian atau Log BBM dilindungi oleh Orphan-Safe Guard dan otomatis dilewati tanpa menghapus riwayatnya. Pada Import XLSX, sistem otomatis mengunduh file log .txt berisi nomor baris dan alasan penolakan (misal kategori tidak cocok atau qty tidak valid) agar mudah diperbaiki sebelum di-import ulang.',
             ],
             [
                 'masalah' => 'Tombol Scan AI tidak aktif atau muncul peringatan kuota harian Gemini habis',

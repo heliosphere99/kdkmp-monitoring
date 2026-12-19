@@ -9,6 +9,7 @@ use App\Models\ModulePermission;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\SarprasCategory;
 use App\Models\Supplier;
 use App\Models\Unit;
 use App\Models\WaTemplate;
@@ -133,6 +134,21 @@ class InitialDataSeeder extends Seeder
             );
         }
 
+        // 6c. Master Kategori SARPRAS Bawaan (6 kategori, idempotent)
+        foreach ([
+            ['nama' => 'Kendaraan', 'is_vehicle' => true],
+            ['nama' => 'Elektronik/IT', 'is_vehicle' => false],
+            ['nama' => 'Pendingin', 'is_vehicle' => false],
+            ['nama' => 'Furnitur', 'is_vehicle' => false],
+            ['nama' => 'Bangunan/Instalasi', 'is_vehicle' => false],
+            ['nama' => 'Lainnya', 'is_vehicle' => false],
+        ] as $sarprasCat) {
+            SarprasCategory::firstOrCreate(
+                ['nama' => $sarprasCat['nama']],
+                ['is_vehicle' => $sarprasCat['is_vehicle'], 'is_active' => true]
+            );
+        }
+
         // 7. Default WhatsApp Templates
         WaTemplate::firstOrCreate(
             ['kode' => 'stb-grup'],
@@ -158,6 +174,15 @@ class InitialDataSeeder extends Seeder
                 'nama' => 'Bagikan Link Publik Hasil QC Droping',
                 'kategori' => 'qc',
                 'isi_template' => "*Laporan Hasil QC Droping*\n{NAMA_KDKMP}\n\nNo. STB: *{NO_STB}*\nTanggal Terima: {TANGGAL}, {JAM_WIB}\nPenyalur: {PENYALUR}\nTanggal QC: {TANGGAL_QC}\nPetugas QC: {PETUGAS_QC}\nRingkasan: Baik {TOTAL_BAIK} | Rusak {TOTAL_RUSAK}\n\nSilakan buka & unduh PDF A4 / foto bukti QC melalui tautan resmi berikut:\n{LINK_PUBLIK}\n\n⏳ {MASA_BERLAKU_LINK}\n— Dikirim melalui {APLIKASI_BRANDING}",
+                'is_active' => true,
+            ]
+        );
+        WaTemplate::firstOrCreate(
+            ['kode' => 'kejadian-link-publik'],
+            [
+                'nama' => 'Bagikan Link Publik Berita Acara Kejadian SARPRAS',
+                'kategori' => 'kejadian',
+                'isi_template' => "*BERITA ACARA KEJADIAN / KERUSAKAN SARPRAS*\n{NAMA_KDKMP}\n\nNo. Laporan: *{NO_LAPORAN}*\nWaktu Kejadian: {TANGGAL} ({JAM_WIB})\nObjek / Lokasi: {OBJEK_KEJADIAN}\nJenis & Prioritas: {JENIS_KEJADIAN} ({PRIORITAS})\nStatus: {STATUS_KEJADIAN}\n\nSilakan buka Berita Acara & unduh PDF A4 / foto bukti melalui tautan resmi berikut:\n{LINK_PUBLIK}\n\n⏳ {MASA_BERLAKU_LINK}\n— Dikirim melalui {APLIKASI_BRANDING}",
                 'is_active' => true,
             ]
         );

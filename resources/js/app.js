@@ -318,6 +318,12 @@ document.addEventListener('submit', (e) => {
                 confirmText: form.dataset.confirmOk || 'Ya, Lanjutkan',
                 onConfirm: () => {
                     form.dataset.confirmed = 'true';
+                    const partialZone = form.closest('[data-kdkmp-partial-zone]');
+                    if (partialZone && form.dataset.noModalAjax !== '1' && typeof window.submitModalFormAjax === 'function') {
+                        delete form.dataset.confirmed;
+                        window.submitModalFormAjax(form);
+                        return;
+                    }
                     form.submit();
                 }
             }
@@ -579,6 +585,10 @@ document.addEventListener('submit', (e) => {
             return false;
         }
 
+        const prevPos = zone.style.position;
+        if (!prevPos || prevPos === 'static') zone.style.position = 'relative';
+        zone.classList.add('opacity-65', 'transition-opacity', 'duration-150');
+
         try {
             const res = await fetch(window.location.href, {
                 method: 'GET',
@@ -629,6 +639,9 @@ document.addEventListener('submit', (e) => {
         } catch (err) {
             window.location.reload();
             return false;
+        } finally {
+            zone.classList.remove('opacity-65');
+            if (!prevPos) zone.style.removeProperty('position');
         }
     };
 
@@ -859,5 +872,467 @@ window.showGeminiQuotaExhaustedModal = function (exhaustedUntilIso, customMessag
         }
     });
 };
+
+// Reusable AJAX Search, Filter, DateRangePicker, Pagination & Delete Engine for [data-kdkmp-ajax-root]
+(() => {
+    if (window.__kdkmpGenericAjaxBound) return;
+    window.__kdkmpGenericAjaxBound = true;
+
+    let activeController = null;
+    let searchTimer = null;
+
+    function setLoading(root, isLoading) {
+        if (!root) return;
+        root.querySelectorAll('[data-kdkmp-ajax-swap]').forEach((el) => {
+            el.classList.toggle('opacity-55', isLoading);
+            el.classList.toggle('pointer-events-none', isLoading);
+        });
+        root.querySelectorAll('[data-kdkmp-ajax-spinner]').forEach((el) => {
+            el.classList.toggle('hidden', !isLoading);
+            el.classList.toggle('flex', isLoading);
+        });
+    }
+
+    function buildFilterUrl(form) {
+        const url = new URL(form.getAttribute('action') || window.location.href, window.location.origin);
+        const fd = new FormData(form);
+        for (const [key, val] of fd.entries()) {
+            const s = String(val ?? '').trim();
+            if (s !== '') {
+                url.searchParams.set(key, s);
+            } else {
+                url.searchParams.delete(key);
+            }
+        }
+        url.searchParams.delete('page');
+        return url.toString();
+    }
+
+    function syncExportLinks(root, urlString) {
+        const cur = new URL(urlString, window.location.origin);
+        root.querySelectorAll('[data-kdkmp-ajax-export-link]').forEach((link) => {
+            const base = link.dataset.baseUrl || link.getAttribute('href').split('?')[0];
+            link.dataset.baseUrl = base;
+            const target = new URL(base, window.location.origin);
+            cur.searchParams.forEach((v, k) => {
+                if (k !== 'page' && k !== 'per_page' && v !== '') {
+                    target.searchParams.set(k, v);
+                }
+            });
+            link.setAttribute('href', target.toString());
+        });
+    }
+
+    async function fetchAndSwap(root, urlString, { pushUrl = true, scrollTop = false } = {}) {
+        if (!root) return false;
+        if (activeController) activeController.abort();
+        activeController = new AbortController();
+        setLoading(root, true);
+
+        try {
+            const res = await fetch(urlString, {
+                method: 'GET',
+                credentials: 'same-origin',
+                signal: activeController.signal,
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'text/html',
+                },
+            });
+            if (!res.ok) {
+                window.location.href = urlString;
+                return false;
+            }
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const nextRoot = doc.querySelector('[data-kdkmp-ajax-root]');
+            if (!nextRoot) {
+                window.location.href = urlString;
+                return false;
+            }
+
+            root.querySelectorAll('[data-kdkmp-ajax-swap]').forEach((cur) => {
+                const key = cur.getAttribute('data-kdkmp-ajax-swap');
+                const nxt = nextRoot.querySelector(`[data-kdkmp-ajax-swap="${key}"]`);
+                if (nxt) {
+                    window.Alpine?.destroyTree?.(cur);
+                    cur.innerHTML = nxt.innerHTML;
+                    window.Alpine?.initTree?.(cur);
+                }
+            });
+
+            if (pushUrl) {
+                window.history.replaceState(null, '', urlString);
+            }
+            syncExportLinks(root, urlString);
+
+            if (scrollTop) {
+                const tbl = root.querySelector('[data-kdkmp-ajax-swap="table"]');
+                tbl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            return true;
+        } catch (err) {
+            if (err && err.name === 'AbortError') return false;
+            window.showToast?.('error', 'Gagal memuat data terbaru. Periksa koneksi Anda.');
+            return false;
+        } finally {
+            setLoading(root, false);
+        }
+    }
+
+    function submitFilter(form) {
+        const root = form?.closest?.('[data-kdkmp-ajax-root]');
+        if (!root || !form) return;
+        fetchAndSwap(root, buildFilterUrl(form), { pushUrl: true });
+    }
+
+    document.addEventListener('input', (e) => {
+        const input = e.target;
+        if (!input || input.name !== 'q') return;
+        const form = input.closest('form[data-kdkmp-ajax-filter]');
+        if (!form) return;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => submitFilter(form), 350);
+    });
+
+    document.addEventListener('change', (e) => {
+        const el = e.target;
+        if (!el || el.tagName !== 'SELECT') return;
+        const form = el.closest('form[data-kdkmp-ajax-filter]');
+        if (!form) return;
+        submitFilter(form);
+    });
+
+    document.addEventListener('kdkmp-filter-change', (e) => {
+        const form = e.target?.closest?.('form[data-kdkmp-ajax-filter]');
+        if (!form) return;
+        submitFilter(form);
+    });
+
+    document.addEventListener('submit', (e) => {
+        const form = e.target;
+        if (form?.matches?.('form[data-kdkmp-ajax-filter]')) {
+            e.preventDefault();
+            clearTimeout(searchTimer);
+            submitFilter(form);
+            return;
+        }
+
+        if (form?.matches?.('form[data-kdkmp-ajax-delete-confirm]')) {
+            e.preventDefault();
+            if (form.dataset.deleting === '1') return;
+            const root = form.closest('[data-kdkmp-ajax-root]');
+            const msg = form.dataset.kdkmpAjaxDeleteConfirm || 'Yakin ingin menghapus data ini?';
+            const title = form.dataset.confirmTitle || 'Konfirmasi Hapus';
+
+            window.dispatchEvent(new CustomEvent('kdkmp-confirm', {
+                detail: {
+                    title,
+                    message: msg,
+                    type: 'warning',
+                    confirmText: 'Ya, Hapus',
+                    onConfirm: async () => {
+                        form.dataset.deleting = '1';
+                        const zone = form.closest('[data-kdkmp-partial-zone]');
+                        const zoneId = zone?.dataset?.kdkmpPartialZone || '';
+                        try {
+                            const res = await fetch(form.getAttribute('action'), {
+                                method: 'POST',
+                                body: new FormData(form),
+                                credentials: 'same-origin',
+                                headers: {
+                                    'Accept': 'application/json',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-Kdkmp-Modal-Ajax': '1',
+                                    'X-Kdkmp-Modal-Partial': '1',
+                                },
+                            });
+                            const json = await res.json().catch(() => null);
+                            if (res.ok && json && json.ok) {
+                                if (zoneId && typeof window.kdkmpRefreshPartialZone === 'function') {
+                                    await window.kdkmpRefreshPartialZone(zoneId, json.message || 'Data berhasil dihapus.', json.level || 'success');
+                                } else {
+                                    await fetchAndSwap(root, window.location.href, { pushUrl: false });
+                                    window.showToast?.('success', json.message || 'Data berhasil dihapus.');
+                                }
+                            } else {
+                                window.showToast?.('error', json?.message || `Gagal menghapus data (HTTP ${res.status}).`);
+                            }
+                        } catch (err) {
+                            window.showToast?.('error', 'Terjadi kesalahan jaringan saat menghapus data.');
+                        } finally {
+                            delete form.dataset.deleting;
+                        }
+                    },
+                },
+            }));
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        const resetLink = e.target.closest('a[data-kdkmp-ajax-reset]');
+        if (resetLink) {
+            const form = resetLink.closest('form[data-kdkmp-ajax-filter]');
+            const root = resetLink.closest('[data-kdkmp-ajax-root]');
+            if (form && root) {
+                e.preventDefault();
+                clearTimeout(searchTimer);
+                form.querySelectorAll('input[name="q"]').forEach((i) => { i.value = ''; });
+                form.querySelectorAll('select').forEach((s) => { s.value = ''; });
+                window.dispatchEvent(new CustomEvent('kdkmp-daterange-set', {
+                    detail: { form, start: resetLink.dataset.resetStart || '', end: resetLink.dataset.resetEnd || '' },
+                }));
+                fetchAndSwap(root, resetLink.href, { pushUrl: true });
+                return;
+            }
+        }
+
+        const pageLink = e.target.closest('[data-kdkmp-ajax-root] [data-kdkmp-ajax-swap="table"] nav a[href]');
+        if (pageLink) {
+            const root = pageLink.closest('[data-kdkmp-ajax-root]');
+            e.preventDefault();
+            fetchAndSwap(root, pageLink.href, { pushUrl: true, scrollTop: true });
+        }
+    });
+})();
+
+// Universal Progressive Live-Search + "Memuat data..." Overlay + AJAX Filter/Pagination
+// untuk seluruh modul bertabel (.simkop-table) yang belum memakai [data-sarpras-root] / [data-kdkmp-ajax-root]
+(() => {
+    if (window.__kdkmpUniversalTableAjaxBound) return;
+    window.__kdkmpUniversalTableAjaxBound = true;
+
+    let activeAbort = null;
+    let debounceTimer = null;
+
+    function isOptedOut(el) {
+        return !el
+            || el.closest('[data-sarpras-root]') !== null
+            || el.closest('[data-kdkmp-ajax-root]') !== null
+            || el.closest('[data-no-auto-ajax]') !== null
+            || el.closest('.fixed.inset-0') !== null;
+    }
+
+    function getMainTableWraps(docRoot) {
+        const scope = docRoot.querySelector('main') || docRoot;
+        return Array.from(scope.querySelectorAll('table.simkop-table'))
+            .filter((tbl) => !tbl.closest('.fixed.inset-0'))
+            .map((tbl) => tbl.closest('.overflow-x-auto') || tbl.parentElement)
+            .filter((el, idx, arr) => el && arr.indexOf(el) === idx);
+    }
+
+    function findTargetTableWrap(form) {
+        const wraps = getMainTableWraps(document);
+        if (wraps.length === 0) return null;
+        // Pilih tabel terdekat setelah form filter (di luar modal)
+        for (const w of wraps) {
+            const pos = form.compareDocumentPosition(w);
+            if (pos & Node.DOCUMENT_POSITION_FOLLOWING) {
+                return w;
+            }
+        }
+        return wraps[0];
+    }
+
+    function findAdjacentPagination(tableWrap) {
+        if (!tableWrap) return null;
+        let sibling = tableWrap.nextElementSibling;
+        let steps = 0;
+        while (sibling && steps < 3) {
+            if (sibling.tagName === 'NAV' || sibling.querySelector('nav[aria-label]') || sibling.querySelector('a[href*="page="]')) {
+                return sibling;
+            }
+            sibling = sibling.nextElementSibling;
+            steps++;
+        }
+        return null;
+    }
+
+    function ensureSpinnerOverlay(tableWrap) {
+        if (!tableWrap) return null;
+        let host = tableWrap.parentElement;
+        if (!host) return null;
+        const pos = window.getComputedStyle(host).position;
+        if (pos === 'static') host.style.position = 'relative';
+
+        let spinner = host.querySelector(':scope > [data-kdkmp-auto-spinner]');
+        if (!spinner) {
+            spinner = document.createElement('div');
+            spinner.setAttribute('data-kdkmp-auto-spinner', '1');
+            spinner.className = 'hidden absolute inset-0 z-20 items-center justify-center rounded-xl bg-white/60 backdrop-blur-[1px]';
+            spinner.innerHTML = '<div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#134E5E]"><span class="w-3.5 h-3.5 rounded-full border-2 border-[#134E5E] border-t-transparent animate-spin"></span>Memuat data...</div>';
+            host.appendChild(spinner);
+        }
+        return spinner;
+    }
+
+    function setWrapLoading(tableWrap, loading) {
+        if (!tableWrap) return;
+        const spinner = ensureSpinnerOverlay(tableWrap);
+        tableWrap.classList.toggle('opacity-55', loading);
+        tableWrap.classList.toggle('pointer-events-none', loading);
+        tableWrap.classList.add('transition-opacity', 'duration-150');
+        if (spinner) {
+            spinner.classList.toggle('hidden', !loading);
+            spinner.classList.toggle('flex', loading);
+        }
+    }
+
+    function buildGetUrl(form) {
+        const url = new URL(form.getAttribute('action') || window.location.href, window.location.origin);
+        const fd = new FormData(form);
+        for (const [k, v] of fd.entries()) {
+            const s = String(v ?? '').trim();
+            if (s !== '') {
+                url.searchParams.set(k, s);
+            } else {
+                url.searchParams.delete(k);
+            }
+        }
+        url.searchParams.delete('page');
+        return url.toString();
+    }
+
+    function isGetFilterForm(form) {
+        if (!form || form.tagName !== 'FORM') return false;
+        if (String(form.method || '').toUpperCase() !== 'GET') return false;
+        if (isOptedOut(form)) return false;
+        if (!form.querySelector('input[name="q"], input[name="search"]')) return false;
+        return Boolean(findTargetTableWrap(form));
+    }
+
+    async function autoSwapTable(targetWrap, urlString, { pushUrl = true, scrollTop = false } = {}) {
+        if (!targetWrap) return false;
+        const allWraps = getMainTableWraps(document);
+        const targetIndex = allWraps.indexOf(targetWrap);
+        if (targetIndex < 0) return false;
+
+        if (activeAbort) activeAbort.abort();
+        activeAbort = new AbortController();
+        setWrapLoading(targetWrap, true);
+
+        try {
+            const res = await fetch(urlString, {
+                method: 'GET',
+                credentials: 'same-origin',
+                signal: activeAbort.signal,
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'text/html',
+                },
+            });
+            if (!res.ok) {
+                window.location.href = urlString;
+                return false;
+            }
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const nextWraps = getMainTableWraps(doc);
+            const nextWrap = nextWraps[targetIndex];
+            if (!nextWrap) {
+                window.location.href = urlString;
+                return false;
+            }
+
+            window.Alpine?.destroyTree?.(targetWrap);
+            targetWrap.innerHTML = nextWrap.innerHTML;
+            window.Alpine?.initTree?.(targetWrap);
+
+            const curPager = findAdjacentPagination(targetWrap);
+            const nextPager = findAdjacentPagination(nextWrap);
+            if (curPager && nextPager) {
+                curPager.innerHTML = nextPager.innerHTML;
+                curPager.classList.remove('hidden');
+            } else if (curPager && !nextPager) {
+                curPager.innerHTML = '';
+            } else if (!curPager && nextPager) {
+                targetWrap.insertAdjacentElement('afterend', nextPager.cloneNode(true));
+            }
+
+            if (pushUrl) {
+                window.history.replaceState(null, '', urlString);
+            }
+            if (scrollTop) {
+                targetWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            window.dispatchEvent(new CustomEvent('kdkmp-auto-table-swapped', { detail: { url: urlString } }));
+            return true;
+        } catch (err) {
+            if (err && err.name === 'AbortError') return false;
+            window.showToast?.('error', 'Gagal memuat data tabel. Periksa koneksi Anda.');
+            return false;
+        } finally {
+            setWrapLoading(targetWrap, false);
+        }
+    }
+
+    function neutralizeInlineSubmit(root) {
+        (root || document).querySelectorAll('form[method="GET"] select[onchange*="submit"], form[method="get"] select[onchange*="submit"]').forEach((sel) => {
+            const form = sel.closest('form');
+            if (isGetFilterForm(form)) {
+                sel.removeAttribute('onchange');
+            }
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => neutralizeInlineSubmit(document));
+    } else {
+        neutralizeInlineSubmit(document);
+    }
+    window.addEventListener('kdkmp-partial-refreshed', () => neutralizeInlineSubmit(document));
+
+    // Debounced live search on all eligible GET filter forms
+    document.addEventListener('input', (e) => {
+        const input = e.target;
+        if (!input || (input.name !== 'q' && input.name !== 'search')) return;
+        const form = input.closest('form');
+        if (!isGetFilterForm(form)) return;
+        const wrap = findTargetTableWrap(form);
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => autoSwapTable(wrap, buildGetUrl(form), { pushUrl: true }), 350);
+    });
+
+    // Select dropdown filter changes
+    document.addEventListener('change', (e) => {
+        const el = e.target;
+        if (!el || el.tagName !== 'SELECT') return;
+        const form = el.closest('form');
+        if (!isGetFilterForm(form)) return;
+        const wrap = findTargetTableWrap(form);
+        autoSwapTable(wrap, buildGetUrl(form), { pushUrl: true });
+    });
+
+    // Form submit (termasuk dari <x-daterangepicker> requestSubmit())
+    document.addEventListener('submit', (e) => {
+        const form = e.target;
+        if (!isGetFilterForm(form)) return;
+        e.preventDefault();
+        clearTimeout(debounceTimer);
+        const wrap = findTargetTableWrap(form);
+        autoSwapTable(wrap, buildGetUrl(form), { pushUrl: true });
+    });
+
+    // Pagination links inside card containing table.simkop-table
+    document.addEventListener('click', (e) => {
+        const link = e.target.closest('main nav a[href]');
+        if (!link || isOptedOut(link)) return;
+        const href = String(link.getAttribute('href') || '');
+        if (!href || !href.includes('page=')) return;
+        const pagerNav = link.closest('nav');
+        if (!pagerNav) return;
+
+        // Pastikan link milik pagination tabel (bukan sidebar/subtabs)
+        const wraps = getMainTableWraps(document);
+        for (const w of wraps) {
+            const adj = findAdjacentPagination(w);
+            if (adj && (adj === pagerNav || adj.contains(pagerNav))) {
+                e.preventDefault();
+                autoSwapTable(w, link.href, { pushUrl: true, scrollTop: true });
+                return;
+            }
+        }
+    });
+})();
 
 Alpine.start();

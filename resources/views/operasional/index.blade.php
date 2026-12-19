@@ -16,6 +16,7 @@
         $tz = kdkmp_setting('timezone', 'Asia/Jakarta');
     @endphp
     <div
+        data-kdkmp-partial-zone="operasional-pengeluaran"
         x-data="{
             modalOpen: false,
             editMode: false,
@@ -147,7 +148,10 @@
                                 'sumber_dana' => $ex->sumber_dana ?: 'kas_gerai',
                                 'sumber_label' => $sumberLabel,
                                 'nominal_raw' => (float) $ex->nominal,
-                                'nominal_rp' => ($ex->sumber_dana === 'voucher_agrinas' && (float) $ex->nominal <= 0) ? 'Voucher Agrinas (Rp 0)' : rupiah($ex->nominal),
+                                'nominal_rp' => $ex->isZeroVoucher() ? 'Voucher (Rp 0)' : rupiah($ex->nominal),
+                                'is_auto_synced' => $ex->isAutoSynced(),
+                                'auto_badge' => $ex->autoSourceBadge(),
+                                'auto_manage_url' => $ex->isAutoSynced() ? route('sarpras.index', ['tab' => $ex->autoSourceTab()]) : '',
                                 'id_pelanggan' => $ex->id_pelanggan ?: '',
                                 'kode_voucher' => $ex->kode_voucher ?: '',
                                 'reimburse_status' => $ex->reimburse_status,
@@ -167,8 +171,13 @@
                         <tr>
                             <td class="px-3.5 py-2.5 whitespace-nowrap">{{ format_tanggal_id($ex->tanggal, true) }}</td>
                             <td class="px-3.5 py-2.5">
-                                <div class="font-bold text-[#134E5E]">{{ $ex->category?->nama }}</div>
-                                <div class="text-slate-600">{{ $ex->keterangan }}</div>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="font-bold text-[#134E5E]">{{ $ex->category?->nama }}</span>
+                                    @if($ex->isAutoSynced())
+                                        <span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-extrabold border border-indigo-200">{{ $ex->autoSourceBadge() }}</span>
+                                    @endif
+                                </div>
+                                <div class="text-slate-600 mt-0.5">{{ $ex->keterangan }}</div>
                                 <div class="flex flex-wrap gap-1 mt-1">
                                     @if($ex->id_pelanggan)
                                         <span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-mono font-bold">ID Pelanggan: {{ $ex->id_pelanggan }}</span>
@@ -181,6 +190,8 @@
                             <td class="px-3.5 py-2.5">
                                 @if($ex->sumber_dana === 'voucher_agrinas')
                                     <span class="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-bold">🎟️ Voucher Agrinas</span>
+                                @elseif($ex->sumber_dana === 'voucher_bantuan')
+                                    <span class="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-bold">🎟️ Voucher / Bantuan</span>
                                 @elseif($ex->sumber_dana === 'dana_pribadi')
                                     <div class="space-y-1">
                                         <span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">👤 Biaya Pribadi</span>
@@ -196,8 +207,8 @@
                                     <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">💵 Kas Gerai</span>
                                 @endif
                             </td>
-                            <td class="px-3.5 py-2.5 font-extrabold {{ $ex->sumber_dana === 'voucher_agrinas' ? 'text-purple-700' : 'text-rose-600' }}">
-                                {{ ($ex->sumber_dana === 'voucher_agrinas' && (float) $ex->nominal <= 0) ? 'Voucher (Rp 0)' : rupiah($ex->nominal) }}
+                            <td class="px-3.5 py-2.5 font-extrabold {{ in_array($ex->sumber_dana, ['voucher_agrinas', 'voucher_bantuan'], true) ? 'text-purple-700' : 'text-rose-600' }}">
+                                {{ $ex->isZeroVoucher() ? 'Voucher (Rp 0)' : rupiah($ex->nominal) }}
                             </td>
                             <td class="px-3.5 py-2.5">{{ $ex->penanggung_jawab }}</td>
                             <td class="px-3.5 py-2.5 text-center">
@@ -228,14 +239,22 @@
                             <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1">
                                     <button type="button" @click='openDetail(@json($exPayload))' title="Detail Pengeluaran" aria-label="Detail Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"><x-action-icon name="detail" /></button>
-                                    @if(kdkmp_can('operasional', 'can_edit'))
-                                        <button type="button" @click='openEdit(@json($exPayload))' title="Edit Pengeluaran" aria-label="Edit Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
-                                    @endif
-                                    @if(kdkmp_can('operasional', 'can_delete'))
-                                        <form action="{{ route('operasional.pengeluaran.destroy', $ex) }}" method="POST" data-confirm="Hapus catatan pengeluaran ini?">
-                                            @csrf @method('DELETE')
-                                            <button type="submit" title="Hapus Pengeluaran" aria-label="Hapus Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
-                                        </form>
+                                    @if($ex->isAutoSynced())
+                                        <a href="{{ route('sarpras.index', ['tab' => $ex->autoSourceTab()]) }}"
+                                           title="Entri terkunci otomatis ({{ $ex->autoSourceBadge() }}). Kelola di SARPRAS &amp; Utilitas."
+                                           class="inline-flex items-center gap-1 px-2 h-7 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold transition">
+                                            🔒 SARPRAS
+                                        </a>
+                                    @else
+                                        @if(kdkmp_can('operasional', 'can_edit'))
+                                            <button type="button" @click='openEdit(@json($exPayload))' title="Edit Pengeluaran" aria-label="Edit Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
+                                        @endif
+                                        @if(kdkmp_can('operasional', 'can_delete'))
+                                            <form action="{{ route('operasional.pengeluaran.destroy', $ex) }}" method="POST" data-confirm="Hapus catatan pengeluaran ini?">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" title="Hapus Pengeluaran" aria-label="Hapus Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
+                                            </form>
+                                        @endif
                                     @endif
                                 </div>
                             </td>
@@ -326,12 +345,17 @@
                 </div>
 
                 <div class="mt-5 pt-3 border-t border-slate-100 flex justify-between items-center gap-2">
+                    <template x-if="detailData.is_auto_synced">
+                        <a :href="detailData.auto_manage_url" class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-bold transition">
+                            🔒 Kelola dari SARPRAS &amp; Utilitas &rarr;
+                        </a>
+                    </template>
                     @if(kdkmp_can('operasional', 'can_edit'))
-                        <button type="button" @click="detailOpen=false; openEdit(detailData)" class="px-3.5 py-2 rounded-xl bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white text-xs font-bold transition cursor-pointer">
+                        <button x-show="!detailData.is_auto_synced" type="button" @click="detailOpen=false; openEdit(detailData)" class="px-3.5 py-2 rounded-xl bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white text-xs font-bold transition cursor-pointer">
                             Edit / Update Reimburse
                         </button>
                     @else
-                        <span></span>
+                        <span x-show="!detailData.is_auto_synced"></span>
                     @endif
                     <button type="button" @click="detailOpen=false" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold cursor-pointer">Tutup</button>
                 </div>
@@ -352,7 +376,7 @@
                     <!-- Bentuk / Sumber Dana Pengeluaran -->
                     <div>
                         <label class="block text-xs font-bold mb-1.5">Bentuk Pembayaran / Sumber Dana *</label>
-                        <div class="grid sm:grid-cols-3 gap-2">
+                        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
                             <label class="p-2.5 rounded-xl border cursor-pointer text-xs transition"
                                    :class="form.sumber_dana === 'kas_gerai' ? 'border-[#134E5E] bg-[#134E5E]/5 font-bold text-[#134E5E]' : 'border-slate-200 text-slate-700'">
                                 <input type="radio" name="sumber_dana" value="kas_gerai" x-model="form.sumber_dana" class="mr-1.5">
@@ -364,9 +388,14 @@
                                 🎟️ Voucher Agrinas
                             </label>
                             <label class="p-2.5 rounded-xl border cursor-pointer text-xs transition"
+                                   :class="form.sumber_dana === 'voucher_bantuan' ? 'border-purple-600 bg-purple-50 font-bold text-purple-800' : 'border-slate-200 text-slate-700'">
+                                <input type="radio" name="sumber_dana" value="voucher_bantuan" x-model="form.sumber_dana" class="mr-1.5">
+                                🎁 Voucher / Bantuan
+                            </label>
+                            <label class="p-2.5 rounded-xl border cursor-pointer text-xs transition"
                                    :class="form.sumber_dana === 'dana_pribadi' ? 'border-amber-600 bg-amber-50 font-bold text-amber-800' : 'border-slate-200 text-slate-700'">
                                 <input type="radio" name="sumber_dana" value="dana_pribadi" x-model="form.sumber_dana" class="mr-1.5">
-                                👤 Biaya Pribadi (Talangan)
+                                👤 Biaya Pribadi
                             </label>
                         </div>
                     </div>
@@ -383,8 +412,8 @@
                             </select>
                         </div>
                         <div>
-                            <label class="block text-xs font-bold mb-1" x-text="form.sumber_dana === 'voucher_agrinas' ? 'Nilai Voucher (Rp — boleh 0)' : 'Nominal (Rp) *'"></label>
-                            <input type="number" step="1" :min="form.sumber_dana === 'voucher_agrinas' ? 0 : 1" name="nominal" x-model="form.nominal" :required="form.sumber_dana !== 'voucher_agrinas'" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                            <label class="block text-xs font-bold mb-1" x-text="(form.sumber_dana === 'voucher_agrinas' || form.sumber_dana === 'voucher_bantuan') ? 'Nilai Voucher (Rp — boleh 0)' : 'Nominal (Rp) *'"></label>
+                            <input type="number" step="1" :min="(form.sumber_dana === 'voucher_agrinas' || form.sumber_dana === 'voucher_bantuan') ? 0 : 1" name="nominal" x-model="form.nominal" :required="form.sumber_dana !== 'voucher_agrinas' && form.sumber_dana !== 'voucher_bantuan'" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
                         </div>
                         <div>
                             <label class="block text-xs font-bold mb-1">Penanggung Jawab *</label>
@@ -401,8 +430,8 @@
                             <input type="text" name="id_pelanggan" x-model="form.id_pelanggan" placeholder="Mis. ID IndiHome / ID Meter PLN"
                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono">
                         </div>
-                        <div x-show="form.sumber_dana === 'voucher_agrinas'" class="p-2.5 rounded-xl bg-purple-50/70 border border-purple-200">
-                            <label class="block text-xs font-bold text-purple-900 mb-1">Kode Voucher / Nomor Token Agrinas</label>
+                        <div x-show="form.sumber_dana === 'voucher_agrinas' || form.sumber_dana === 'voucher_bantuan'" class="p-2.5 rounded-xl bg-purple-50/70 border border-purple-200">
+                            <label class="block text-xs font-bold text-purple-900 mb-1">Kode Voucher / Token / Paket</label>
                             <input type="text" name="kode_voucher" x-model="form.kode_voucher" placeholder="Mis. Token Listrik / Kode Voucher WiFi"
                                    class="w-full rounded-xl border border-purple-300 bg-white px-3 py-2 text-xs font-mono">
                         </div>
@@ -463,6 +492,7 @@
     </div>
 @else
     <div
+        data-kdkmp-partial-zone="operasional-kunjungan"
         x-data="{
             modalOpen: false,
             editMode: false,

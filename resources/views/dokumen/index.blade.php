@@ -3,6 +3,7 @@
 
 @section('content')
 <div
+    data-kdkmp-partial-zone="dokumen-index"
     x-data="{
         modalOpen: false,
         viewerOpen: false,

@@ -111,16 +111,16 @@
             @endif
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-xs border-collapse">
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-xs simkop-table">
                 <thead>
-                    <tr class="bg-slate-50 border-y border-slate-200 text-slate-600">
-                        <th class="px-3 py-2 text-left w-16">Urut</th>
-                        <th class="px-3 py-2 text-left w-28">Kelompok</th>
-                        <th class="px-3 py-2 text-left">Nama &amp; Foto</th>
-                        <th class="px-3 py-2 text-left">Jabatan</th>
-                        <th class="px-3 py-2 text-center w-24">Status</th>
-                        <th class="px-3 py-2 text-right w-28">Aksi</th>
+                    <tr>
+                        <th class="px-3.5 py-3 text-center w-16">Urut</th>
+                        <th class="px-3.5 py-3 text-left w-28">Kelompok</th>
+                        <th class="px-3.5 py-3 text-left">Nama &amp; Foto</th>
+                        <th class="px-3.5 py-3 text-left">Jabatan</th>
+                        <th class="px-3.5 py-3 text-center w-24">Status</th>
+                        <th class="px-3.5 py-3 text-center w-28">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -192,15 +192,15 @@
                 </button>
             @endif
         </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-xs border-collapse">
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-xs simkop-table">
                 <thead>
-                    <tr class="bg-slate-50 border-y border-slate-200 text-slate-600">
-                        <th class="px-3 py-2 text-center w-28">Urutan Publik</th>
-                        <th class="px-3 py-2 text-left">No Pegawai</th>
-                        <th class="px-3 py-2 text-left">Nama Lengkap</th>
-                        <th class="px-3 py-2 text-left">Jabatan</th>
-                        <th class="px-3 py-2 text-center">Tampil di Portal Publik</th>
+                    <tr>
+                        <th class="px-3.5 py-3 text-center w-28">Urutan Publik</th>
+                        <th class="px-3.5 py-3 text-left">No Pegawai</th>
+                        <th class="px-3.5 py-3 text-left">Nama Lengkap</th>
+                        <th class="px-3.5 py-3 text-left">Jabatan</th>
+                        <th class="px-3.5 py-3 text-center">Tampil di Portal Publik</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">

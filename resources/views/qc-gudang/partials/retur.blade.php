@@ -1,4 +1,5 @@
 <div
+    data-kdkmp-partial-zone="qc-gudang-retur"
     x-data="{
         returModal: false,
         waOpen: false,

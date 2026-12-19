@@ -17,6 +17,7 @@ class ModulePermission extends Model
         'riwayat_barang' => 'Riwayat Keluar Masuk Barang',
         'penjualan' => 'Penjualan & Setoran Agrinas',
         'operasional' => 'Operasional & Kemitraan',
+        'sarpras' => 'SARPRAS & Utilitas',
         'umkm' => 'Data UMKM Desa',
         'kalender' => 'Kalender Operasional & Agenda',
         'dokumen' => 'Arsip Dokumen Koperasi',

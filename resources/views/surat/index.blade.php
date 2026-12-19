@@ -44,6 +44,8 @@
 @endphp
 
 <div
+    data-kdkmp-ajax-root
+    data-kdkmp-partial-zone="surat-index"
     x-data="letterArchiveManager({
         tab: @js($tab),
         storeUrl: @js(route('surat.store')),
@@ -72,10 +74,14 @@
             @if($canExport)
                 @php $cleanSuratQuery = array_filter(request()->except(['page', 'per_page']), fn($v) => $v !== null && $v !== ''); @endphp
                 <a href="{{ route('surat.print', $cleanSuratQuery) }}" target="_blank"
+                   data-kdkmp-ajax-export-link
+                   data-base-url="{{ route('surat.print') }}"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition">
                     <span>🖨 Cetak Buku Agenda A4</span>
                 </a>
                 <a href="{{ route('surat.excel', $cleanSuratQuery) }}"
+                   data-kdkmp-ajax-export-link
+                   data-base-url="{{ route('surat.excel') }}"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition">
                     <span>📊 Export Excel (.xlsx)</span>
                 </a>
@@ -100,28 +106,28 @@
         </div>
     @endif
 
-    <!-- Filter Panel -->
-    <form method="GET" action="{{ route('surat.index') }}" class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
+    <!-- Filter Panel (Standard DateRangePicker + Anti-Overflow + AJAX) -->
+    <form method="GET" action="{{ route('surat.index') }}" data-kdkmp-ajax-filter class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
         <input type="hidden" name="tab" value="{{ $tab }}">
         <input type="hidden" name="per_page" value="{{ $perPage }}">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-            <div class="lg:col-span-3">
+            <div class="{{ $isMasuk ? 'lg:col-span-3' : 'lg:col-span-4' }} min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Cari Surat</label>
                 <input type="text" name="q" value="{{ $filters['q'] }}"
                        placeholder="No. surat, agenda, perihal, instansi..."
-                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#134E5E]">
+                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#134E5E] focus:outline-none">
             </div>
-            <div class="lg:col-span-2">
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Tgl Surat Dari</label>
-                <input type="date" name="start_date" value="{{ $filters['start_date'] }}"
-                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#134E5E]">
+            <div class="lg:col-span-3 min-w-0">
+                <x-daterangepicker
+                    :start-date="$filters['start_date']"
+                    :end-date="$filters['end_date']"
+                    :allow-empty="true"
+                    :ajax="true"
+                    :compact="true"
+                    label="Rentang Tanggal Surat"
+                />
             </div>
-            <div class="lg:col-span-2">
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Tgl Surat Sampai</label>
-                <input type="date" name="end_date" value="{{ $filters['end_date'] }}"
-                       class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#134E5E]">
-            </div>
-            <div class="{{ $isMasuk ? 'lg:col-span-2' : 'lg:col-span-3' }}">
+            <div class="{{ $isMasuk ? 'lg:col-span-2' : 'lg:col-span-3' }} min-w-0">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Kategori / Sifat Surat</label>
                 <select name="category" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white">
                     <option value="">Semua Kategori</option>
@@ -131,7 +137,7 @@
                 </select>
             </div>
             @if($isMasuk)
-                <div class="lg:col-span-2">
+                <div class="lg:col-span-2 min-w-0">
                     <label class="block text-[11px] font-bold text-slate-600 mb-1">Status Tindak Lanjut</label>
                     <select name="follow_up_status" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white">
                         <option value="">Semua Status</option>
@@ -141,17 +147,25 @@
                     </select>
                 </div>
             @endif
-            <div class="{{ $isMasuk ? 'lg:col-span-1' : 'lg:col-span-2' }} flex gap-2">
-                <button type="submit" class="flex-1 px-3 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold">Filter</button>
-                <a href="{{ route('surat.index', ['tab' => $tab]) }}" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-600 text-xs font-bold hover:bg-slate-50">Reset</a>
+            <div class="lg:col-span-2 flex items-center gap-2 min-w-0">
+                <button type="submit" class="flex-1 px-3 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer transition whitespace-nowrap">Filter</button>
+                <a href="{{ route('surat.index', ['tab' => $tab]) }}" data-kdkmp-ajax-reset data-reset-start="" data-reset-end=""
+                   class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-bold hover:bg-slate-50 transition whitespace-nowrap shrink-0">Reset</a>
             </div>
         </div>
     </form>
 
-    <!-- Tabel Agenda Surat -->
-    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div class="overflow-x-auto">
-            <table class="w-full text-xs simkop-table">
+    <!-- Tabel Agenda Surat (AJAX Swap Area) -->
+    <div class="relative bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div data-kdkmp-ajax-spinner class="hidden absolute inset-0 z-20 items-center justify-center bg-white/60 backdrop-blur-[1px]">
+            <div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#134E5E]">
+                <span class="w-3.5 h-3.5 rounded-full border-2 border-[#134E5E] border-t-transparent animate-spin"></span>
+                Memuat data...
+            </div>
+        </div>
+        <div data-kdkmp-ajax-swap="table" class="transition-opacity duration-150">
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs simkop-table">
                 <thead>
                     <tr>
                         <th class="px-3.5 py-3 text-center w-10">No</th>
@@ -265,7 +279,7 @@
                                     @endif
                                     @if($canDelete)
                                         <form action="{{ route('surat.destroy', $letter) }}" method="POST" class="inline"
-                                            data-confirm="Hapus arsip surat {{ $letter->agenda_number }} ({{ $letter->letter_number }}) dari buku agenda?">
+                                            data-kdkmp-ajax-delete-confirm="Hapus arsip surat {{ $letter->agenda_number }} ({{ $letter->letter_number }}) dari buku agenda?">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-bold">
@@ -285,10 +299,11 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+            </div>
 
-        <div class="px-4 py-3 border-t border-slate-100">
-            {{ $letters->links('vendor.pagination.simkopdes') }}
+            <div class="px-4 py-3 border-t border-slate-100">
+                {{ $letters->links('vendor.pagination.simkopdes') }}
+            </div>
         </div>
     </div>
 

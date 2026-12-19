@@ -166,14 +166,14 @@
             </div>
 
             <template x-if="(status.cumulative_28d?.by_model || []).length > 0">
-                <div class="overflow-x-auto rounded-xl border border-slate-100">
-                    <table class="w-full text-left text-[11px]">
-                        <thead class="bg-slate-50 text-slate-500 font-bold">
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-left text-[11px] simkop-table">
+                        <thead>
                             <tr>
-                                <th class="px-2.5 py-1.5">Model AI</th>
-                                <th class="px-2.5 py-1.5 text-right">Requests</th>
-                                <th class="px-2.5 py-1.5 text-right">Input Tok</th>
-                                <th class="px-2.5 py-1.5 text-right">Output Tok</th>
+                                <th class="px-3 py-2">Model AI</th>
+                                <th class="px-3 py-2 text-right">Requests</th>
+                                <th class="px-3 py-2 text-right">Input Tok</th>
+                                <th class="px-3 py-2 text-right">Output Tok</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 text-slate-700">

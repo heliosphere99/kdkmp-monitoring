@@ -5904,18 +5904,21 @@ TXT;
             ->assertSee('Panduan Penggunaan')
             ->assertSee(route('panduan.index'), false);
 
+        $expectedVersion = 'v' . kdkmp_app_version();
+
         // Halaman Panduan lengkap memuat Aturan Emas POS & Harga Hari Itu serta tombol cetak PDF
         $this->actingAs($kasir)
             ->get(route('panduan.index'))
             ->assertOk()
             ->assertSee('Cara Penggunaan Aplikasi')
-            ->assertSee('v1.8.0')
+            ->assertSee($expectedVersion)
             ->assertSee('HARUS SESUAI APLIKASI POS UTAMA', false)
             ->assertSee('Rp 45.000')
             ->assertSee('Rp 47.000')
             ->assertSee('Edit / Koreksi Penjualan')
             ->assertSee('Orphan-Safe Bulk Delete')
             ->assertSee('Integrasi Google Gemini AI')
+            ->assertSee('SARPRAS, Utilitas, BBM Kendaraan &amp; Verval Kemenkop', false)
             ->assertSee('Checklist Harian Anti-Selisih')
             ->assertSee('1440 × 480 px')
             ->assertSee('1280 × 720 px')
@@ -5927,8 +5930,9 @@ TXT;
             ->get(route('panduan.pdf'))
             ->assertOk()
             ->assertSee('BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI', false)
-            ->assertSee('v1.8.0')
+            ->assertSee($expectedVersion)
             ->assertSee('Integrasi Google Gemini AI')
+            ->assertSee('SARPRAS, Utilitas, BBM Kendaraan &amp; Verval Kemenkop', false)
             ->assertSee('Standar Ukuran &amp; Rasio Foto Portal Publik', false)
             ->assertSee('1440 × 480 px')
             ->assertSee('Rp 45.000')

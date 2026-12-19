@@ -1,4 +1,4 @@
-<div class="space-y-5">
+<div data-kdkmp-partial-zone="qc-gudang-stok" class="space-y-5">
     <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
             <div>

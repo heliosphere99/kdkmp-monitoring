@@ -10,6 +10,7 @@ class OperationalExpense extends Model
     public const SUMBER_DANA_LABELS = [
         'kas_gerai' => 'Kas / Dana Gerai',
         'voucher_agrinas' => 'Voucher / Token Agrinas',
+        'voucher_bantuan' => 'Voucher / Bantuan',
         'dana_pribadi' => 'Pembayaran Sementara (Pribadi)',
     ];
 
@@ -26,6 +27,8 @@ class OperationalExpense extends Model
         'penanggung_jawab',
         'photos',
         'reimburse_photos',
+        'auto_source',
+        'auto_source_id',
         'created_by',
     ];
 
@@ -37,6 +40,7 @@ class OperationalExpense extends Model
             'reimburse_at' => 'datetime',
             'photos' => 'array',
             'reimburse_photos' => 'array',
+            'auto_source_id' => 'integer',
         ];
     }
 
@@ -48,5 +52,30 @@ class OperationalExpense extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function isAutoSynced(): bool
+    {
+        return ! empty($this->auto_source);
+    }
+
+    public function autoSourceBadge(): ?string
+    {
+        return match ($this->auto_source) {
+            'utility_log' => 'Auto: Utilitas',
+            'fuel_log' => 'Auto: BBM',
+            default => null,
+        };
+    }
+
+    public function autoSourceTab(): string
+    {
+        return $this->auto_source === 'fuel_log' ? 'bbm' : 'utilitas';
+    }
+
+    public function isZeroVoucher(): bool
+    {
+        return in_array($this->sumber_dana, ['voucher_agrinas', 'voucher_bantuan'], true)
+            && (float) $this->nominal <= 0;
     }
 }
