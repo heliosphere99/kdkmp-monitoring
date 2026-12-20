@@ -2,8 +2,14 @@
     $assetSelectOptions = $allAssets->map(fn ($a) => [
         'code' => (string) $a->id,
         'name' => $a->kode_aset.' — '.$a->nama_aset.($a->qty > 1 ? " (Qty: {$a->qty})" : ''),
-        'subtitle' => trim(($a->category?->nama ?? '').($a->nomor_seri_atau_plat ? ' • '.$a->nomor_seri_atau_plat : '')),
+        'subtitle' => trim(($a->category?->nama ?? '').($a->platesDisplayLabel() ? ' • '.$a->platesDisplayLabel() : '')),
     ])->values()->all();
+    $assetVehicleMap = $allAssets->mapWithKeys(fn ($a) => [
+        (string) $a->id => [
+            'is_vehicle' => (bool) ($a->category?->is_vehicle),
+            'plates' => $a->effectivePlates(),
+        ],
+    ])->all();
     $incDefaults = [
         'kode_laporan' => $nextIncidentCode,
         'cakupan_laporan' => 'aset_sarpras',
@@ -38,7 +44,27 @@
         detailOpen: false,
         detailData: {},
         assetOptions: @js($assetSelectOptions),
+        assetVehicleMap: @js($assetVehicleMap),
         shareMap: @js($incidentSharePayloads ?? []),
+        get selectedAssetVehicleInfo() {
+            const info = this.assetVehicleMap[String(this.form.asset_id || '')];
+            return info || { is_vehicle: false, plates: [] };
+        },
+        syncVehicleUnit() {
+            const info = this.selectedAssetVehicleInfo;
+            if (!info.is_vehicle) return;
+            const plates = info.plates || [];
+            if (plates.length === 1) {
+                this.form.identitas_unit = plates[0];
+            } else if (plates.length > 1 && !plates.includes(this.form.identitas_unit)) {
+                if (!this.editMode) {
+                    this.form.identitas_unit = '';
+                }
+            }
+        },
+        init() {
+            this.$watch('form.asset_id', () => this.syncVehicleUnit());
+        },
         updateShareState(share) {
             if (!share || share.type !== 'kejadian' || !share.stb_id) return;
             this.shareMap = { ...this.shareMap, [String(share.stb_id)]: share };
@@ -427,8 +453,37 @@
                         />
                     </div>
                     <div>
-                        <label class="block font-bold mb-1">Identitas Unit / Plat / Seri (Opsional)</label>
-                        <input type="text" name="identitas_unit" x-model="form.identitas_unit" placeholder="Mis. Plat G 1234 AB / Unit dekat pintu masuk" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        <label class="block font-bold mb-1">
+                            <span x-show="selectedAssetVehicleInfo.is_vehicle">Unit / Plat Nomor Kendaraan <span class="text-rose-600" x-show="(selectedAssetVehicleInfo.plates || []).length > 0">*</span></span>
+                            <span x-show="!selectedAssetVehicleInfo.is_vehicle">Identitas Unit / Plat / Seri (Opsional)</span>
+                        </label>
+                        <template x-if="selectedAssetVehicleInfo.is_vehicle && (selectedAssetVehicleInfo.plates || []).length === 1">
+                            <div class="space-y-1">
+                                <input type="text" name="identitas_unit" x-model="form.identitas_unit" readonly class="w-full rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 font-mono font-bold text-sky-900 cursor-not-allowed">
+                                <div class="text-[10px] text-sky-700 font-semibold">Otomatis terisi (1 unit kendaraan)</div>
+                            </div>
+                        </template>
+                        <template x-if="selectedAssetVehicleInfo.is_vehicle && (selectedAssetVehicleInfo.plates || []).length > 1">
+                            <div class="space-y-1.5">
+                                <input type="hidden" name="identitas_unit" :value="form.identitas_unit">
+                                <div class="flex flex-wrap gap-1.5">
+                                    <template x-for="pl in (selectedAssetVehicleInfo.plates || [])" :key="pl">
+                                        <button type="button"
+                                                @click="form.identitas_unit = pl"
+                                                :class="form.identitas_unit === pl ? 'bg-[#134E5E] text-white border-[#134E5E] shadow-2xs' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'"
+                                                class="px-2.5 py-1.5 rounded-xl border font-mono text-[11px] font-bold transition cursor-pointer"
+                                                x-text="pl"></button>
+                                    </template>
+                                    <template x-if="editMode && form.identitas_unit && !(selectedAssetVehicleInfo.plates || []).includes(form.identitas_unit)">
+                                        <span class="px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-mono text-[11px] font-bold" x-text="form.identitas_unit + ' (historis)'"></span>
+                                    </template>
+                                </div>
+                                <div x-show="!form.identitas_unit" class="text-[10px] text-rose-600 font-semibold">Wajib pilih salah satu plat unit terdampak.</div>
+                            </div>
+                        </template>
+                        <template x-if="!selectedAssetVehicleInfo.is_vehicle || (selectedAssetVehicleInfo.plates || []).length === 0">
+                            <input type="text" name="identitas_unit" x-model="form.identitas_unit" placeholder="Mis. Plat G 1234 AB / Unit dekat pintu masuk" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                        </template>
                     </div>
                     <div>
                         <label class="block font-bold mb-1">Bagian / Lokasi Kejadian</label>

@@ -147,10 +147,10 @@ if (! function_exists('kdkmp_ai_model')) {
 if (! function_exists('kdkmp_app_version')) {
     function kdkmp_app_version(): string
     {
-        $raw = trim((string) kdkmp_setting('app_version', config('app.version', '1.9.0')));
+        $raw = trim((string) kdkmp_setting('app_version', config('app.version', '1.9.1')));
         $clean = ltrim($raw, "vV \t\n\r\0\x0B");
 
-        return $clean !== '' ? $clean : '1.9.0';
+        return $clean !== '' ? $clean : '1.9.1';
     }
 }
 

@@ -322,6 +322,11 @@ Route::middleware('auth')->group(function () {
     Route::prefix('operasional')->middleware('module:operasional,can_view')->group(function () {
         Route::get('/', [OperasionalController::class, 'index'])->name('operasional.index');
         Route::post('/pengeluaran', [OperasionalController::class, 'storeExpense'])->middleware('module:operasional,can_create')->name('operasional.pengeluaran.store');
+        Route::get('/pengeluaran/{expense}/pdf', [OperasionalController::class, 'expensePdf'])->name('operasional.pengeluaran.pdf');
+        Route::get('/pengeluaran/{expense}/foto/{type}/{photo}', [OperasionalController::class, 'expensePhoto'])
+            ->whereIn('type', ['nota', 'reimburse'])
+            ->where('photo', '[0-9]+')
+            ->name('operasional.pengeluaran.foto');
         Route::put('/pengeluaran/{expense}', [OperasionalController::class, 'updateExpense'])->middleware('module:operasional,can_edit')->name('operasional.pengeluaran.update');
         Route::delete('/pengeluaran/{expense}', [OperasionalController::class, 'destroyExpense'])->middleware('module:operasional,can_delete')->name('operasional.pengeluaran.destroy');
         Route::post('/kunjungan', [OperasionalController::class, 'storeVisit'])->middleware('module:operasional,can_create')->name('operasional.kunjungan.store');

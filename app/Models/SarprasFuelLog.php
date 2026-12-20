@@ -18,6 +18,7 @@ class SarprasFuelLog extends Model
 
     protected $fillable = [
         'asset_id',
+        'plat_nomor',
         'tanggal_isi',
         'jenis_bbm',
         'keperluan',

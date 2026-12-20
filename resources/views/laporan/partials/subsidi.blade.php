@@ -26,31 +26,31 @@
     class="space-y-5"
 >
     <!-- KPI Ringkasan Sebaran Barang Subsidi -->
-    <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <div class="text-slate-500">Total Konsumen Penerima</div>
-            <div class="text-lg font-black text-[#134E5E] mt-0.5">{{ number_format($subsidiSummary['total_konsumen'] ?? 0) }} Konsumen</div>
-            <div class="text-[11px] text-emerald-700 font-semibold mt-0.5">Warga Desa: {{ number_format($subsidiSummary['warga_desa_konsumen'] ?? 0) }} org</div>
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+        <div class="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs">
+            <div class="text-[11px] font-semibold text-slate-500">Total Konsumen Penerima</div>
+            <div class="text-lg font-black text-[#134E5E] mt-1">{{ number_format($subsidiSummary['total_konsumen'] ?? 0) }} Konsumen</div>
+            <div class="text-[10.5px] text-emerald-700 font-semibold mt-0.5">Warga Desa: {{ number_format($subsidiSummary['warga_desa_konsumen'] ?? 0) }} org</div>
         </div>
-        <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
-            <div class="text-emerald-800 font-semibold">Tepat Sasaran (Warga Desa)</div>
-            <div class="text-lg font-black text-[#16A34A] mt-0.5">{{ number_format($subsidiSummary['warga_desa_pct'] ?? 0, 1, ',', '.') }}%</div>
-            <div class="text-[11px] text-emerald-700 mt-0.5">Porsi volume tersalurkan ke warga desa</div>
+        <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 shadow-2xs">
+            <div class="text-[11px] font-semibold text-emerald-800">Tepat Sasaran (Warga Desa)</div>
+            <div class="text-lg font-black text-[#16A34A] mt-1">{{ number_format($subsidiSummary['warga_desa_pct'] ?? 0, 1, ',', '.') }}%</div>
+            <div class="text-[10.5px] text-emerald-700 mt-0.5">Porsi volume tersalurkan ke warga desa</div>
         </div>
-        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <div class="text-slate-500">Total Transaksi Subsidi</div>
-            <div class="text-lg font-black text-slate-800 mt-0.5">{{ number_format($subsidiSummary['total_transaksi'] ?? 0) }}x Nota</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">Periode terpilih</div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs">
+            <div class="text-[11px] font-semibold text-slate-500">Total Transaksi Subsidi</div>
+            <div class="text-lg font-black text-slate-800 mt-1">{{ number_format($subsidiSummary['total_transaksi'] ?? 0) }}x Nota</div>
+            <div class="text-[10.5px] text-slate-400 mt-0.5">Periode terpilih</div>
         </div>
-        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <div class="text-slate-500">Total Volume Barang</div>
-            <div class="text-lg font-black text-[#134E5E] mt-0.5">{{ $subsidiSummary['total_qty_fmt'] ?? '0' }} unit</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">Termasuk pupuk &amp; produk subsidi</div>
+        <div class="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs">
+            <div class="text-[11px] font-semibold text-slate-500">Total Volume Barang</div>
+            <div class="text-lg font-black text-[#134E5E] mt-1">{{ $subsidiSummary['total_qty_fmt'] ?? '0' }} unit</div>
+            <div class="text-[10.5px] text-slate-400 mt-0.5">Termasuk pupuk &amp; produk subsidi</div>
         </div>
-        <div class="p-4 rounded-xl bg-amber-50/70 border border-amber-200">
-            <div class="text-amber-800 font-semibold">Total Nilai Subsidi</div>
-            <div class="text-lg font-black text-amber-700 mt-0.5">{{ $subsidiSummary['total_nilai_rp'] ?? rupiah(0) }}</div>
-            <div class="text-[11px] text-amber-700 mt-0.5">Nilai transaksi barang berlabel subsidi</div>
+        <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 shadow-2xs col-span-2 lg:col-span-1">
+            <div class="text-[11px] font-semibold text-amber-800">Total Nilai Subsidi</div>
+            <div class="text-lg font-black text-amber-700 mt-1">{{ $subsidiSummary['total_nilai_rp'] ?? rupiah(0) }}</div>
+            <div class="text-[10.5px] text-amber-700 mt-0.5">Nilai transaksi barang berlabel subsidi</div>
         </div>
     </div>
 

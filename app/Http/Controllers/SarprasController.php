@@ -177,7 +177,14 @@ class SarprasController extends Controller
             $utilitySummary = $sarpras->buildUtilitySummaryForRange($startDate ?: null, $endDate ?: null, $tz, $logQuery);
             $utilityLogs = $logQuery->latest('tanggal_transaksi')->latest('id')->paginate($perPage)->withQueryString();
         } elseif ($tab === 'bbm') {
+            $vehicleKey = trim((string) $request->query('vehicle_key', ''));
             $vehicleId = $request->filled('asset_id') ? (int) $request->query('asset_id') : null;
+            $filterPlat = null;
+            if ($vehicleKey !== '' && str_contains($vehicleKey, '|')) {
+                [$kAssetId, $kPlat] = explode('|', $vehicleKey, 2);
+                $vehicleId = ctype_digit($kAssetId) ? (int) $kAssetId : null;
+                $filterPlat = trim($kPlat) !== '' ? trim($kPlat) : null;
+            }
             $fuelTypes = SarprasFuelLog::query()->distinct()->orderBy('jenis_bbm')->pluck('jenis_bbm')->filter()->values();
             if ($fuelTypes->isEmpty()) {
                 $fuelTypes = collect(['Pertalite', 'Pertamax', 'Bio Solar', 'Dexlite', 'Pertamina Dex']);
@@ -193,12 +200,16 @@ class SarprasController extends Controller
             if ($vehicleId) {
                 $fuelQuery->where('asset_id', $vehicleId);
             }
+            if ($filterPlat !== null) {
+                $fuelQuery->where('plat_nomor', $filterPlat);
+            }
             if ($jenisBbm = trim((string) $request->query('jenis_bbm', ''))) {
                 $fuelQuery->where('jenis_bbm', $jenisBbm);
             }
             if ($q !== '') {
                 $fuelQuery->where(function ($sub) use ($q) {
                     $sub->where('keperluan', 'like', "%{$q}%")
+                        ->orWhere('plat_nomor', 'like', "%{$q}%")
                         ->orWhere('jenis_bbm', 'like', "%{$q}%")
                         ->orWhere('spbu_lokasi', 'like', "%{$q}%")
                         ->orWhere('petugas_nama', 'like', "%{$q}%")
@@ -208,16 +219,30 @@ class SarprasController extends Controller
             if ($sumberBiaya = $request->query('sumber_biaya')) {
                 $fuelQuery->where('sumber_biaya', $sumberBiaya);
             }
-            $fuelSummary = $sarpras->buildFuelSummaryForRange($startDate ?: null, $endDate ?: null, $tz, $vehicleId, $fuelQuery);
+            $fuelSummary = $sarpras->buildFuelSummaryForRange($startDate ?: null, $endDate ?: null, $tz, $vehicleId, $fuelQuery, $filterPlat);
             $fuelLogs = $fuelQuery->latest('tanggal_isi')->latest('id')->paginate($perPage)->withQueryString();
 
+            // Peta odometer terakhir per unit (asset_id|plat_nomor)
             foreach ($vehicleAssets as $va) {
-                $latest = SarprasFuelLog::where('asset_id', $va->id)
-                    ->whereNotNull('odometer_km')
-                    ->latest('tanggal_isi')
-                    ->latest('id')
-                    ->value('odometer_km');
-                $latestOdoMap[(string) $va->id] = $latest !== null ? (int) $latest : null;
+                $plates = $va->effectivePlates();
+                if ($plates === []) {
+                    $latest = SarprasFuelLog::where('asset_id', $va->id)
+                        ->whereNotNull('odometer_km')
+                        ->latest('tanggal_isi')
+                        ->latest('id')
+                        ->value('odometer_km');
+                    $latestOdoMap[$va->id.'|'] = $latest !== null ? (int) $latest : null;
+                } else {
+                    foreach ($plates as $pl) {
+                        $latest = SarprasFuelLog::where('asset_id', $va->id)
+                            ->where('plat_nomor', $pl)
+                            ->whereNotNull('odometer_km')
+                            ->latest('tanggal_isi')
+                            ->latest('id')
+                            ->value('odometer_km');
+                        $latestOdoMap[$va->id.'|'.$pl] = $latest !== null ? (int) $latest : null;
+                    }
+                }
             }
         }
 
@@ -323,9 +348,10 @@ class SarprasController extends Controller
             'category_id' => $data['category_id'],
             'nama_aset' => trim($data['nama_aset']),
             'tipe_aset' => $data['tipe_aset'],
-            'qty' => $data['tipe_aset'] === 'unit' ? 1 : max(1, (int) ($data['qty'] ?? 1)),
+            'qty' => $data['resolved_qty'],
             'merk_tipe' => trim((string) ($data['merk_tipe'] ?? '')) ?: null,
-            'nomor_seri_atau_plat' => trim((string) ($data['nomor_seri_atau_plat'] ?? '')) ?: null,
+            'nomor_seri_atau_plat' => $data['resolved_serial'],
+            'plat_nomor_list' => $data['resolved_plate_list'],
             'lokasi_penempatan' => trim((string) ($data['lokasi_penempatan'] ?? '')) ?: null,
             'penanggung_jawab' => trim((string) ($data['penanggung_jawab'] ?? '')) ?: null,
             'sumber_perolehan' => $data['sumber_perolehan'],
@@ -352,9 +378,10 @@ class SarprasController extends Controller
             'category_id' => $data['category_id'],
             'nama_aset' => trim($data['nama_aset']),
             'tipe_aset' => $data['tipe_aset'],
-            'qty' => $data['tipe_aset'] === 'unit' ? 1 : max(1, (int) ($data['qty'] ?? 1)),
+            'qty' => $data['resolved_qty'],
             'merk_tipe' => trim((string) ($data['merk_tipe'] ?? '')) ?: null,
-            'nomor_seri_atau_plat' => trim((string) ($data['nomor_seri_atau_plat'] ?? '')) ?: null,
+            'nomor_seri_atau_plat' => $data['resolved_serial'],
+            'plat_nomor_list' => $data['resolved_plate_list'],
             'lokasi_penempatan' => trim((string) ($data['lokasi_penempatan'] ?? '')) ?: null,
             'penanggung_jawab' => trim((string) ($data['penanggung_jawab'] ?? '')) ?: null,
             'sumber_perolehan' => $data['sumber_perolehan'],
@@ -607,7 +634,7 @@ class SarprasController extends Controller
         $kodeInput = strtoupper(trim((string) $request->input('kode_aset', '')));
         $request->merge(['kode_aset' => $kodeInput]);
 
-        return $request->validate([
+        $validated = $request->validate([
             'kode_aset' => [
                 'required',
                 'string',
@@ -620,6 +647,9 @@ class SarprasController extends Controller
             'qty' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'merk_tipe' => ['nullable', 'string', 'max:150'],
             'nomor_seri_atau_plat' => ['nullable', 'string', 'max:100'],
+            'plat_nomor_list' => ['nullable', 'array'],
+            'plat_nomor_list.*' => ['nullable', 'string', 'max:40'],
+            'plat_belum_ada' => ['nullable', 'array'],
             'lokasi_penempatan' => ['nullable', 'string', 'max:160'],
             'penanggung_jawab' => ['nullable', 'string', 'max:120'],
             'sumber_perolehan' => ['required', Rule::in(SarprasAsset::SOURCES)],
@@ -629,6 +659,73 @@ class SarprasController extends Controller
             'photos' => ['nullable', 'array', 'max:5'],
             'catatan' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        $qty = $validated['tipe_aset'] === 'unit' ? 1 : max(1, (int) ($validated['qty'] ?? 1));
+        $category = SarprasCategory::find($validated['category_id']);
+        $isVehicle = (bool) ($category?->is_vehicle);
+
+        if ($isVehicle) {
+            $rawPlates = $request->input('plat_nomor_list');
+            $belumAdaFlags = (array) $request->input('plat_belum_ada', []);
+            $plates = [];
+            $errors = [];
+
+            if (is_array($rawPlates) || ! empty($belumAdaFlags)) {
+                $rawPlatesArr = is_array($rawPlates) ? array_values($rawPlates) : [];
+                $seen = [];
+                for ($i = 0; $i < $qty; $i++) {
+                    $isNoPlate = ! empty($belumAdaFlags[$i]) && (string) $belumAdaFlags[$i] !== '0' && $belumAdaFlags[$i] !== false;
+                    $val = $isNoPlate
+                        ? SarprasAsset::NO_PLATE_LABEL
+                        : SarprasAsset::normalizePlate($rawPlatesArr[$i] ?? '');
+
+                    if ($val === '') {
+                        $errors["plat_nomor_list.{$i}"] = 'Plat nomor Unit '.($i + 1).' wajib diisi atau centang "Belum ada plat".';
+                        continue;
+                    }
+                    if ($val !== SarprasAsset::NO_PLATE_LABEL) {
+                        if (isset($seen[$val])) {
+                            $errors["plat_nomor_list.{$i}"] = "Plat nomor '{$val}' duplikat dengan Unit ".($seen[$val] + 1).'.';
+                            continue;
+                        }
+                        $seen[$val] = $i;
+                    }
+                    $plates[] = $val;
+                }
+            } elseif (trim((string) ($validated['nomor_seri_atau_plat'] ?? '')) !== '') {
+                $parts = preg_split('/[;,]+/', (string) $validated['nomor_seri_atau_plat']) ?: [(string) $validated['nomor_seri_atau_plat']];
+                $seen = [];
+                foreach (array_values($parts) as $idx => $p) {
+                    $norm = SarprasAsset::normalizePlate($p);
+                    if ($norm === '') {
+                        continue;
+                    }
+                    if ($norm !== SarprasAsset::NO_PLATE_LABEL && isset($seen[$norm])) {
+                        $errors["plat_nomor_list.{$idx}"] = "Plat nomor '{$norm}' duplikat.";
+                        continue;
+                    }
+                    $seen[$norm] = $idx;
+                    $plates[] = $norm;
+                }
+            } else {
+                // Backward-compatible: bila API/test lama tidak mengirim plat untuk kendaraan tunggal, izinkan kosong hanya jika memang tidak ada input array
+                $plates = [];
+            }
+
+            if ($errors !== []) {
+                throw \Illuminate\Validation\ValidationException::withMessages($errors);
+            }
+
+            $validated['resolved_qty'] = $qty;
+            $validated['resolved_plate_list'] = $plates !== [] ? $plates : null;
+            $validated['resolved_serial'] = $plates !== [] ? \Illuminate\Support\Str::limit(implode(', ', $plates), 100, '') : null;
+        } else {
+            $validated['resolved_qty'] = $qty;
+            $validated['resolved_plate_list'] = null;
+            $validated['resolved_serial'] = trim((string) ($validated['nomor_seri_atau_plat'] ?? '')) ?: null;
+        }
+
+        return $validated;
     }
 
     // ==================== TAB 2: KEJADIAN, KERUSAKAN & BENCANA ====================
@@ -782,7 +879,7 @@ class SarprasController extends Controller
         $kodeInput = strtoupper(trim((string) $request->input('kode_laporan', '')));
         $request->merge(['kode_laporan' => $kodeInput]);
 
-        return $request->validate([
+        $validated = $request->validate([
             'kode_laporan' => [
                 'required',
                 'string',
@@ -810,6 +907,35 @@ class SarprasController extends Controller
         ], [
             'asset_id.required_if' => 'Pilih aset SARPRAS yang terdampak jika cakupan laporan adalah Aset SARPRAS Terdata.',
         ]);
+
+        if (! empty($validated['asset_id'])) {
+            $asset = SarprasAsset::with('category')->find($validated['asset_id']);
+            if ($asset && $asset->category?->is_vehicle) {
+                $plates = $asset->effectivePlates();
+                $inputUnit = SarprasAsset::normalizePlate($validated['identitas_unit'] ?? '');
+                if (count($plates) === 1) {
+                    $validated['identitas_unit'] = $plates[0];
+                } elseif (count($plates) > 1) {
+                    $keepHistorical = $existing
+                        && (int) $existing->asset_id === (int) $asset->id
+                        && $inputUnit === SarprasAsset::normalizePlate($existing->identitas_unit);
+                    if ($inputUnit === '') {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            'identitas_unit' => 'Pilih unit plat nomor kendaraan yang terdampak.',
+                        ]);
+                    }
+                    if (! $keepHistorical && ! in_array($inputUnit, $plates, true)) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            'identitas_unit' => "Plat nomor '{$inputUnit}' tidak terdaftar pada unit kendaraan ini.",
+                        ]);
+                    }
+                    $validated['identitas_unit'] = $inputUnit;
+                }
+                // Jika aset kendaraan belum memiliki daftar plat, biarkan identitas_unit sebagai teks bebas apa adanya
+            }
+        }
+
+        return $validated;
     }
 
     // ==================== TAB 3: LISTRIK, WI-FI & AIR ====================
@@ -1074,6 +1200,7 @@ class SarprasController extends Controller
                     }
                 },
             ],
+            'plat_nomor' => ['nullable', 'string', 'max:30'],
             'tanggal_isi' => ['required', 'date'],
             'jenis_bbm' => ['required', 'string', 'max:60'],
             'keperluan' => ['required', 'string', 'max:255'],
@@ -1092,6 +1219,29 @@ class SarprasController extends Controller
             'photo_struk.max' => 'Foto struk BBM maksimal 2 foto.',
         ]);
 
+        $vehicle = SarprasAsset::with('category')->findOrFail($data['asset_id']);
+        $plates = $vehicle->effectivePlates();
+        $resolvedPlat = SarprasAsset::normalizePlate($data['plat_nomor'] ?? '');
+        if (count($plates) === 1) {
+            $resolvedPlat = $plates[0];
+        } elseif (count($plates) > 1) {
+            $keepHistorical = $existing
+                && (int) $existing->asset_id === (int) $vehicle->id
+                && $resolvedPlat !== ''
+                && $resolvedPlat === SarprasAsset::normalizePlate($existing->plat_nomor);
+            if ($resolvedPlat === '') {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'plat_nomor' => 'Pilih plat nomor unit kendaraan yang diisi BBM.',
+                ]);
+            }
+            if (! $keepHistorical && ! in_array($resolvedPlat, $plates, true)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'plat_nomor' => "Plat nomor '{$resolvedPlat}' tidak terdaftar pada kendaraan ini.",
+                ]);
+            }
+        }
+        $resolvedPlatFinal = $resolvedPlat !== '' ? mb_substr($resolvedPlat, 0, 30) : null;
+
         $liter = (float) $data['liter'];
         $totalBiaya = $isKas ? (float) $data['total_biaya'] : 0.0;
         $hargaPerLiter = ($liter > 0 && $totalBiaya > 0) ? round($totalBiaya / $liter, 2) : 0.0;
@@ -1100,18 +1250,21 @@ class SarprasController extends Controller
         $odoWarning = null;
         if ($odoKm !== null) {
             $prevOdo = SarprasFuelLog::where('asset_id', $data['asset_id'])
+                ->when($resolvedPlatFinal !== null, fn ($q) => $q->where('plat_nomor', $resolvedPlatFinal))
                 ->whereNotNull('odometer_km')
                 ->when($existing, fn ($q) => $q->where('id', '!=', $existing->id))
                 ->orderByDesc('tanggal_isi')
                 ->orderByDesc('id')
                 ->value('odometer_km');
             if ($prevOdo !== null && $odoKm < (int) $prevOdo) {
-                $odoWarning = "Peringatan Odometer: Angka odometer yang diinput (".number_format($odoKm, 0, ',', '.')." km) lebih kecil dari riwayat terakhir kendaraan ini (".number_format((int) $prevOdo, 0, ',', '.')." km).";
+                $unitDesc = $resolvedPlatFinal ? " ({$resolvedPlatFinal})" : '';
+                $odoWarning = "Peringatan Odometer: Angka odometer yang diinput (".number_format($odoKm, 0, ',', '.')." km) lebih kecil dari riwayat terakhir kendaraan ini{$unitDesc} (".number_format((int) $prevOdo, 0, ',', '.')." km).";
             }
         }
 
         return [[
             'asset_id' => (int) $data['asset_id'],
+            'plat_nomor' => $resolvedPlatFinal,
             'tanggal_isi' => $data['tanggal_isi'],
             'jenis_bbm' => trim($data['jenis_bbm']),
             'keperluan' => trim($data['keperluan']),

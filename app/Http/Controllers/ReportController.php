@@ -20,6 +20,7 @@ use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
 use App\Services\SalesAnalyticsService;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -34,6 +35,207 @@ class ReportController extends Controller
         $endDate = $request->query('end_date') ?: now($tz)->endOfMonth()->toDateString();
 
         $data = $this->buildReportData($tab, $startDate, $endDate, $request);
+
+        if ($tab === 'keuangan') {
+            $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+                ? (int) $request->query('per_page', 10) : 10;
+
+            $salesAll = $data['sales']->values();
+            $salesPageNum = max(1, (int) $request->query('sales_page', 1));
+            $data['salesPage'] = new LengthAwarePaginator(
+                $salesAll->forPage($salesPageNum, $perPage)->values(),
+                $salesAll->count(),
+                $perPage,
+                $salesPageNum,
+                [
+                    'path' => $request->url(),
+                    'pageName' => 'sales_page',
+                    'query' => $request->query(),
+                ]
+            );
+
+            $expensesAll = $data['expenses']->values();
+            $expPageNum = max(1, (int) $request->query('exp_page', 1));
+            $data['expensesPage'] = new LengthAwarePaginator(
+                $expensesAll->forPage($expPageNum, $perPage)->values(),
+                $expensesAll->count(),
+                $perPage,
+                $expPageNum,
+                [
+                    'path' => $request->url(),
+                    'pageName' => 'exp_page',
+                    'query' => $request->query(),
+                ]
+            );
+            $data['perPage'] = $perPage;
+        } elseif ($tab === 'peringkat') {
+            $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+                ? (int) $request->query('per_page', 10) : 10;
+            $q = mb_strtolower(trim((string) $request->query('q', '')));
+
+            $rankedAll = $data['rankings']->values()->map(function (array $row, int $idx) {
+                $row['rank'] = $idx + 1;
+
+                return $row;
+            });
+
+            if ($q !== '') {
+                $rankedAll = $rankedAll->filter(function (array $row) use ($q) {
+                    $haystack = mb_strtolower(implode(' ', [
+                        $row['nama'] ?? '',
+                        $row['wilayah'] ?? '',
+                        $row['rt_rw'] ?? '',
+                        $row['favorit'] ?? '',
+                    ]));
+
+                    return str_contains($haystack, $q);
+                })->values();
+            }
+
+            $data['peringkatSummary'] = [
+                'total_konsumen' => $rankedAll->count(),
+                'total_frekuensi' => (int) $rankedAll->sum('frekuensi'),
+                'total_belanja' => (float) $rankedAll->sum('total_belanja'),
+                'anggota_count' => $rankedAll->where('is_anggota', true)->count(),
+            ];
+
+            $page = max(1, (int) $request->query('page', 1));
+            $data['rankingsPage'] = new LengthAwarePaginator(
+                $rankedAll->forPage($page, $perPage)->values(),
+                $rankedAll->count(),
+                $perPage,
+                $page,
+                [
+                    'path' => $request->url(),
+                    'query' => $request->query(),
+                ]
+            );
+            $data['perPage'] = $perPage;
+        } elseif ($tab === 'stok') {
+            $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+                ? (int) $request->query('per_page', 10) : 10;
+            $q = mb_strtolower(trim((string) $request->query('q', '')));
+            $sumber = trim((string) $request->query('sumber_barang', ''));
+
+            $productsAll = $data['products'];
+            if ($sumber !== '' && in_array($sumber, ['AGRINAS', 'UMKM'], true)) {
+                $productsAll = $productsAll->where('sumber_barang', $sumber)->values();
+            }
+            if ($q !== '') {
+                $productsAll = $productsAll->filter(function (Product $p) use ($q) {
+                    return str_contains(mb_strtolower($p->nama.' '.$p->sku.' '.($p->barcode ?? '')), $q);
+                })->values();
+            }
+
+            $data['stokSummary'] = [
+                'total_sku' => $productsAll->count(),
+                'total_stok_gudang' => (float) $productsAll->sum('stok_gudang'),
+                'total_stok_jual' => (float) $productsAll->sum('stok_jual'),
+                'stok_kritis' => $productsAll->filter(fn (Product $p) => (float) $p->stok_jual <= (float) ($p->stok_kritis ?? 0))->count(),
+            ];
+
+            $page = max(1, (int) $request->query('page', 1));
+            $data['productsPage'] = new LengthAwarePaginator(
+                $productsAll->forPage($page, $perPage)->values(),
+                $productsAll->count(),
+                $perPage,
+                $page,
+                [
+                    'path' => $request->url(),
+                    'query' => $request->query(),
+                ]
+            );
+            $data['perPage'] = $perPage;
+        } elseif ($tab === 'pupuk') {
+            $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+                ? (int) $request->query('per_page', 10) : 10;
+            $q = mb_strtolower(trim((string) $request->query('q', '')));
+            $poktan = trim((string) $request->query('poktan', ''));
+
+            $pupukAll = $data['pupukSales']->values();
+            $data['poktanOptions'] = $pupukAll
+                ->map(fn ($s) => $s->customer?->nama_poktan ?: 'Tanpa Poktan')
+                ->unique()
+                ->sort()
+                ->values();
+
+            if ($poktan !== '') {
+                $pupukAll = $pupukAll->filter(fn ($s) => ($s->customer?->nama_poktan ?: 'Tanpa Poktan') === $poktan)->values();
+            }
+            if ($q !== '') {
+                $pupukAll = $pupukAll->filter(function ($s) use ($q) {
+                    $haystack = mb_strtolower(implode(' ', [
+                        $s->customer?->nama_lengkap ?? '',
+                        $s->customer?->nik_masked ?? '',
+                        $s->customer?->nama_poktan ?? '',
+                        $s->musim_tanam ?? '',
+                        $s->status_pengambilan_pupuk ?? '',
+                    ]));
+
+                    return str_contains($haystack, $q);
+                })->values();
+            }
+
+            $totalQty = (float) $pupukAll->sum(fn ($s) => $s->items->filter(fn ($i) => $i->product?->is_pupuk_subsidi)->sum('qty'));
+            $data['pupukSummary'] = [
+                'total_transaksi' => $pupukAll->count(),
+                'total_poktan' => $pupukAll->map(fn ($s) => $s->customer?->nama_poktan ?: 'Tanpa Poktan')->unique()->count(),
+                'total_qty' => $totalQty,
+                'total_rp' => (float) $pupukAll->sum('total_grand'),
+            ];
+
+            $page = max(1, (int) $request->query('page', 1));
+            $data['pupukSalesPage'] = new LengthAwarePaginator(
+                $pupukAll->forPage($page, $perPage)->values(),
+                $pupukAll->count(),
+                $perPage,
+                $page,
+                [
+                    'path' => $request->url(),
+                    'query' => $request->query(),
+                ]
+            );
+            $data['perPage'] = $perPage;
+        } elseif ($tab === 'sdm') {
+            $perPage = in_array((int) $request->query('per_page', 10), [10, 25, 50, 100], true)
+                ? (int) $request->query('per_page', 10) : 10;
+            $q = mb_strtolower(trim((string) $request->query('q', '')));
+
+            $recapAll = $data['attendanceRecap']->values();
+            if ($q !== '') {
+                $recapAll = $recapAll->filter(function (array $rec) use ($q) {
+                    $haystack = mb_strtolower(implode(' ', [
+                        $rec['nama_lengkap'] ?? '',
+                        $rec['no_pegawai'] ?? '',
+                        $rec['jabatan'] ?? '',
+                    ]));
+
+                    return str_contains($haystack, $q);
+                })->values();
+            }
+
+            $empCount = $recapAll->count();
+            $totalHadir = (int) $recapAll->sum('jumlah_hadir');
+            $data['sdmSummary'] = [
+                'total_karyawan' => $empCount,
+                'total_hadir' => $totalHadir,
+                'total_cek_in_only' => (int) $recapAll->sum('cek_in_only'),
+                'avg_hadir' => $empCount > 0 ? round($totalHadir / $empCount, 1) : 0.0,
+            ];
+
+            $page = max(1, (int) $request->query('page', 1));
+            $data['attendanceRecapPage'] = new LengthAwarePaginator(
+                $recapAll->forPage($page, $perPage)->values(),
+                $recapAll->count(),
+                $perPage,
+                $page,
+                [
+                    'path' => $request->url(),
+                    'query' => $request->query(),
+                ]
+            );
+            $data['perPage'] = $perPage;
+        }
 
         return view('laporan.index', array_merge($data, [
             'tab' => $tab,
@@ -322,7 +524,10 @@ class ReportController extends Controller
             $transfers = AgrinasTransfer::with('shiftReconciliation')
                 ->whereBetween('tanggal_transfer', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
                 ->get();
-            $expenses = OperationalExpense::with('category')->whereBetween('tanggal', [$startDate.' 00:00:00', $endDate.' 23:59:59'])->get();
+            $expenses = OperationalExpense::with(['category', 'creator'])
+                ->whereBetween('tanggal', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
+                ->orderByDesc('tanggal')
+                ->get();
             $closedShifts = ShiftReconciliation::with('user')
                 ->where('status', 'closed')
                 ->whereBetween('tanggal', [$startDate, $endDate])
@@ -356,6 +561,7 @@ class ReportController extends Controller
             $out['closedShifts'] = $closedShifts;
             $out['transfers'] = $transfers;
             $out['expenses'] = $expenses;
+            $out['expenseMetaById'] = OperationalExpense::buildDisplayMetaMap($expenses);
             $out['summary'] = [
                 'omzet_total' => (float) $sales->sum('total_grand'),
                 'omzet_agrinas' => (float) $sales->sum('total_agrinas'),

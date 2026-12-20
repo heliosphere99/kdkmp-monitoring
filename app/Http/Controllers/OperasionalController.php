@@ -4,8 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\ExpenseCategory;
 use App\Models\OperationalExpense;
+use App\Models\SarprasFuelLog;
+use App\Models\User;
+use App\Models\UtilityLog;
 use App\Models\VisitLog;
+use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
+use App\Services\StbPublicReportService;
 use Illuminate\Http\Request;
 
 class OperasionalController extends Controller
@@ -18,13 +23,34 @@ class OperasionalController extends Controller
         $q = trim((string) $request->query('q', ''));
         $sort = (string) $request->query('sort', '');
         $dir = strtolower((string) $request->query('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $startDate = trim((string) $request->query('start_date', ''));
+        $endDate = trim((string) $request->query('end_date', ''));
 
         $categories = ExpenseCategory::where('is_active', true)->orderBy('nama')->get();
         $expenses = null;
         $visits = null;
+        $expenseMetaById = [];
+        $expenseSummary = [
+            'total_kas' => 0.0,
+            'total_count' => 0,
+            'voucher_count' => 0,
+            'belum_reimburse_count' => 0,
+            'belum_reimburse_total' => 0.0,
+        ];
+        $visitSummary = [
+            'total_visits' => 0,
+            'unique_instansi' => 0,
+            'unique_tujuan' => 0,
+        ];
 
         if ($tab === 'pengeluaran') {
             $query = OperationalExpense::with(['category', 'creator']);
+            if ($startDate !== '') {
+                $query->whereDate('tanggal', '>=', $startDate);
+            }
+            if ($endDate !== '') {
+                $query->whereDate('tanggal', '<=', $endDate);
+            }
             if ($q !== '') {
                 $query->where(fn ($sub) => $sub
                     ->where('keterangan', 'like', "%{$q}%")
@@ -41,20 +67,45 @@ class OperasionalController extends Controller
             if ($reimburseStatus = $request->query('reimburse_status')) {
                 $query->where('reimburse_status', $reimburseStatus);
             }
+
+            $summaryBase = clone $query;
+            $expenseSummary = [
+                'total_kas' => (float) (clone $summaryBase)->whereNotIn('sumber_dana', ['voucher_agrinas', 'voucher_bantuan'])->sum('nominal'),
+                'total_count' => (int) (clone $summaryBase)->count(),
+                'voucher_count' => (int) (clone $summaryBase)->whereIn('sumber_dana', ['voucher_agrinas', 'voucher_bantuan'])->count(),
+                'belum_reimburse_count' => (int) (clone $summaryBase)->where('sumber_dana', 'dana_pribadi')->where('reimburse_status', 'belum')->count(),
+                'belum_reimburse_total' => (float) (clone $summaryBase)->where('sumber_dana', 'dana_pribadi')->where('reimburse_status', 'belum')->sum('nominal'),
+            ];
+
             if (in_array($sort, ['tanggal', 'nominal', 'penanggung_jawab'], true)) {
                 $query->orderBy($sort, $dir);
             } else {
                 $query->latest('tanggal');
             }
             $expenses = $query->paginate($perPage)->withQueryString();
+            $expenseMetaById = OperationalExpense::buildDisplayMetaMap($expenses->getCollection());
         } else {
             $query = VisitLog::with('creator');
+            if ($startDate !== '') {
+                $query->whereDate('tanggal', '>=', $startDate);
+            }
+            if ($endDate !== '') {
+                $query->whereDate('tanggal', '<=', $endDate);
+            }
             if ($q !== '') {
                 $query->where(fn ($sub) => $sub->where('nama_instansi', 'like', "%{$q}%")->orWhere('pic_nama', 'like', "%{$q}%")->orWhere('hasil_output', 'like', "%{$q}%"));
             }
             if ($tujuan = $request->query('tujuan')) {
                 $query->where('tujuan', $tujuan);
             }
+
+            $visitSummaryBase = clone $query;
+            $visitSummary = [
+                'total_visits' => (int) (clone $visitSummaryBase)->count(),
+                'unique_instansi' => (int) (clone $visitSummaryBase)->distinct('nama_instansi')->count('nama_instansi'),
+                'unique_tujuan' => (int) (clone $visitSummaryBase)->distinct('tujuan')->count('tujuan'),
+            ];
+
             if (in_array($sort, ['tanggal', 'tujuan', 'nama_instansi'], true)) {
                 $query->orderBy($sort, $dir);
             } else {
@@ -63,7 +114,79 @@ class OperasionalController extends Controller
             $visits = $query->paginate($perPage)->withQueryString();
         }
 
-        return view('operasional.index', compact('tab', 'categories', 'expenses', 'visits'));
+        return view('operasional.index', compact(
+            'tab',
+            'categories',
+            'expenses',
+            'visits',
+            'startDate',
+            'endDate',
+            'expenseMetaById',
+            'expenseSummary',
+            'visitSummary'
+        ));
+    }
+
+    public function expensePdf(OperationalExpense $expense, DynamicConfigService $configService)
+    {
+        $expense->loadMissing(['category', 'creator']);
+        $utilityLog = $expense->auto_source === 'utility_log' && $expense->auto_source_id
+            ? UtilityLog::with('account')->find($expense->auto_source_id)
+            : null;
+        $fuelLog = $expense->auto_source === 'fuel_log' && $expense->auto_source_id
+            ? SarprasFuelLog::with('asset')->find($expense->auto_source_id)
+            : null;
+
+        $meta = $expense->buildDisplayMeta($utilityLog, $fuelLog);
+        $kopData = $configService->kopSuratWebData();
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $nowTz = now($tz);
+        $kabupatenKota = $kopData['identitas']['kabupaten_kota'] ?? 'Indonesia';
+        $managerName = User::where('role_jabatan', 'Manajer')->where('is_active', true)->orderBy('id')->value('name') ?: 'Manajer KDKMP';
+
+        $notaPhotos = collect($expense->photos ?? [])->values()->map(function ($ph, int $idx) use ($expense) {
+            if (empty($ph['local_path']) && empty($ph['telegram_file_id']) && empty($ph['file_id'])) {
+                return null;
+            }
+
+            return [
+                'url' => route('operasional.pengeluaran.foto', ['expense' => $expense->id, 'type' => 'nota', 'photo' => $idx]),
+                'label' => 'Bukti Nota #'.($idx + 1),
+            ];
+        })->filter()->values()->all();
+
+        $reimbursePhotos = collect($expense->reimburse_photos ?? [])->values()->map(function ($ph, int $idx) use ($expense) {
+            if (empty($ph['local_path']) && empty($ph['telegram_file_id']) && empty($ph['file_id'])) {
+                return null;
+            }
+
+            return [
+                'url' => route('operasional.pengeluaran.foto', ['expense' => $expense->id, 'type' => 'reimburse', 'photo' => $idx]),
+                'label' => 'Bukti Reimburse #'.($idx + 1),
+            ];
+        })->filter()->values()->all();
+
+        return view('operasional.pengeluaran-pdf', array_merge($kopData, [
+            'expense' => $expense,
+            'meta' => $meta,
+            'sumberLabel' => OperationalExpense::SUMBER_DANA_LABELS[$expense->sumber_dana ?? 'kas_gerai'] ?? 'Kas / Dana Gerai',
+            'isVoucher' => in_array($expense->sumber_dana, ['voucher_agrinas', 'voucher_bantuan'], true),
+            'notaPhotos' => $notaPhotos,
+            'reimbursePhotos' => $reimbursePhotos,
+            'kabupatenKota' => $kabupatenKota,
+            'managerName' => $managerName,
+            'printedAt' => format_tanggal_id($nowTz, true),
+            'printedDateOnly' => format_tanggal_id_lengkap($nowTz),
+        ]));
+    }
+
+    public function expensePhoto(Request $request, OperationalExpense $expense, string $type, string $photo, StbPublicReportService $reportService)
+    {
+        $rawPhotos = $type === 'reimburse'
+            ? (array) ($expense->reimburse_photos ?? [])
+            : (array) ($expense->photos ?? []);
+
+        return $reportService->streamPhotoByIndex($rawPhotos, $photo, $request->boolean('download'));
     }
 
     public function storeExpense(Request $request, HybridMediaService $media)

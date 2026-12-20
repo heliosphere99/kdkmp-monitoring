@@ -196,7 +196,9 @@ class SarprasAssetExcelService
                 (string) ($a->category?->nama ?? 'Lainnya'),
                 (int) max(1, (int) $a->qty),
                 (string) ($a->merk_tipe ?? ''),
-                (string) ($a->nomor_seri_atau_plat ?? ''),
+                $a->category?->is_vehicle
+                    ? implode('; ', $a->effectivePlates())
+                    : (string) ($a->nomor_seri_atau_plat ?? ''),
                 (string) ($a->lokasi_penempatan ?? ''),
                 (string) ($a->penanggung_jawab ?? ''),
                 (string) ($a->sumber_perolehan ?: 'Agrinas'),
@@ -430,6 +432,20 @@ class SarprasAssetExcelService
                 if ($row['status'] === 'new') {
                     $catKey = mb_strtolower(trim((string) ($row['kategori'] ?? '')));
                     $categoryId = $categoryCache[$catKey] ?? $defaultCategoryId;
+                    $isVehicleCat = (bool) SarprasCategory::where('id', $categoryId)->value('is_vehicle');
+                    $rawSerial = trim((string) ($row['nomor_seri_atau_plat'] ?? ''));
+                    $platList = null;
+                    $serialNormalized = $rawSerial !== '' ? $rawSerial : null;
+                    if ($isVehicleCat && $rawSerial !== '') {
+                        $parts = array_values(array_filter(array_map(
+                            fn ($p) => SarprasAsset::normalizePlate($p),
+                            preg_split('/[;,]+/', $rawSerial) ?: [$rawSerial]
+                        )));
+                        if ($parts !== []) {
+                            $platList = array_slice($parts, 0, max(1, $qty));
+                            $serialNormalized = \Illuminate\Support\Str::limit(implode(', ', $platList), 100, '');
+                        }
+                    }
 
                     $kode = trim((string) ($row['kode_aset'] ?? '')) !== ''
                         ? strtoupper(trim((string) $row['kode_aset']))
@@ -447,7 +463,8 @@ class SarprasAssetExcelService
                         'tipe_aset' => $tipeAset,
                         'qty' => $qty,
                         'merk_tipe' => ($row['merk_tipe'] ?? '') !== '' ? $row['merk_tipe'] : null,
-                        'nomor_seri_atau_plat' => ($row['nomor_seri_atau_plat'] ?? '') !== '' ? $row['nomor_seri_atau_plat'] : null,
+                        'nomor_seri_atau_plat' => $serialNormalized,
+                        'plat_nomor_list' => $platList,
                         'lokasi_penempatan' => ($row['lokasi_penempatan'] ?? '') !== '' ? $row['lokasi_penempatan'] : null,
                         'penanggung_jawab' => ($row['penanggung_jawab'] ?? '') !== '' ? $row['penanggung_jawab'] : $actor->name,
                         'sumber_perolehan' => $row['sumber_perolehan'] ?: 'Agrinas',
@@ -487,7 +504,21 @@ class SarprasAssetExcelService
                         $updates['merk_tipe'] = $row['merk_tipe'];
                     }
                     if (($row['nomor_seri_atau_plat'] ?? '') !== '') {
-                        $updates['nomor_seri_atau_plat'] = $row['nomor_seri_atau_plat'];
+                        $targetCatId = $updates['category_id'] ?? $asset->category_id;
+                        $isVehicleCat = (bool) SarprasCategory::where('id', $targetCatId)->value('is_vehicle');
+                        if ($isVehicleCat) {
+                            $parts = array_values(array_filter(array_map(
+                                fn ($p) => SarprasAsset::normalizePlate($p),
+                                preg_split('/[;,]+/', (string) $row['nomor_seri_atau_plat']) ?: [(string) $row['nomor_seri_atau_plat']]
+                            )));
+                            if ($parts !== []) {
+                                $updates['plat_nomor_list'] = $parts;
+                                $updates['nomor_seri_atau_plat'] = \Illuminate\Support\Str::limit(implode(', ', $parts), 100, '');
+                            }
+                        } else {
+                            $updates['nomor_seri_atau_plat'] = $row['nomor_seri_atau_plat'];
+                            $updates['plat_nomor_list'] = null;
+                        }
                     }
                     if (($row['lokasi_penempatan'] ?? '') !== '') {
                         $updates['lokasi_penempatan'] = $row['lokasi_penempatan'];
@@ -664,7 +695,7 @@ class SarprasAssetExcelService
             'kategori', 'category', 'kelompok' => 'kategori',
             'qty', 'jumlah', 'rcn', 'kuantitas' => 'qty',
             'merk_tipe', 'merk', 'tipe', 'merek' => 'merk_tipe',
-            'nomor_seri_atau_plat', 'no_seri', 'nomor_seri', 'plat', 'plat_nomor', 'serial_number' => 'nomor_seri_atau_plat',
+            'nomor_seri_atau_plat', 'no_seri', 'nomor_seri', 'plat', 'plat_nomor', 'plat_nomor_list', 'serial_number' => 'nomor_seri_atau_plat',
             'lokasi_penempatan', 'lokasi', 'penempatan', 'ruangan' => 'lokasi_penempatan',
             'penanggung_jawab', 'pj', 'pic' => 'penanggung_jawab',
             'sumber_perolehan', 'sumber' => 'sumber_perolehan',

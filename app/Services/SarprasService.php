@@ -186,11 +186,9 @@ class SarprasService
         $sumberDana = $isVoucher ? 'voucher_bantuan' : 'kas_gerai';
         $nominal = $isVoucher ? 0.0 : round((float) $fuelLog->total_biaya, 2);
 
-        $idParts = array_filter([
-            $asset?->kode_aset,
-            $asset?->nomor_seri_atau_plat ? "Plat {$asset->nomor_seri_atau_plat}" : null,
-        ]);
-        $assetLabel = ($asset?->nama_aset ?? 'Kendaraan').(! empty($idParts) ? ' ('.implode(' / ', $idParts).')' : '');
+        $platSnapshot = trim((string) ($fuelLog->plat_nomor ?: ''));
+        $assetPlatDisplay = $platSnapshot !== '' ? $platSnapshot : ($asset?->firstPlate() ?: ($asset?->nomor_seri_atau_plat ?: ''));
+        $assetLabel = ($asset?->nama_aset ?? 'Kendaraan').($assetPlatDisplay !== '' ? " ({$assetPlatDisplay})" : '');
         $literFmt = $this->fmtNum($fuelLog->liter);
         $odoPart = $fuelLog->odometer_km ? ' | Odo: '.number_format((int) $fuelLog->odometer_km, 0, ',', '.').' km' : '';
 
@@ -208,7 +206,7 @@ class SarprasService
             'expense_category_id' => $category->id,
             'sumber_dana' => $sumberDana,
             'nominal' => $nominal,
-            'id_pelanggan' => $asset?->nomor_seri_atau_plat ?: $asset?->kode_aset,
+            'id_pelanggan' => $assetPlatDisplay !== '' ? $assetPlatDisplay : $asset?->kode_aset,
             'kode_voucher' => $isVoucher ? ($fuelLog->pemberi_voucher ?: 'VOUCHER-BBM') : null,
             'reimburse_status' => null,
             'reimburse_at' => null,
@@ -412,7 +410,7 @@ class SarprasService
      * @param  \Illuminate\Database\Eloquent\Builder|null  $fuelQuery
      * @return array<string, mixed>
      */
-    public function buildFuelSummaryForRange(?string $startDate, ?string $endDate, string $tz, ?int $vehicleAssetId = null, $fuelQuery = null): array
+    public function buildFuelSummaryForRange(?string $startDate, ?string $endDate, string $tz, ?int $vehicleAssetId = null, $fuelQuery = null, ?string $platNomor = null): array
     {
         if ($fuelQuery !== null) {
             $monthLogs = (clone $fuelQuery)->with('asset')->get();
@@ -426,6 +424,9 @@ class SarprasService
             }
             if ($vehicleAssetId) {
                 $q->where('asset_id', $vehicleAssetId);
+            }
+            if ($platNomor !== null && $platNomor !== '') {
+                $q->where('plat_nomor', $platNomor);
             }
             $monthLogs = $q->get();
         }
@@ -441,16 +442,26 @@ class SarprasService
         if ($vehicleAssetId) {
             $odoQuery->where('asset_id', $vehicleAssetId);
         }
-        $odoByVehicle = $odoQuery->get()->groupBy('asset_id');
+        if ($platNomor !== null && $platNomor !== '') {
+            $odoQuery->where('plat_nomor', $platNomor);
+        }
+
+        $unitKey = static function (SarprasFuelLog $row): string {
+            return $row->asset_id.'|'.trim((string) ($row->plat_nomor ?? ''));
+        };
+
+        $odoByUnit = $odoQuery->get()->groupBy($unitKey);
 
         $vehicleRecaps = [];
         $allOdoDeltaKm = 0;
         $allOdoLiter = 0.0;
 
-        foreach ($monthLogs->groupBy('asset_id') as $assetId => $vLogs) {
-            $asset = $vLogs->first()?->asset;
+        foreach ($monthLogs->groupBy($unitKey) as $uKey => $vLogs) {
+            $first = $vLogs->first();
+            $asset = $first?->asset;
+            $platText = trim((string) ($first?->plat_nomor ?? '')) ?: ($asset?->firstPlate() ?: $asset?->kode_aset);
             $kmPerLiter = null;
-            $vOdoRows = ($odoByVehicle->get($assetId) ?? collect())->values();
+            $vOdoRows = ($odoByUnit->get($uKey) ?? collect())->values();
             if ($vOdoRows->count() >= 2) {
                 $deltaKm = 0;
                 $literUsed = 0.0;
@@ -469,9 +480,10 @@ class SarprasService
             }
 
             $vehicleRecaps[] = [
-                'asset_id' => $assetId,
+                'unit_key' => $uKey,
+                'asset_id' => $first?->asset_id,
                 'nama_aset' => $asset?->nama_aset ?? '-',
-                'plat' => $asset?->nomor_seri_atau_plat ?: $asset?->kode_aset,
+                'plat' => $platText,
                 'count' => $vLogs->count(),
                 'total_liter' => (float) $vLogs->sum('liter'),
                 'kas_biaya' => (float) $vLogs->where('sumber_biaya', 'kas_sendiri')->sum('total_biaya'),
@@ -480,7 +492,7 @@ class SarprasService
         }
 
         if ($allOdoLiter <= 0) {
-            foreach ($odoByVehicle as $vOdoRows) {
+            foreach ($odoByUnit as $vOdoRows) {
                 $rows = $vOdoRows->values();
                 for ($i = 1; $i < $rows->count(); $i++) {
                     $diff = (int) $rows[$i]->odometer_km - (int) $rows[$i - 1]->odometer_km;

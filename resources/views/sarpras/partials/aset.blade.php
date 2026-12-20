@@ -1,4 +1,5 @@
 @php
+    $vehicleCatIds = $categories->where('is_vehicle', true)->pluck('id')->map(fn ($id) => (string) $id)->values()->all();
     $assetFormDefaults = [
         'kode_aset' => $nextAssetCode,
         'category_id' => (string) ($activeCategories->first()?->id ?? ''),
@@ -7,6 +8,8 @@
         'qty' => 1,
         'merk_tipe' => '',
         'nomor_seri_atau_plat' => '',
+        'plat_nomor_list' => [''],
+        'plat_belum_ada' => [false],
         'lokasi_penempatan' => '',
         'penanggung_jawab' => auth()->user()->name,
         'sumber_perolehan' => 'Agrinas',
@@ -25,6 +28,62 @@
         assetActionUrl: '{{ route('sarpras.aset.store') }}',
         assetFormKey: 1,
         assetForm: @js($assetFormDefaults),
+        vehicleCatIds: @js($vehicleCatIds),
+        get isVehicleSelected() {
+            return this.vehicleCatIds.includes(String(this.assetForm.category_id || ''));
+        },
+        get effectivePlateCount() {
+            if (this.assetForm.tipe_aset === 'unit') return 1;
+            const n = parseInt(this.assetForm.qty, 10);
+            return Number.isFinite(n) && n >= 1 ? Math.min(n, 50) : 1;
+        },
+        normalizePlateClient(raw) {
+            const clean = String(raw || '').toUpperCase().replace(/\s+/g, ' ').trim();
+            if (!clean) return '';
+            if (clean === 'BELUM ADA PLAT' || clean.includes('BELUM ADA PLAT')) return 'BELUM ADA PLAT';
+            const compact = clean.replace(/\s+/g, '');
+            const m = compact.match(/^([A-Z]{1,2})(\d{1,4})([A-Z]{0,3})$/);
+            if (m) {
+                return (m[1] + ' ' + m[2] + (m[3] ? ' ' + m[3] : '')).trim();
+            }
+            return clean.slice(0, 30);
+        },
+        syncPlateSlots() {
+            const target = this.effectivePlateCount;
+            const curPlates = Array.isArray(this.assetForm.plat_nomor_list) ? [...this.assetForm.plat_nomor_list] : [];
+            const curFlags = Array.isArray(this.assetForm.plat_belum_ada) ? [...this.assetForm.plat_belum_ada] : [];
+            while (curPlates.length < target) curPlates.push('');
+            while (curFlags.length < target) curFlags.push(false);
+            this.assetForm.plat_nomor_list = curPlates.slice(0, target);
+            this.assetForm.plat_belum_ada = curFlags.slice(0, target);
+        },
+        toggleBelumAdaPlat(idx) {
+            if (this.assetForm.plat_belum_ada[idx]) {
+                this.assetForm.plat_nomor_list[idx] = 'BELUM ADA PLAT';
+            } else if (this.assetForm.plat_nomor_list[idx] === 'BELUM ADA PLAT') {
+                this.assetForm.plat_nomor_list[idx] = '';
+            }
+        },
+        get duplicatePlateWarning() {
+            if (!this.isVehicleSelected) return '';
+            const seen = {};
+            const list = this.assetForm.plat_nomor_list || [];
+            for (let i = 0; i < list.length; i++) {
+                if (this.assetForm.plat_belum_ada?.[i]) continue;
+                const val = this.normalizePlateClient(list[i]);
+                if (!val || val === 'BELUM ADA PLAT') continue;
+                if (seen[val] !== undefined) {
+                    return 'Plat ' + val + ' duplikat antara Unit ' + (seen[val] + 1) + ' dan Unit ' + (i + 1) + '.';
+                }
+                seen[val] = i;
+            }
+            return '';
+        },
+        init() {
+            this.$watch('assetForm.qty', () => { if (this.isVehicleSelected) this.syncPlateSlots(); });
+            this.$watch('assetForm.tipe_aset', () => { if (this.isVehicleSelected) this.syncPlateSlots(); });
+            this.$watch('assetForm.category_id', () => { if (this.isVehicleSelected) this.syncPlateSlots(); });
+        },
         detailOpen: false,
         detailData: {},
         catModalOpen: false,
@@ -147,6 +206,10 @@
                 qty: a.qty || 1,
                 merk_tipe: a.merk_tipe || '',
                 nomor_seri_atau_plat: a.nomor_seri_atau_plat || '',
+                plat_nomor_list: Array.isArray(a.plat_nomor_list) && a.plat_nomor_list.length > 0 ? [...a.plat_nomor_list] : [''],
+                plat_belum_ada: Array.isArray(a.plat_nomor_list) && a.plat_nomor_list.length > 0
+                    ? a.plat_nomor_list.map(p => String(p || '').toUpperCase().includes('BELUM ADA PLAT'))
+                    : [false],
                 lokasi_penempatan: a.lokasi_penempatan || '',
                 penanggung_jawab: a.penanggung_jawab || '',
                 sumber_perolehan: a.sumber_perolehan || 'Agrinas',
@@ -156,6 +219,7 @@
                 photos: a.photos_raw || [],
                 catatan: a.catatan || '',
             };
+            this.syncPlateSlots();
             this.assetFormKey++;
             this.assetModalOpen = true;
         },
@@ -422,6 +486,8 @@
                             'qty' => $a->qty,
                             'merk_tipe' => $a->merk_tipe ?: '',
                             'nomor_seri_atau_plat' => $a->nomor_seri_atau_plat ?: '',
+                            'plat_nomor_list' => $a->category?->is_vehicle ? $a->effectivePlates() : [],
+                            'is_vehicle' => (bool) ($a->category?->is_vehicle),
                             'lokasi_penempatan' => $a->lokasi_penempatan ?: '',
                             'penanggung_jawab' => $a->penanggung_jawab ?: '',
                             'sumber_perolehan' => $a->sumber_perolehan,
@@ -465,7 +531,15 @@
                             </div>
                         </td>
                         <td class="px-3.5 py-2.5">
-                            <div class="font-mono text-slate-800 font-semibold">{{ $a->nomor_seri_atau_plat ?: '-' }}</div>
+                            @if($a->category?->is_vehicle && ! empty($a->effectivePlates()))
+                                <div class="flex flex-wrap gap-1 mb-0.5">
+                                    @foreach($a->effectivePlates() as $pl)
+                                        <span class="px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold {{ $pl === \App\Models\SarprasAsset::NO_PLATE_LABEL ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-sky-50 border-sky-200 text-sky-900' }}">{{ $pl }}</span>
+                                    @endforeach
+                                </div>
+                            @else
+                                <div class="font-mono text-slate-800 font-semibold">{{ $a->nomor_seri_atau_plat ?: '-' }}</div>
+                            @endif
                             <div class="text-[11px] text-slate-500">{{ $a->lokasi_penempatan ?: '-' }} &bull; PJ: {{ $a->penanggung_jawab ?: '-' }}</div>
                         </td>
                         <td class="px-3.5 py-2.5">
@@ -533,7 +607,19 @@
                 <div><span class="text-slate-500">Kategori:</span> <strong x-text="detailData.kategori_nama"></strong></div>
                 <div><span class="text-slate-500">Tipe / Qty:</span> <strong x-text="detailData.tipe_aset === 'massal' ? 'Massal (' + detailData.qty + ')' : 'Unit (1)'"></strong></div>
                 <div><span class="text-slate-500">Merk / Tipe:</span> <strong x-text="detailData.merk_tipe || '-'"></strong></div>
-                <div><span class="text-slate-500">No. Seri / Plat:</span> <strong x-text="detailData.nomor_seri_atau_plat || '-'"></strong></div>
+                <div>
+                    <span class="text-slate-500" x-text="detailData.is_vehicle ? 'Plat Nomor Unit:' : 'No. Seri / Plat:'"></span>
+                    <template x-if="detailData.is_vehicle && (detailData.plat_nomor_list || []).length > 0">
+                        <div class="flex flex-wrap gap-1 mt-1">
+                            <template x-for="(pl, pi) in detailData.plat_nomor_list" :key="pi">
+                                <span class="px-1.5 py-0.5 rounded border bg-sky-50 border-sky-200 text-sky-900 font-mono font-bold text-[10.5px]" x-text="'Unit ' + (pi + 1) + ': ' + pl"></span>
+                            </template>
+                        </div>
+                    </template>
+                    <template x-if="!detailData.is_vehicle || (detailData.plat_nomor_list || []).length === 0">
+                        <strong x-text="detailData.nomor_seri_atau_plat || '-'"></strong>
+                    </template>
+                </div>
                 <div><span class="text-slate-500">Lokasi:</span> <strong x-text="detailData.lokasi_penempatan || '-'"></strong></div>
                 <div><span class="text-slate-500">Penanggung Jawab:</span> <strong x-text="detailData.penanggung_jawab || '-'"></strong></div>
                 <div><span class="text-slate-500">Sumber Perolehan:</span> <strong x-text="detailData.sumber_perolehan"></strong></div>
@@ -601,10 +687,44 @@
                         <label class="block font-bold mb-1">Merk / Tipe</label>
                         <input type="text" name="merk_tipe" x-model="assetForm.merk_tipe" placeholder="Mis. Sharp / Daihatsu GranMax" class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
-                    <div :class="assetForm.tipe_aset === 'unit' ? 'sm:col-span-2' : ''">
-                        <label class="block font-bold mb-1">No. Seri / Plat Nomor</label>
-                        <input type="text" name="nomor_seri_atau_plat" x-model="assetForm.nomor_seri_atau_plat" placeholder="Mis. G 8123 WP atau SN..." class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono">
+                    <div x-show="!isVehicleSelected" :class="assetForm.tipe_aset === 'unit' ? 'sm:col-span-2' : ''">
+                        <label class="block font-bold mb-1">No. Seri / Identitas</label>
+                        <input type="text" name="nomor_seri_atau_plat" :disabled="isVehicleSelected" x-model="assetForm.nomor_seri_atau_plat" placeholder="Mis. SN123456..." class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono">
                     </div>
+                </div>
+
+                <!-- Input Dinamis Plat Nomor Per Unit (khusus kategori is_vehicle = true) -->
+                <div x-show="isVehicleSelected" x-cloak class="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="font-bold text-sky-900">
+                            🚗 Plat Nomor per Unit Kendaraan (<span x-text="effectivePlateCount"></span> unit) *
+                        </div>
+                        <div class="text-[10.5px] text-sky-700">Auto-format: <code class="font-mono font-bold">g5678bb</code> &rarr; <code class="font-mono font-bold">G 5678 BB</code></div>
+                    </div>
+                    <div class="grid sm:grid-cols-2 gap-2.5">
+                        <template x-for="(pl, idx) in assetForm.plat_nomor_list" :key="idx">
+                            <div class="flex flex-col gap-1 bg-white p-2.5 rounded-xl border border-sky-200/80">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label class="text-[11px] font-extrabold text-slate-700" x-text="'Unit ' + (idx + 1) + ' *'"></label>
+                                    <label class="inline-flex items-center gap-1 text-[10.5px] text-slate-600 cursor-pointer">
+                                        <input type="hidden" :name="`plat_belum_ada[${idx}]`" value="0">
+                                        <input type="checkbox" :name="`plat_belum_ada[${idx}]`" value="1" x-model="assetForm.plat_belum_ada[idx]" @change="toggleBelumAdaPlat(idx)" class="rounded border-slate-300 text-amber-600">
+                                        <span>Belum ada plat</span>
+                                    </label>
+                                </div>
+                                <input type="text"
+                                       :name="`plat_nomor_list[${idx}]`"
+                                       x-model="assetForm.plat_nomor_list[idx]"
+                                       :readonly="Boolean(assetForm.plat_belum_ada[idx])"
+                                       @blur="if (!assetForm.plat_belum_ada[idx]) assetForm.plat_nomor_list[idx] = normalizePlateClient(assetForm.plat_nomor_list[idx])"
+                                       :required="isVehicleSelected && !assetForm.plat_belum_ada[idx]"
+                                       placeholder="Contoh: G 5678 BB"
+                                       class="w-full rounded-lg border px-2.5 py-1.5 font-mono font-bold uppercase text-xs"
+                                       :class="assetForm.plat_belum_ada[idx] ? 'border-amber-300 bg-amber-50 text-amber-800 cursor-not-allowed' : 'border-slate-300 bg-white text-slate-900'">
+                            </div>
+                        </template>
+                    </div>
+                    <div x-show="duplicatePlateWarning" x-cloak class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5" x-text="'⚠️ ' + duplicatePlateWarning"></div>
                 </div>
 
                 <div class="grid sm:grid-cols-3 gap-3">

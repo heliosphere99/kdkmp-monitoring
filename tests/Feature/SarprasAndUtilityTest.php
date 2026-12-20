@@ -1034,4 +1034,539 @@ class SarprasAndUtilityTest extends TestCase
         $this->assertDatabaseHas('sarpras_assets', ['id' => $incAsset->id, 'kondisi_saat_ini' => 'Baik']);
         $this->assertDatabaseHas('sarpras_assets', ['id' => $fuelAsset->id, 'kondisi_saat_ini' => 'Baik']);
     }
+
+    public function test_operasional_compact_table_daterangepicker_pdf_and_laporan_expenses_table(): void
+    {
+        $manager = $this->makeUser('Manajer');
+        $catPln = \App\Models\ExpenseCategory::firstOrCreate(['nama' => 'Listrik & Air'], ['is_active' => true]);
+        $catAtk = \App\Models\ExpenseCategory::firstOrCreate(['nama' => 'ATK & Perlengkapan'], ['is_active' => true]);
+        $vehicleCat = SarprasCategory::where('is_vehicle', true)->firstOrFail();
+
+        $today = now('Asia/Jakarta');
+        $lastMonth = $today->copy()->subMonthNoOverflow();
+
+        // 1. Akun PLN & Log Utilitas Kas + Voucher
+        $pln = UtilityAccount::create([
+            'utility_type' => 'listrik_prabayar',
+            'nama_akun' => 'PLN Gerai Utama',
+            'nomor_pelanggan_atau_meter' => '531234567890',
+            'daya_atau_paket' => '2200 VA',
+            'is_active' => true,
+            'created_by' => $manager->id,
+        ]);
+
+        $this->actingAs($manager)->post(route('sarpras.utilitas.log.store'), [
+            'utility_account_id' => $pln->id,
+            'tanggal_transaksi' => $today->format('Y-m-d H:i:s'),
+            'periode_bulan' => $today->format('Y-m'),
+            'sumber_biaya' => 'kas_sendiri',
+            'nominal_bayar' => 200000,
+            'biaya_admin' => 3000,
+            'jumlah_kwh' => 135.4,
+            'kode_token' => '1111-2222-3333-4444',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'utilitas']));
+        $utilExpense = OperationalExpense::where('auto_source', 'utility_log')->latest('id')->firstOrFail();
+
+        $this->actingAs($manager)->post(route('sarpras.utilitas.log.store'), [
+            'utility_account_id' => $pln->id,
+            'tanggal_transaksi' => $today->format('Y-m-d H:i:s'),
+            'periode_bulan' => $today->format('Y-m'),
+            'sumber_biaya' => 'voucher_bantuan',
+            'nominal_nilai_voucher' => 100000,
+            'pemberi_voucher' => 'PT Agrinas',
+            'jumlah_kwh' => 67.0,
+            'kode_token' => '5555-6666-7777-8888',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'utilitas']));
+        $voucherExpense = OperationalExpense::where('sumber_dana', 'voucher_bantuan')->latest('id')->firstOrFail();
+
+        // 2. Kendaraan & Log BBM
+        $motor = SarprasAsset::create([
+            'kode_aset' => 'SRP-PDF-01',
+            'category_id' => $vehicleCat->id,
+            'nama_aset' => 'Motor bak roda 3',
+            'tipe_aset' => 'unit',
+            'qty' => 1,
+            'nomor_seri_atau_plat' => 'G 5678 BB',
+            'sumber_perolehan' => 'Agrinas',
+            'kondisi_saat_ini' => 'Baik',
+        ]);
+        $this->actingAs($manager)->post(route('sarpras.bbm.store'), [
+            'asset_id' => $motor->id,
+            'tanggal_isi' => $today->format('Y-m-d H:i:s'),
+            'jenis_bbm' => 'Pertalite',
+            'keperluan' => 'Antar droping',
+            'liter' => 5,
+            'total_biaya' => 50000,
+            'odometer_km' => 12345,
+            'petugas_nama' => 'Slamet',
+            'metode_bayar' => 'Tunai',
+            'sumber_biaya' => 'kas_sendiri',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'bbm']));
+        $fuelExpense = OperationalExpense::where('auto_source', 'fuel_log')->latest('id')->firstOrFail();
+
+        // 3. Pengeluaran Manual hari ini & bulan lalu (untuk uji filter Date Range Picker)
+        $manualToday = OperationalExpense::create([
+            'tanggal' => $today,
+            'expense_category_id' => $catAtk->id,
+            'sumber_dana' => 'kas_gerai',
+            'nominal' => 25000,
+            'keterangan' => 'Kertas thermal kasir',
+            'penanggung_jawab' => 'Dimas',
+            'created_by' => $manager->id,
+        ]);
+        OperationalExpense::create([
+            'tanggal' => $lastMonth,
+            'expense_category_id' => $catPln->id,
+            'sumber_dana' => 'kas_gerai',
+            'nominal' => 99999,
+            'keterangan' => 'Pengeluaran Bulan Lalu',
+            'penanggung_jawab' => 'Dimas',
+            'created_by' => $manager->id,
+        ]);
+
+        // 4. Uji /operasional?tab=pengeluaran ringkas + filter tanggal + AJAX markers
+        $opsRes = $this->actingAs($manager)->get(route('operasional.index', [
+            'tab' => 'pengeluaran',
+            'start_date' => $today->toDateString(),
+            'end_date' => $today->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertSee('data-kdkmp-ajax-root', false)
+            ->assertSee('Memuat data...')
+            ->assertSee('PLN Gerai Utama')
+            ->assertSee('Auto: Utilitas')
+            ->assertSee('ID: 531234567890')
+            ->assertSee('135,4 kWh')
+            ->assertSee('BBM Motor bak roda 3 (G 5678 BB)')
+            ->assertSee('Auto: BBM')
+            ->assertSee('Pertalite 5 L')
+            ->assertSee('Antar droping')
+            ->assertSee('Manual')
+            ->assertSee('Kertas thermal kasir')
+            ->assertDontSee('Pengeluaran Bulan Lalu')
+            ->assertSee(route('operasional.pengeluaran.pdf', $utilExpense), false);
+
+        // Total kas hari ini: 203.000 + 50.000 + 25.000 = 278.000 (voucher dikecualikan)
+        $this->assertSame(278000.0, (float) $opsRes->viewData('expenseSummary')['total_kas']);
+        $this->assertSame(1, (int) $opsRes->viewData('expenseSummary')['voucher_count']);
+
+        // 5. Uji Cetak PDF A4 untuk semua jenis entri
+        $this->actingAs($manager)->get(route('operasional.pengeluaran.pdf', $manualToday))
+            ->assertOk()
+            ->assertSee('BUKTI PENGELUARAN / KUITANSI KAS OPERASIONAL')
+            ->assertSee($manualToday->proofNumber())
+            ->assertSee('Manual')
+            ->assertSee('Rp 25.000');
+
+        $this->actingAs($manager)->get(route('operasional.pengeluaran.pdf', $utilExpense))
+            ->assertOk()
+            ->assertSee('Auto: Utilitas')
+            ->assertSee('PLN Gerai Utama')
+            ->assertSee('XXXX-XXXX-••••-4444')
+            ->assertSee('135,4 kWh')
+            ->assertSee('Rp 203.000');
+
+        $this->actingAs($manager)->get(route('operasional.pengeluaran.pdf', $fuelExpense))
+            ->assertOk()
+            ->assertSee('Auto: BBM')
+            ->assertSee('G 5678 BB')
+            ->assertSee('12.345 km')
+            ->assertSee('Rp 50.000');
+
+        $this->actingAs($manager)->get(route('operasional.pengeluaran.pdf', $voucherExpense))
+            ->assertOk()
+            ->assertSee('Rp 0 (Voucher / Bantuan)')
+            ->assertSee('PT Agrinas');
+
+        // 6. Uji Date Range Picker di /operasional?tab=kunjungan (Operasional & Mitra)
+        \App\Models\VisitLog::create([
+            'tanggal' => $today,
+            'tujuan' => 'Balai Desa',
+            'nama_instansi' => 'Kantor Desa Lawatan',
+            'pic_nama' => 'Pak Kades',
+            'hasil_output' => 'Koordinasi hari ini',
+            'created_by' => $manager->id,
+        ]);
+        \App\Models\VisitLog::create([
+            'tanggal' => $lastMonth,
+            'tujuan' => 'PT. Agrinas',
+            'nama_instansi' => 'Kantor Regional Lama',
+            'pic_nama' => 'Bu Dina',
+            'hasil_output' => 'Kunjungan bulan lalu',
+            'created_by' => $manager->id,
+        ]);
+        $visitRes = $this->actingAs($manager)->get(route('operasional.index', [
+            'tab' => 'kunjungan',
+            'start_date' => $today->toDateString(),
+            'end_date' => $today->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertSee('data-kdkmp-ajax-root', false)
+            ->assertSee('Memuat data...')
+            ->assertSee('Kantor Desa Lawatan')
+            ->assertDontSee('Kantor Regional Lama');
+        $this->assertSame(1, (int) $visitRes->viewData('visitSummary')['total_visits']);
+
+        // 7. Uji tabel Daftar Seluruh Pengeluaran di /laporan?tab=keuangan & PDF
+        $laporan = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'keuangan',
+            'start_date' => $today->toDateString(),
+            'end_date' => $today->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertSee('Daftar Seluruh Pengeluaran Operasional')
+            ->assertSee('PLN Gerai Utama')
+            ->assertSee('BBM Motor bak roda 3 (G 5678 BB)')
+            ->assertSee('Kertas thermal kasir')
+            ->assertSee('Voucher (Rp 0)')
+            ->assertSee('Total Pengeluaran Kas (Tidak Termasuk Voucher / Bantuan)')
+            ->assertDontSee('Pengeluaran Bulan Lalu');
+        $this->assertSame(278000.0, (float) $laporan->viewData('summary')['pengeluaran']);
+
+        $this->actingAs($manager)->get(route('laporan.pdf', [
+            'tab' => 'keuangan',
+            'start_date' => $today->toDateString(),
+            'end_date' => $today->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertSee('Daftar Seluruh Pengeluaran Operasional')
+            ->assertSee('Voucher (Rp 0)')
+            ->assertSee('Rp 278.000');
+    }
+
+    public function test_laporan_peringkat_and_stok_pagination_and_sarpras_style_ui(): void
+    {
+        $manager = $this->makeUser('Manajer');
+        $unit = \App\Models\Unit::firstOrCreate(['kode' => 'PCS'], ['nama' => 'Pcs', 'is_active' => true]);
+        $today = now('Asia/Jakarta');
+        $start = $today->copy()->startOfMonth()->toDateString();
+        $end = $today->copy()->endOfMonth()->toDateString();
+
+        $existingActiveProducts = \App\Models\Product::where('is_active', true)->count();
+
+        for ($i = 1; $i <= 12; $i++) {
+            \App\Models\Customer::create([
+                'nama_lengkap' => sprintf('Warga Peringkat %02d', $i),
+                'asal_wilayah' => 'Warga Desa',
+                'rt' => '001',
+                'rw' => '002',
+                'is_anggota_koperasi' => $i <= 5,
+            ]);
+
+            \App\Models\Product::create([
+                'sku' => sprintf('STK-PG-%02d', $i),
+                'nama' => sprintf('Barang Stok Paginasi %02d', $i),
+                'sumber_barang' => $i <= 6 ? 'AGRINAS' : 'UMKM',
+                'kategori' => 'Sembako',
+                'is_subsidi' => $i <= 3,
+                'is_pupuk_subsidi' => false,
+                'unit_id' => $unit->id,
+                'stok_gudang' => 10,
+                'stok_jual' => $i <= 2 ? 2 : 15,
+                'stok_kritis' => 5,
+                'harga_beli' => 10000,
+                'harga_jual' => 12000,
+                'is_active' => true,
+            ]);
+        }
+
+        // Peringkat halaman 1 & 2 (10 baris per halaman)
+        $p1 = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'peringkat',
+            'start_date' => $start,
+            'end_date' => $end,
+            'per_page' => 10,
+            'page' => 1,
+        ]))
+            ->assertOk()
+            ->assertSee('data-kdkmp-ajax-root', false)
+            ->assertSee('Memuat data...')
+            ->assertSee('Total Konsumen')
+            ->assertSee('#1')
+            ->assertSee('#10');
+        $this->assertCount(10, $p1->viewData('rankingsPage')->items());
+        $this->assertSame(12, $p1->viewData('peringkatSummary')['total_konsumen']);
+        $this->assertSame(5, $p1->viewData('peringkatSummary')['anggota_count']);
+
+        $p2 = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'peringkat',
+            'start_date' => $start,
+            'end_date' => $end,
+            'per_page' => 10,
+            'page' => 2,
+        ]))
+            ->assertOk()
+            ->assertSee('#11')
+            ->assertSee('#12');
+        $this->assertCount(2, $p2->viewData('rankingsPage')->items());
+
+        // Pencarian q pada peringkat
+        $pSearch = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'peringkat',
+            'start_date' => $start,
+            'end_date' => $end,
+            'q' => 'Peringkat 12',
+        ]))->assertOk()->assertSee('Warga Peringkat 12');
+        $this->assertCount(1, $pSearch->viewData('rankingsPage')->items());
+
+        // Stok halaman 1 & 2 + filter sumber_barang + PDF/Excel tetap bisa diakses
+        $s1 = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'stok',
+            'start_date' => $start,
+            'end_date' => $end,
+            'q' => 'STK-PG-',
+            'per_page' => 10,
+            'page' => 1,
+        ]))
+            ->assertOk()
+            ->assertSee('data-kdkmp-ajax-root', false)
+            ->assertSee('Memuat data...')
+            ->assertSee('Total SKU Aktif')
+            ->assertSee('Stok Kritis / Minus')
+            ->assertSee('Subsidi')
+            ->assertSee('Non Subsidi');
+        $this->assertCount(10, $s1->viewData('productsPage')->items());
+        $this->assertSame(12, $s1->viewData('stokSummary')['total_sku']);
+        $this->assertSame(2, $s1->viewData('stokSummary')['stok_kritis']);
+
+        // Tanpa filter q, total SKU ikut mencakup produk bawaan seeder
+        $sAll = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'stok',
+            'start_date' => $start,
+            'end_date' => $end,
+            'per_page' => 10,
+            'page' => 1,
+        ]))->assertOk();
+        $this->assertSame($existingActiveProducts + 12, $sAll->viewData('stokSummary')['total_sku']);
+
+        $s2 = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'stok',
+            'start_date' => $start,
+            'end_date' => $end,
+            'q' => 'STK-PG-',
+            'per_page' => 10,
+            'page' => 2,
+        ]))->assertOk()->assertSee('Barang Stok Paginasi 12');
+        $this->assertCount(2, $s2->viewData('productsPage')->items());
+
+        $sFilter = $this->actingAs($manager)->get(route('laporan.index', [
+            'tab' => 'stok',
+            'start_date' => $start,
+            'end_date' => $end,
+            'q' => 'STK-PG-',
+            'sumber_barang' => 'UMKM',
+        ]))->assertOk();
+        $this->assertSame(6, $sFilter->viewData('stokSummary')['total_sku']);
+
+        $this->actingAs($manager)->get(route('laporan.pdf', ['tab' => 'peringkat', 'start_date' => $start, 'end_date' => $end]))->assertOk();
+        $this->actingAs($manager)->get(route('laporan.pdf', ['tab' => 'stok', 'start_date' => $start, 'end_date' => $end]))->assertOk();
+    }
+
+    public function test_vehicle_per_unit_plates_tab1_tab2_tab4_operasional_and_historical_snapshot(): void
+    {
+        $manager = $this->makeUser('Manajer');
+        $vehicleCat = SarprasCategory::where('is_vehicle', true)->firstOrFail();
+
+        // 1. Validasi duplikat & wajib isi di Tab 1 (qty = 2)
+        $this->actingAs($manager)->postJson(route('sarpras.aset.store'), [
+            'kode_aset' => 'SRP-DUP-01',
+            'category_id' => $vehicleCat->id,
+            'nama_aset' => 'Motor bak roda 3',
+            'tipe_aset' => 'massal',
+            'qty' => 2,
+            'plat_nomor_list' => ['g5678bb', 'G 5678 BB'],
+            'sumber_perolehan' => 'Agrinas',
+            'kondisi_saat_ini' => 'Baik',
+        ])->assertStatus(422)->assertJsonValidationErrors(['plat_nomor_list.1']);
+
+        $this->actingAs($manager)->postJson(route('sarpras.aset.store'), [
+            'kode_aset' => 'SRP-EMPTY-01',
+            'category_id' => $vehicleCat->id,
+            'nama_aset' => 'Motor bak roda 3',
+            'tipe_aset' => 'massal',
+            'qty' => 2,
+            'plat_nomor_list' => ['g5678bb', ''],
+            'sumber_perolehan' => 'Agrinas',
+            'kondisi_saat_ini' => 'Baik',
+        ])->assertStatus(422)->assertJsonValidationErrors(['plat_nomor_list.1']);
+
+        // Simpan 2 unit dengan auto-normalize (g5678bb -> G 5678 BB, g9012cc -> G 9012 CC)
+        $this->actingAs($manager)->post(route('sarpras.aset.store'), [
+            'kode_aset' => 'SRP-MTR-02',
+            'category_id' => $vehicleCat->id,
+            'nama_aset' => 'Motor bak roda 3',
+            'tipe_aset' => 'massal',
+            'qty' => 2,
+            'plat_nomor_list' => ['g5678bb', 'g9012cc'],
+            'sumber_perolehan' => 'Agrinas',
+            'kondisi_saat_ini' => 'Baik',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'aset']));
+
+        $motor = SarprasAsset::where('kode_aset', 'SRP-MTR-02')->firstOrFail();
+        $this->assertSame(['G 5678 BB', 'G 9012 CC'], $motor->plat_nomor_list);
+
+        // Kedua unit belum ada plat diperbolehkan (tidak dianggap duplikat)
+        $this->actingAs($manager)->post(route('sarpras.aset.store'), [
+            'kode_aset' => 'SRP-NOP-02',
+            'category_id' => $vehicleCat->id,
+            'nama_aset' => 'Motor Baru',
+            'tipe_aset' => 'massal',
+            'qty' => 2,
+            'plat_belum_ada' => [1, 1],
+            'plat_nomor_list' => ['', ''],
+            'sumber_perolehan' => 'Agrinas',
+            'kondisi_saat_ini' => 'Baik',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'aset']));
+        $noPlateAsset = SarprasAsset::where('kode_aset', 'SRP-NOP-02')->firstOrFail();
+        $this->assertSame(['BELUM ADA PLAT', 'BELUM ADA PLAT'], $noPlateAsset->plat_nomor_list);
+
+        // Tampilan Tab 1 menampilkan badge kedua plat dan tidak ada atribut x-data terpotong tanda kutip ganda
+        $this->actingAs($manager)->get(route('sarpras.index', ['tab' => 'aset']))
+            ->assertOk()
+            ->assertSee('G 5678 BB')
+            ->assertSee('G 9012 CC')
+            ->assertDontSee('`Plat "${val}"', false);
+
+        // Export Excel mengandung kedua plat dipisahkan ';'
+        $expRes = $this->actingAs($manager)->get(route('sarpras.aset.export', ['q' => 'SRP-MTR-02']))->assertOk();
+        $sheet = IOFactory::load($expRes->getFile()->getPathname())->getSheet(0);
+        $this->assertSame('G 5678 BB; G 9012 CC', $sheet->getCell('F2')->getValue());
+
+        // 2. Tab 2: Wajib pilih unit plat terdampak untuk qty > 1
+        $this->actingAs($manager)->postJson(route('sarpras.kejadian.store'), [
+            'kode_laporan' => 'KJD-PLT-01',
+            'cakupan_laporan' => 'aset_sarpras',
+            'asset_id' => $motor->id,
+            'identitas_unit' => '',
+            'tanggal_kejadian' => now()->format('Y-m-d H:i:s'),
+            'jenis_kejadian' => 'Kerusakan Ringan',
+            'prioritas' => 'normal',
+            'dampak_operasional' => 'buka_normal',
+            'deskripsi_kejadian' => 'Ban bocor',
+            'status_penanganan' => 'Dilaporkan',
+        ])->assertStatus(422)->assertJsonValidationErrors(['identitas_unit']);
+
+        $this->actingAs($manager)->post(route('sarpras.kejadian.store'), [
+            'kode_laporan' => 'KJD-PLT-01',
+            'cakupan_laporan' => 'aset_sarpras',
+            'asset_id' => $motor->id,
+            'identitas_unit' => 'g5678bb',
+            'tanggal_kejadian' => now()->format('Y-m-d H:i:s'),
+            'jenis_kejadian' => 'Kerusakan Ringan',
+            'prioritas' => 'normal',
+            'dampak_operasional' => 'buka_normal',
+            'deskripsi_kejadian' => 'Ban belakang bocor',
+            'status_penanganan' => 'Dilaporkan',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'kejadian']));
+
+        $incident = SarprasIncident::where('kode_laporan', 'KJD-PLT-01')->firstOrFail();
+        $this->assertSame('G 5678 BB', $incident->identitas_unit);
+
+        // Buat share link publik & cek tampil di internal, publik, dan PDF A4
+        $this->actingAs($manager)->post(route('sarpras.kejadian.share.save', $incident), [
+            'action' => 'save',
+            'expiry_preset' => '3',
+            'logo_mode' => 'both',
+        ])->assertOk();
+        $incident->refresh();
+
+        $this->actingAs($manager)->get(route('sarpras.index', ['tab' => 'kejadian']))->assertOk()->assertSee('G 5678 BB');
+        $this->actingAs($manager)->get(route('sarpras.kejadian.pdf', $incident))->assertOk()->assertSee('G 5678 BB');
+        $this->get(route('public.incident.show', $incident->share_token))->assertOk()->assertSee('G 5678 BB');
+
+        // 3. Tab 4 BBM: chip plat wajib untuk qty > 1, odometer & km/L terpisah per unit plat
+        $this->actingAs($manager)->postJson(route('sarpras.bbm.store'), [
+            'asset_id' => $motor->id,
+            'plat_nomor' => '',
+            'tanggal_isi' => now()->format('Y-m-d H:i:s'),
+            'jenis_bbm' => 'Pertalite',
+            'keperluan' => 'Antar barang droping',
+            'liter' => 5,
+            'total_biaya' => 50000,
+            'odometer_km' => 1000,
+            'petugas_nama' => 'Slamet',
+            'metode_bayar' => 'Tunai',
+            'sumber_biaya' => 'kas_sendiri',
+        ])->assertStatus(422)->assertJsonValidationErrors(['plat_nomor']);
+
+        // Unit G 5678 BB: isi 1000 km (5 L), lalu 1100 km (5 L) -> 20 km/L
+        $this->actingAs($manager)->post(route('sarpras.bbm.store'), [
+            'asset_id' => $motor->id,
+            'plat_nomor' => 'G 5678 BB',
+            'tanggal_isi' => now()->subDay()->format('Y-m-d H:i:s'),
+            'jenis_bbm' => 'Pertalite',
+            'keperluan' => 'Antar barang droping',
+            'liter' => 5,
+            'total_biaya' => 50000,
+            'odometer_km' => 1000,
+            'petugas_nama' => 'Slamet',
+            'metode_bayar' => 'Tunai',
+            'sumber_biaya' => 'kas_sendiri',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'bbm']));
+
+        $this->actingAs($manager)->post(route('sarpras.bbm.store'), [
+            'asset_id' => $motor->id,
+            'plat_nomor' => 'G 5678 BB',
+            'tanggal_isi' => now()->format('Y-m-d H:i:s'),
+            'jenis_bbm' => 'Pertalite',
+            'keperluan' => 'Antar barang droping',
+            'liter' => 5,
+            'total_biaya' => 50000,
+            'odometer_km' => 1100,
+            'petugas_nama' => 'Slamet',
+            'metode_bayar' => 'Tunai',
+            'sumber_biaya' => 'kas_sendiri',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'bbm']))
+            ->assertSessionMissing('warning');
+
+        // Unit G 9012 CC: odo 200 km -> TIDAK memicu warning terhadap odo 1100 km milik G 5678 BB
+        $this->actingAs($manager)->post(route('sarpras.bbm.store'), [
+            'asset_id' => $motor->id,
+            'plat_nomor' => 'G 9012 CC',
+            'tanggal_isi' => now()->format('Y-m-d H:i:s'),
+            'jenis_bbm' => 'Pertalite',
+            'keperluan' => 'Ambil barang UMKM',
+            'liter' => 4,
+            'total_biaya' => 40000,
+            'odometer_km' => 200,
+            'petugas_nama' => 'Rudi',
+            'metode_bayar' => 'Tunai',
+            'sumber_biaya' => 'kas_sendiri',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'bbm']))
+            ->assertSessionMissing('warning');
+
+        // Filter Tab 4 per unit plat G 5678 BB -> 20 km/L, 10 L
+        $bbmFiltered = $this->actingAs($manager)->get(route('sarpras.index', [
+            'tab' => 'bbm',
+            'vehicle_key' => $motor->id.'|G 5678 BB',
+        ]))->assertOk()->assertSee('G 5678 BB')->assertDontSee('Ambil barang UMKM');
+        $this->assertSame(10.0, (float) $bbmFiltered->viewData('fuelSummary')['total_liter']);
+        $this->assertSame(20.0, (float) $bbmFiltered->viewData('fuelSummary')['estimasi_km_per_liter']);
+
+        // Auto-sync deskripsi di /operasional menyertakan plat nomor (G 5678 BB)
+        $fuelExp = OperationalExpense::where('auto_source', 'fuel_log')->where('keterangan', 'like', '%G 5678 BB%')->firstOrFail();
+        $this->assertStringContainsString('[BBM] Motor bak roda 3 (G 5678 BB)', $fuelExp->keterangan);
+        $this->actingAs($manager)->get(route('operasional.index', ['tab' => 'pengeluaran']))
+            ->assertOk()
+            ->assertSee('BBM Motor bak roda 3 (G 5678 BB)');
+
+        // 4. Snapshot historis: ubah plat di Tab 1 menjadi 1 unit G 1111 ZZ -> log lama & incident lama tetap G 5678 BB
+        $this->actingAs($manager)->put(route('sarpras.aset.update', $motor), [
+            'kode_aset' => 'SRP-MTR-02',
+            'category_id' => $vehicleCat->id,
+            'nama_aset' => 'Motor bak roda 3',
+            'tipe_aset' => 'unit',
+            'qty' => 1,
+            'plat_nomor_list' => ['G 1111 ZZ'],
+            'sumber_perolehan' => 'Agrinas',
+            'kondisi_saat_ini' => 'Baik',
+        ])->assertRedirect(route('sarpras.index', ['tab' => 'aset']));
+
+        $motor->refresh();
+        $incident->refresh();
+        $this->assertSame(['G 1111 ZZ'], $motor->plat_nomor_list);
+        $this->assertSame('G 5678 BB', $incident->identitas_unit);
+        $this->assertSame(2, SarprasFuelLog::where('asset_id', $motor->id)->where('plat_nomor', 'G 5678 BB')->count());
+        $this->assertSame(1, SarprasFuelLog::where('asset_id', $motor->id)->where('plat_nomor', 'G 9012 CC')->count());
+    }
 }

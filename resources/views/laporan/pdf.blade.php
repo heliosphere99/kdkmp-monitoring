@@ -123,6 +123,48 @@
                 @endforelse
             </tbody>
         </table>
+
+        <div class="text-[11px] font-extrabold text-[#134E5E] mt-4 mb-1.5">Daftar Seluruh Pengeluaran Operasional</div>
+        <table class="w-full border-collapse text-[9.5px]">
+            <thead>
+                <tr class="bg-[#134E5E] text-white">
+                    <th class="border border-slate-300 px-2 py-1 text-left">Tanggal</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left">Kategori</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left">Uraian / Sumber</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left">Sumber Dana</th>
+                    <th class="border border-slate-300 px-2 py-1 text-right">Nominal</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($expenses as $ex)
+                    @php
+                        $exMeta = ($expenseMetaById ?? [])[$ex->id] ?? $ex->buildDisplayMeta();
+                        $exIsVoucher = in_array($ex->sumber_dana, ['voucher_agrinas', 'voucher_bantuan'], true);
+                        $exSumberLabel = \App\Models\OperationalExpense::SUMBER_DANA_LABELS[$ex->sumber_dana ?? 'kas_gerai'] ?? 'Kas / Dana Gerai';
+                    @endphp
+                    <tr>
+                        <td class="border border-slate-300 px-2 py-1">{{ format_tanggal_id($ex->tanggal, true) }}</td>
+                        <td class="border border-slate-300 px-2 py-1">{{ $ex->category?->nama ?? '-' }}</td>
+                        <td class="border border-slate-300 px-2 py-1">
+                            <strong>{{ $exMeta['title'] }}</strong> [{{ $exMeta['source_badge'] }}]
+                            <div class="text-[8.5px] text-slate-500">{{ \Illuminate\Support\Str::limit($exMeta['subtext'], 90) }}</div>
+                        </td>
+                        <td class="border border-slate-300 px-2 py-1">{{ $exSumberLabel }}</td>
+                        <td class="border border-slate-300 px-2 py-1 text-right font-bold {{ $exIsVoucher ? 'text-purple-700' : 'text-rose-700' }}">
+                            {{ $exIsVoucher ? 'Voucher (Rp 0)' : rupiah($ex->nominal) }}
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" class="border border-slate-300 px-3 py-4 text-center text-slate-400">Tidak ada pengeluaran operasional.</td></tr>
+                @endforelse
+            </tbody>
+            <tfoot>
+                <tr class="bg-slate-100">
+                    <td colspan="4" class="border border-slate-300 px-2 py-1.5 text-right font-bold">Total Pengeluaran Kas (Tidak Termasuk Voucher / Bantuan)</td>
+                    <td class="border border-slate-300 px-2 py-1.5 text-right font-black text-rose-700">{{ rupiah($summary['pengeluaran']) }}</td>
+                </tr>
+            </tfoot>
+        </table>
     @elseif($tab === 'peringkat')
         <table class="w-full border-collapse text-[10px]">
             <thead>

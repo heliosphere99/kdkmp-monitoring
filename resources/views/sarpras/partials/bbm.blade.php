@@ -1,6 +1,33 @@
 @php
+    $vehicleMetaMap = $vehicleAssets->mapWithKeys(fn ($va) => [
+        (string) $va->id => [
+            'nama_aset' => $va->nama_aset,
+            'kode_aset' => $va->kode_aset,
+            'plates' => $va->effectivePlates(),
+        ],
+    ])->all();
+    $vehicleFilterOptions = [];
+    foreach ($vehicleAssets as $va) {
+        $pls = $va->effectivePlates();
+        if ($pls === []) {
+            $vehicleFilterOptions[] = [
+                'key' => $va->id.'|',
+                'label' => $va->nama_aset.' ('.$va->kode_aset.')',
+            ];
+        } else {
+            foreach ($pls as $pl) {
+                $vehicleFilterOptions[] = [
+                    'key' => $va->id.'|'.$pl,
+                    'label' => $va->nama_aset.' ('.$pl.')',
+                ];
+            }
+        }
+    }
+    $firstVehicle = $vehicleAssets->first();
+    $firstPlates = $firstVehicle ? $firstVehicle->effectivePlates() : [];
     $fuelDefaults = [
-        'asset_id' => (string) ($vehicleAssets->first()?->id ?? ''),
+        'asset_id' => (string) ($firstVehicle?->id ?? ''),
+        'plat_nomor' => count($firstPlates) === 1 ? $firstPlates[0] : '',
         'tanggal_isi' => now($tz)->format('Y-m-d\TH:i'),
         'jenis_bbm' => 'Pertalite',
         'keperluan' => '',
@@ -26,8 +53,29 @@
         actionUrl: '{{ route('sarpras.bbm.store') }}',
         form: @js($fuelDefaults),
         latestOdoMap: @js($latestOdoMap ?? []),
+        vehicleMetaMap: @js($vehicleMetaMap),
+        get selectedVehiclePlates() {
+            const info = this.vehicleMetaMap[String(this.form.asset_id || '')];
+            return info && Array.isArray(info.plates) ? info.plates : [];
+        },
+        syncSelectedPlate() {
+            const pls = this.selectedVehiclePlates;
+            if (pls.length === 1) {
+                this.form.plat_nomor = pls[0];
+            } else if (pls.length > 1) {
+                if (!this.editMode && !pls.includes(this.form.plat_nomor)) {
+                    this.form.plat_nomor = '';
+                }
+            } else if (!this.editMode) {
+                this.form.plat_nomor = '';
+            }
+        },
+        init() {
+            this.$watch('form.asset_id', () => this.syncSelectedPlate());
+        },
         get prevVehicleOdo() {
-            const val = this.latestOdoMap[String(this.form.asset_id)];
+            const key = String(this.form.asset_id || '') + '|' + String(this.form.plat_nomor || '');
+            const val = this.latestOdoMap[key];
             return val !== undefined && val !== null ? Number(val) : null;
         },
         get hasLowerOdoWarning() {
@@ -53,6 +101,7 @@
             this.actionUrl = window.appUrl(`/sarpras/bbm/${r.id}`);
             this.form = {
                 asset_id: String(r.asset_id || ''),
+                plat_nomor: r.plat_nomor || '',
                 tanggal_isi: r.tanggal_input || '',
                 jenis_bbm: r.jenis_bbm || 'Pertalite',
                 keperluan: r.keperluan || '',
@@ -78,7 +127,7 @@
     @php
         $bbmDefaultStart = now($tz)->startOfMonth()->toDateString();
         $bbmDefaultEnd = now($tz)->endOfMonth()->toDateString();
-        $bbmHasActiveFilter = request()->anyFilled(['q', 'asset_id', 'jenis_bbm', 'sumber_biaya', 'all_time'])
+        $bbmHasActiveFilter = request()->anyFilled(['q', 'asset_id', 'vehicle_key', 'jenis_bbm', 'sumber_biaya', 'all_time'])
             || ($startDate !== $bbmDefaultStart)
             || ($endDate !== $bbmDefaultEnd);
     @endphp
@@ -151,10 +200,10 @@
                        class="w-full rounded-xl border border-slate-200 bg-white pl-3 pr-8 py-2 text-xs focus:border-[#134E5E] focus:outline-none">
                 <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none">🔍</span>
             </div>
-            <select name="asset_id" class="lg:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium">
+            <select name="vehicle_key" class="lg:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium">
                 <option value="">Semua Kendaraan</option>
-                @foreach($vehicleAssets as $va)
-                    <option value="{{ $va->id }}" @selected((string) request('asset_id') === (string) $va->id)>{{ $va->nama_aset }} ({{ $va->nomor_seri_atau_plat ?: $va->kode_aset }})</option>
+                @foreach($vehicleFilterOptions as $vfo)
+                    <option value="{{ $vfo['key'] }}" @selected((string) request('vehicle_key') === (string) $vfo['key'])>{{ $vfo['label'] }}</option>
                 @endforeach
             </select>
             <select name="jenis_bbm" class="lg:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium">
@@ -185,6 +234,18 @@
                 </div>
             </div>
             <div data-sarpras-swap="table" class="space-y-3 transition-opacity duration-150">
+                @if(!empty($fuelSummary['per_kendaraan']))
+                    <div class="flex flex-wrap gap-2">
+                        @foreach($fuelSummary['per_kendaraan'] as $pk)
+                            <div class="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] flex items-center gap-2">
+                                <span class="font-bold text-[#134E5E]">{{ $pk['nama_aset'] }}</span>
+                                <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 font-mono font-bold text-[10px]">{{ $pk['plat'] }}</span>
+                                <span class="text-slate-600">{{ rtrim(rtrim(number_format($pk['total_liter'], 2, ',', '.'), '0'), ',') ?: '0' }} L</span>
+                                <span class="font-bold text-emerald-700">{{ $pk['km_per_liter'] !== null ? rtrim(rtrim(number_format($pk['km_per_liter'], 2, ',', '.'), '0'), ',').' km/L' : 'km/L: -' }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
                 <div class="overflow-x-auto rounded-xl border border-slate-200">
                     <table class="w-full text-xs simkop-table">
                 <thead>
@@ -204,6 +265,7 @@
                             $flPayload = [
                                 'id' => $fl->id,
                                 'asset_id' => $fl->asset_id,
+                                'plat_nomor' => $fl->plat_nomor ?: '',
                                 'tanggal_input' => $fl->tanggal_isi ? $fl->tanggal_isi->setTimezone($tz)->format('Y-m-d\TH:i') : '',
                                 'jenis_bbm' => $fl->jenis_bbm,
                                 'keperluan' => $fl->keperluan,
@@ -227,9 +289,11 @@
                             </td>
                             <td class="px-3.5 py-2.5">
                                 <div class="font-bold text-[#134E5E]">{{ $fl->asset?->nama_aset ?? '-' }}</div>
-                                <div class="text-[11px] font-mono text-slate-500">
-                                    {{ $fl->asset?->nomor_seri_atau_plat ?: $fl->asset?->kode_aset }}
-                                    @if($fl->odometer_km) &bull; Odo: {{ number_format($fl->odometer_km, 0, ',', '.') }} km @endif
+                                <div class="flex flex-wrap items-center gap-1 mt-0.5 text-[11px] font-mono text-slate-600">
+                                    <span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-900 font-bold text-[10px]">
+                                        {{ $fl->plat_nomor ?: ($fl->asset?->firstPlate() ?: $fl->asset?->kode_aset) }}
+                                    </span>
+                                    @if($fl->odometer_km) <span>&bull; Odo: {{ number_format($fl->odometer_km, 0, ',', '.') }} km</span> @endif
                                 </div>
                             </td>
                             <td class="px-3.5 py-2.5">
@@ -305,7 +369,7 @@
                         <label class="block font-bold mb-1">Kendaraan (Kategori is_vehicle) *</label>
                         <select name="asset_id" x-model="form.asset_id" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold">
                             @foreach($vehicleAssets as $va)
-                                <option value="{{ $va->id }}">{{ $va->nama_aset }} ({{ $va->nomor_seri_atau_plat ?: $va->kode_aset }})</option>
+                                <option value="{{ $va->id }}">{{ $va->nama_aset }} ({{ $va->platesDisplayLabel() ?: $va->kode_aset }})</option>
                             @endforeach
                         </select>
                     </div>
@@ -313,6 +377,35 @@
                         <label class="block font-bold mb-1">Tanggal &amp; Jam Isi *</label>
                         <input type="datetime-local" name="tanggal_isi" x-model="form.tanggal_isi" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
                     </div>
+                </div>
+
+                <!-- Pilihan Plat Unit Kendaraan (otomatis jika 1 unit, chip radio wajib jika > 1 unit) -->
+                <div x-show="selectedVehiclePlates.length > 0">
+                    <label class="block font-bold mb-1">Plat Nomor Unit Kendaraan <span class="text-rose-600">*</span></label>
+                    <template x-if="selectedVehiclePlates.length === 1">
+                        <div class="space-y-1">
+                            <input type="text" name="plat_nomor" x-model="form.plat_nomor" readonly class="w-full rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 font-mono font-bold text-sky-900 cursor-not-allowed">
+                            <div class="text-[10px] text-sky-700 font-semibold">Otomatis terisi (1 unit kendaraan)</div>
+                        </div>
+                    </template>
+                    <template x-if="selectedVehiclePlates.length > 1">
+                        <div class="space-y-1.5">
+                            <input type="hidden" name="plat_nomor" :value="form.plat_nomor">
+                            <div class="flex flex-wrap gap-1.5">
+                                <template x-for="pl in selectedVehiclePlates" :key="pl">
+                                    <button type="button"
+                                            @click="form.plat_nomor = pl"
+                                            :class="form.plat_nomor === pl ? 'bg-[#134E5E] text-white border-[#134E5E] shadow-2xs' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'"
+                                            class="px-3 py-1.5 rounded-xl border font-mono text-xs font-bold transition cursor-pointer"
+                                            x-text="pl"></button>
+                                </template>
+                                <template x-if="editMode && form.plat_nomor && !selectedVehiclePlates.includes(form.plat_nomor)">
+                                    <span class="px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-mono text-xs font-bold" x-text="form.plat_nomor + ' (historis)'"></span>
+                                </template>
+                            </div>
+                            <div x-show="!form.plat_nomor" class="text-[10px] text-rose-600 font-semibold">Wajib pilih plat nomor unit yang diisi BBM.</div>
+                        </div>
+                    </template>
                 </div>
 
                 <div>
