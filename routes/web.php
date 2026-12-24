@@ -24,6 +24,7 @@ use App\Http\Controllers\OperasionalController;
 use App\Http\Controllers\PortalAdminController;
 use App\Http\Controllers\PortalArticleController;
 use App\Http\Controllers\PublicPortalController;
+use App\Http\Controllers\PublicSarprasHandoverController;
 use App\Http\Controllers\PublicSarprasIncidentController;
 use App\Http\Controllers\PublicStbShareController;
 use App\Http\Controllers\QcGudangController;
@@ -110,6 +111,16 @@ Route::middleware('throttle:60,1')->group(function () {
     Route::get('/bukti-kejadian/{token}/foto/{photo}', [PublicSarprasIncidentController::class, 'photo'])
         ->where(['token' => '[A-Za-z0-9-]+', 'photo' => '[A-Za-z0-9_-]+'])
         ->name('public.incident.photo');
+
+    Route::get('/bukti-penerimaan-sarpras/{token}', [PublicSarprasHandoverController::class, 'show'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.sarpras-handover.show');
+    Route::get('/bukti-penerimaan-sarpras/{token}/pdf', [PublicSarprasHandoverController::class, 'pdf'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.sarpras-handover.pdf');
+    Route::get('/bukti-penerimaan-sarpras/{token}/foto/{photo}', [PublicSarprasHandoverController::class, 'photo'])
+        ->where(['token' => '[A-Za-z0-9-]+', 'photo' => '[0-9]+'])
+        ->name('public.sarpras-handover.photo');
 });
 
 // Maintenance Bypass
@@ -277,6 +288,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/batches/{batch}/retur', [QcGudangController::class, 'quickReturnFromBatch'])->middleware('module:qc_gudang,can_create')->name('qc.batches.retur');
         Route::get('/kadaluwarsa/export', [QcGudangController::class, 'exportExpiredBatches'])->middleware('module:qc_gudang,can_export')->name('qc.batches.export');
         Route::post('/retur', [QcGudangController::class, 'storeReturn'])->middleware('module:qc_gudang,can_create')->name('qc.retur.store');
+        Route::post('/retur/{returnItem}/alihkan-jual', [QcGudangController::class, 'reallocateReturnToSale'])->middleware('module:qc_gudang,can_edit')->name('qc.retur.reallocate');
+        Route::post('/retur/log-alih/{log}/batal', [QcGudangController::class, 'cancelReallocateReturn'])->middleware('module:qc_gudang,can_edit')->name('qc.retur.reallocate.cancel');
         Route::post('/retur/{returnItem}/resolve', [QcGudangController::class, 'resolveReturn'])->middleware('module:qc_gudang,can_edit')->name('qc.retur.resolve');
         Route::get('/retur/{returnItem}/pdf', [QcGudangController::class, 'returnPdf'])->name('qc.retur.pdf');
         Route::post('/gas-opname', [QcGudangController::class, 'submitGasOpname'])->middleware('module:qc_gudang,can_create')->name('qc.gas.opname');
@@ -375,6 +388,16 @@ Route::middleware('auth')->group(function () {
         Route::post('/bbm', [SarprasController::class, 'storeFuelLog'])->middleware('module:sarpras,can_create')->name('bbm.store');
         Route::put('/bbm/{fuelLog}', [SarprasController::class, 'updateFuelLog'])->middleware('module:sarpras,can_edit')->name('bbm.update');
         Route::delete('/bbm/{fuelLog}', [SarprasController::class, 'destroyFuelLog'])->middleware('module:sarpras,can_delete')->name('bbm.destroy');
+
+        Route::post('/penerimaan', [SarprasController::class, 'storeHandover'])->middleware('module:sarpras,can_create')->name('penerimaan.store');
+        Route::put('/penerimaan/{handover}', [SarprasController::class, 'updateHandover'])->middleware('module:sarpras,can_edit')->name('penerimaan.update');
+        Route::delete('/penerimaan/{handover}', [SarprasController::class, 'destroyHandover'])->middleware('module:sarpras,can_delete')->name('penerimaan.destroy');
+        Route::get('/penerimaan/{handover}/pdf', [SarprasController::class, 'handoverPdf'])->name('penerimaan.pdf');
+        Route::get('/penerimaan/{handover}/foto/{photo}', [SarprasController::class, 'handoverPhoto'])
+            ->where('photo', '[0-9]+')
+            ->name('penerimaan.photo');
+        Route::post('/penerimaan/{handover}/share', [SarprasController::class, 'saveHandoverShareLink'])->middleware('module:sarpras,can_edit')->name('penerimaan.share.save');
+        Route::delete('/penerimaan/{handover}/share', [SarprasController::class, 'revokeHandoverShareLink'])->middleware('module:sarpras,can_edit')->name('penerimaan.share.revoke');
     });
 
     // Pendataan & Kemitraan UMKM Desa

@@ -320,7 +320,7 @@
             <div x-show="guideOpen" x-cloak class="px-4 pb-4 pt-1 border-t border-emerald-200/70">
                 <div class="grid md:grid-cols-3 gap-2.5 text-[11px] leading-relaxed text-emerald-900/90 pt-2">
                     <div class="p-2.5 rounded-xl bg-white/90 border border-emerald-100">
-                        <strong>1. Kategori Template:</strong> Pilih <strong>Penjualan</strong> untuk rekap transaksi &amp; omzet; <strong>STB</strong> untuk penerimaan barang; <strong>Hasil QC Droping</strong> untuk pemeriksaan fisik; <strong>Retur</strong> untuk klaim retur; <strong>Kejadian / SARPRAS</strong> untuk berita acara kerusakan; atau <strong>Umum</strong>.
+                        <strong>1. Kategori Template:</strong> Pilih <strong>Penjualan</strong> untuk rekap transaksi &amp; omzet; <strong>STB</strong> untuk penerimaan barang; <strong>Hasil QC Droping</strong> untuk pemeriksaan fisik; <strong>Retur</strong> untuk klaim retur; <strong>Kejadian / SARPRAS</strong> untuk berita acara kerusakan; <strong>BAST SARPRAS</strong> untuk penerimaan/pengambilan aset; atau <strong>Umum</strong>.
                     </div>
                     <div class="p-2.5 rounded-xl bg-white/90 border border-emerald-100">
                         <strong>2. Link Publik &amp; Masa Berlaku:</strong> Sisipkan <code class="bg-emerald-100 px-1 rounded">{LINK_PUBLIK}</code>, <code class="bg-emerald-100 px-1 rounded">{MASA_BERLAKU_LINK}</code>, dan <code class="bg-emerald-100 px-1 rounded">{APLIKASI_BRANDING}</code> pada template STB / QC / Kejadian agar penerima dapat langsung mengunduh PDF A4 &amp; foto bukti.
@@ -433,6 +433,7 @@
                                 <option value="stb">STB (Penerimaan Barang)</option>
                                 <option value="qc">Hasil QC Droping</option>
                                 <option value="kejadian">Laporan Kejadian / SARPRAS</option>
+                                <option value="penerimaan_sarpras">BAST Penerimaan / Pengambilan SARPRAS</option>
                                 <option value="retur">Retur Barang</option>
                                 <option value="umum">Umum (Semua Modul)</option>
                             </select>
@@ -679,6 +680,7 @@
                 { key: 'qc', label: 'Hasil QC' },
                 { key: 'retur', label: 'Retur' },
                 { key: 'kejadian', label: 'Kejadian / SARPRAS' },
+                { key: 'penerimaan_sarpras', label: 'BAST SARPRAS' },
             ],
 
             varGroups: [
@@ -776,6 +778,22 @@
                     ]
                 },
                 {
+                    key: 'penerimaan_sarpras',
+                    shortTitle: 'BAST SARPRAS',
+                    title: 'Berita Acara Penerimaan / Pengambilan Aset SARPRAS',
+                    titleClass: 'text-teal-800',
+                    btnClass: 'bg-teal-50 border-teal-300 text-teal-900 hover:bg-[#134E5E] hover:text-white',
+                    items: [
+                        { token: '{NO_BAST}', desc: 'Nomor dokumen Berita Acara Serah Terima SARPRAS', sample: 'BAST-SRP-20261224-001', badgeClass: 'bg-teal-100 text-teal-900' },
+                        { token: '{JENIS_AKTIVITAS}', desc: 'Jenis aktivitas (Penerimaan / Droping Masuk atau Pengambilan)', sample: 'Penerimaan / Droping Masuk', badgeClass: 'bg-teal-100 text-teal-900' },
+                        { token: '{STATUS_QC}', desc: 'Status pemeriksaan fisik (Belum di-QC / Sudah di-QC beserta tanggal & pemeriksa)', sample: 'Sudah di-QC — 24 Des 2026, 14:10 WIB oleh Wahyu Handika', badgeClass: 'bg-teal-100 text-teal-900' },
+                        { token: '{PERUSAHAAN_PENGIRIM}', desc: 'Nama perusahaan pengirim, logistik, atau vendor', sample: 'PT. Agrinas Logistik Nusantara', badgeClass: 'bg-teal-100 text-teal-900' },
+                        { token: '{NAMA_KURIR}', desc: 'Nama kurir atau petugas pengantar barang', sample: 'Agus Setiawan', badgeClass: 'bg-teal-100 text-teal-900' },
+                        { token: '{NAMA_PENERIMA}', desc: 'Nama penerima barang di gerai KDKMP', sample: KDKMP_WA_CONFIG.userName, badgeClass: 'bg-teal-100 text-teal-900' },
+                        { token: '{NO_REFERENSI}', desc: 'Nomor Surat Jalan / DO / Resi pengantar', sample: 'SJ-2026-019', badgeClass: 'bg-teal-100 text-teal-900' },
+                    ]
+                },
+                {
                     key: 'barang',
                     shortTitle: 'List Barang',
                     title: 'List / Daftar Barang Lengkap',
@@ -798,6 +816,7 @@
                     penjualan: 'bg-emerald-100 text-emerald-800',
                     qc: 'bg-indigo-100 text-indigo-800',
                     kejadian: 'bg-amber-100 text-amber-900',
+                    penerimaan_sarpras: 'bg-teal-100 text-teal-900',
                     retur: 'bg-rose-100 text-rose-800',
                     umum: 'bg-sky-100 text-sky-800',
                     stb: 'bg-teal-100 text-[#134E5E]',
@@ -809,6 +828,7 @@
                     penjualan: 'Penjualan',
                     qc: 'Hasil QC',
                     kejadian: 'Kejadian',
+                    penerimaan_sarpras: 'BAST SARPRAS',
                     retur: 'Retur',
                     umum: 'Umum',
                     stb: 'STB',

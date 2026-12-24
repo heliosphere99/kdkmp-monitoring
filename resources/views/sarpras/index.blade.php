@@ -8,6 +8,7 @@
             'kejadian' => '2. Kejadian, Kerusakan & Bencana',
             'utilitas' => '3. Listrik, Wi-Fi & Air',
             'bbm' => '4. BBM Kendaraan',
+            'penerimaan' => '5. Penerimaan / Pengambilan',
         ];
     @endphp
     @foreach($tabs as $key => $label)
@@ -35,6 +36,10 @@
         @elseif($tab === 'bbm')
             <div data-kdkmp-partial-zone="sarpras-bbm">
                 @include('sarpras.partials.bbm')
+            </div>
+        @elseif($tab === 'penerimaan')
+            <div data-kdkmp-partial-zone="sarpras-penerimaan">
+                @include('sarpras.partials.penerimaan')
             </div>
         @endif
     </div>
@@ -79,9 +84,9 @@
                 url.searchParams.delete(key);
             }
         }
-        // Jika Tab 3/4 memilih Semua Waktu (kedua tanggal kosong), tandai all_time=1 agar tidak fallback ke bulan ini
+        // Jika Tab 3/4/5 memilih Semua Waktu (kedua tanggal kosong), tandai all_time=1 agar tidak fallback ke bulan ini
         const tabVal = url.searchParams.get('tab') || '';
-        if ((tabVal === 'utilitas' || tabVal === 'bbm')
+        if ((tabVal === 'utilitas' || tabVal === 'bbm' || tabVal === 'penerimaan')
             && url.searchParams.get('start_date') === ''
             && url.searchParams.get('end_date') === '') {
             url.searchParams.set('all_time', '1');
@@ -124,6 +129,10 @@
                 || (u.searchParams.has('end_date') && u.searchParams.get('end_date') !== (resetBtn.dataset.resetEnd || ''));
         } else if (tabVal === 'bbm') {
             hasActive = ['q', 'asset_id', 'jenis_bbm', 'sumber_biaya', 'all_time'].some((k) => (u.searchParams.get(k) || '') !== '')
+                || (u.searchParams.has('start_date') && u.searchParams.get('start_date') !== (resetBtn.dataset.resetStart || ''))
+                || (u.searchParams.has('end_date') && u.searchParams.get('end_date') !== (resetBtn.dataset.resetEnd || ''));
+        } else if (tabVal === 'penerimaan') {
+            hasActive = ['q', 'jenis', 'status_qc', 'all_time'].some((k) => (u.searchParams.get(k) || '') !== '')
                 || (u.searchParams.has('start_date') && u.searchParams.get('start_date') !== (resetBtn.dataset.resetStart || ''))
                 || (u.searchParams.has('end_date') && u.searchParams.get('end_date') !== (resetBtn.dataset.resetEnd || ''));
         }

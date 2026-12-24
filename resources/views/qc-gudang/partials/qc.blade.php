@@ -19,10 +19,77 @@
                 tanggal_terima: payload.tanggal_terima || '-',
                 submit_url: payload.submit_url || '',
                 catatan: '',
-                items: (payload.items || []).map(it => ({ ...it })),
+                items: (payload.items || []).map(it => ({
+                    ...it,
+                    qty_diterima: this.roundQty(Math.max(0, this.parseSafeQty(it.qty_diterima))),
+                    qty_baik: this.roundQty(Math.max(0, this.parseSafeQty(it.qty_baik))),
+                    qty_rusak: this.roundQty(Math.max(0, this.parseSafeQty(it.qty_rusak))),
+                })),
             };
             this.formDirty = false;
             this.qcModalOpen = true;
+        },
+        parseSafeQty(val) {
+            if (val === '' || val === null || val === undefined) return 0;
+            const n = Number(String(val).replace(',', '.'));
+            return Number.isFinite(n) ? n : 0;
+        },
+        roundQty(val) {
+            return Math.round(Number(val || 0) * 100) / 100;
+        },
+        syncFromRusak(it, el) {
+            const rawVal = el ? el.value : it.qty_rusak;
+            const total = this.roundQty(Math.max(0, this.parseSafeQty(it.qty_diterima)));
+            if (rawVal === '' || rawVal === null || rawVal === undefined) {
+                it.qty_rusak = '';
+                it.qty_baik = total;
+                this.formDirty = true;
+                return;
+            }
+            let rusak = this.parseSafeQty(rawVal);
+            const clamped = rusak < 0 || rusak > total;
+            if (rusak < 0) rusak = 0;
+            if (rusak > total) rusak = total;
+            rusak = this.roundQty(rusak);
+            const baik = this.roundQty(Math.max(0, total - rusak));
+            it.qty_rusak = rusak;
+            it.qty_baik = baik;
+            if (clamped && el) el.value = String(rusak);
+            this.formDirty = true;
+        },
+        syncFromBaik(it, el) {
+            const rawVal = el ? el.value : it.qty_baik;
+            const total = this.roundQty(Math.max(0, this.parseSafeQty(it.qty_diterima)));
+            if (rawVal === '' || rawVal === null || rawVal === undefined) {
+                it.qty_baik = '';
+                it.qty_rusak = total;
+                this.formDirty = true;
+                return;
+            }
+            let baik = this.parseSafeQty(rawVal);
+            const clamped = baik < 0 || baik > total;
+            if (baik < 0) baik = 0;
+            if (baik > total) baik = total;
+            baik = this.roundQty(baik);
+            const rusak = this.roundQty(Math.max(0, total - baik));
+            it.qty_baik = baik;
+            it.qty_rusak = rusak;
+            if (clamped && el) el.value = String(baik);
+            this.formDirty = true;
+        },
+        normalizePairOnBlur(it, field) {
+            const total = this.roundQty(Math.max(0, this.parseSafeQty(it.qty_diterima)));
+            if (field === 'rusak') {
+                const val = it.qty_rusak === '' ? 0 : this.parseSafeQty(it.qty_rusak);
+                const clamped = this.roundQty(Math.min(total, Math.max(0, val)));
+                it.qty_rusak = clamped;
+                it.qty_baik = this.roundQty(Math.max(0, total - clamped));
+            } else {
+                const val = it.qty_baik === '' ? total : this.parseSafeQty(it.qty_baik);
+                const clamped = this.roundQty(Math.min(total, Math.max(0, val)));
+                it.qty_baik = clamped;
+                it.qty_rusak = this.roundQty(Math.max(0, total - clamped));
+            }
         },
         closeModalDirectly() {
             this.qcModalOpen = false;
@@ -364,11 +431,13 @@
                                             <span x-text="it.unit"></span>
                                         </td>
                                         <td class="p-2.5">
-                                            <input type="number" step="0.01" min="0" :name="`items[${it.id}][qty_baik]`" x-model="it.qty_baik" required
+                                            <input type="number" step="0.01" min="0" :max="it.qty_diterima" :name="`items[${it.id}][qty_baik]`" x-model="it.qty_baik"
+                                                @input="syncFromBaik(it, $event.target)" @change="syncFromBaik(it, $event.target)" @blur="normalizePairOnBlur(it, 'baik')" required
                                                 class="w-full min-w-[72px] rounded-lg border border-slate-300 px-2 py-1.5 text-center font-bold text-emerald-700">
                                         </td>
                                         <td class="p-2.5">
-                                            <input type="number" step="0.01" min="0" :name="`items[${it.id}][qty_rusak]`" x-model="it.qty_rusak" required
+                                            <input type="number" step="0.01" min="0" :max="it.qty_diterima" :name="`items[${it.id}][qty_rusak]`" x-model="it.qty_rusak"
+                                                @input="syncFromRusak(it, $event.target)" @change="syncFromRusak(it, $event.target)" @blur="normalizePairOnBlur(it, 'rusak')" required
                                                 class="w-full min-w-[72px] rounded-lg border border-slate-300 px-2 py-1.5 text-center font-bold text-rose-700">
                                         </td>
                                         <td class="p-2.5">

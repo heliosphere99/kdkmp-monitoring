@@ -67,6 +67,7 @@ class DataResetService
         'agrinas_transfers',
         'stb_items',
         'qc_inspections',
+        'qc_retur_to_sale_logs',
         'returns',
         'product_batches',
         'stbs',
@@ -82,6 +83,8 @@ class DataResetService
         'umkms',
         'sarpras_fuel_logs',
         'utility_logs',
+        'sarpras_handover_items',
+        'sarpras_handovers',
         'sarpras_incidents',
         'sarpras_assets',
         'utility_accounts',
@@ -121,6 +124,7 @@ class DataResetService
         'agrinas_transfers',
         'stb_items',
         'qc_inspections',
+        'qc_retur_to_sale_logs',
         'returns',
         'product_batches',
         'stbs',
@@ -128,6 +132,8 @@ class DataResetService
         'stock_movements',
         'sarpras_fuel_logs',
         'utility_logs',
+        'sarpras_handover_items',
+        'sarpras_handovers',
         'sarpras_incidents',
         'operational_expenses',
         'visit_logs',
@@ -185,9 +191,10 @@ class DataResetService
         $sarprasAssetsCount = Schema::hasTable('sarpras_assets') ? SarprasAsset::count() : 0;
         $utilityAccountsCount = Schema::hasTable('utility_accounts') ? UtilityAccount::count() : 0;
         $sarprasIncidentsCount = Schema::hasTable('sarpras_incidents') ? SarprasIncident::count() : 0;
+        $sarprasHandoversCount = Schema::hasTable('sarpras_handovers') ? DB::table('sarpras_handovers')->count() : 0;
         $utilityLogsCount = Schema::hasTable('utility_logs') ? UtilityLog::count() : 0;
         $sarprasFuelLogsCount = Schema::hasTable('sarpras_fuel_logs') ? SarprasFuelLog::count() : 0;
-        $sarprasLogsCount = $sarprasIncidentsCount + $utilityLogsCount + $sarprasFuelLogsCount;
+        $sarprasLogsCount = $sarprasIncidentsCount + $sarprasHandoversCount + $utilityLogsCount + $sarprasFuelLogsCount;
 
         $trxCardTotal = $totalSales + $totalStb + $totalGas + $shiftsCount + $batchesCount
             + $movementsCount + $expensesCount + $visitsCount + $guestBooksCount

@@ -4,6 +4,13 @@
 @section('doc_heading', 'Berita Acara Retur Barang — ' . $retur->no_retur)
 
 @section('a4_content')
+    @php
+        $fmtQ = static fn ($v) => rtrim(rtrim(number_format((float) $v, 2, ',', '.'), '0'), ',');
+        $unitName = $retur->product?->unit?->nama ?? '';
+        $showReallocDetail = !empty($includeReallocated) && (float) ($qtyDialihkan ?? 0) > 0;
+        $displayQty = isset($sisaRetur) ? (float) $sisaRetur : (float) $retur->qty;
+    @endphp
+
     <x-kop-surat-print
         :identitas="$identitas ?? []"
         :logos="$logos ?? []"
@@ -27,7 +34,19 @@
         <div class="grid grid-cols-3 gap-2">
             <div class="text-slate-500 font-semibold">Produk &amp; Jumlah</div>
             <div class="col-span-2 font-bold text-[#134E5E]">
-                : {{ $retur->product?->nama ?? '-' }} ({{ number_format($retur->qty, 0, ',', '.') }} {{ $retur->product?->unit?->nama ?? '' }})
+                @if($showReallocDetail)
+                    : {{ $retur->product?->nama ?? '-' }}
+                    <div class="mt-1.5 rounded border border-indigo-200 bg-white p-2 text-[10px] space-y-1 font-normal text-slate-800">
+                        <div class="flex justify-between"><span>Qty Retur Awal:</span><strong>{{ $fmtQ($qtyAwal) }} {{ $unitName }}</strong></div>
+                        <div class="flex justify-between text-indigo-800"><span>Dialihkan ke Stok Jual:</span><strong>{{ $fmtQ($qtyDialihkan) }} {{ $unitName }}</strong></div>
+                        <div class="flex justify-between border-t border-slate-200 pt-1 text-[#134E5E] font-bold"><span>Sisa Menunggu Dijemput:</span><strong>{{ $fmtQ($displayQty) }} {{ $unitName }}</strong></div>
+                    </div>
+                    <div class="mt-1 text-[9.5px] font-normal italic text-slate-600">
+                        Catatan: {{ $fmtQ($qtyDialihkan) }} {{ $unitName }} telah dialihkan ke stok jual.
+                    </div>
+                @else
+                    : {{ $retur->product?->nama ?? '-' }} ({{ $fmtQ($displayQty) }} {{ $unitName }})
+                @endif
             </div>
         </div>
         <div class="grid grid-cols-3 gap-2">
@@ -37,10 +56,36 @@
         <div class="grid grid-cols-3 gap-2">
             <div class="text-slate-500 font-semibold">Status &amp; Penyelesaian</div>
             <div class="col-span-2 font-bold text-slate-900">
-                : {{ strtoupper($retur->status) }} {{ $retur->jenis_penyelesaian ? "({$retur->jenis_penyelesaian})" : '' }}
+                : {{ strtoupper($retur->statusLabel()) }} {{ $retur->status === 'selesai' && $retur->jenis_penyelesaian ? "({$retur->jenis_penyelesaian})" : '' }}
             </div>
         </div>
     </div>
+
+    @if($showReallocDetail && !empty($activeReallocLogs) && $activeReallocLogs->count() > 0)
+        <div class="mb-5">
+            <div class="text-[11px] font-bold text-indigo-900 mb-1.5">Rincian Pengalihan ke Stok Jual:</div>
+            <table class="w-full border-collapse border border-slate-300 text-[10px]">
+                <thead>
+                    <tr class="bg-slate-100">
+                        <th class="border border-slate-300 px-2 py-1 text-left">Tanggal</th>
+                        <th class="border border-slate-300 px-2 py-1 text-center">Qty</th>
+                        <th class="border border-slate-300 px-2 py-1 text-left">Alasan</th>
+                        <th class="border border-slate-300 px-2 py-1 text-left">Petugas</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($activeReallocLogs as $lg)
+                        <tr>
+                            <td class="border border-slate-300 px-2 py-1">{{ format_tanggal_id($lg->created_at, true) }}</td>
+                            <td class="border border-slate-300 px-2 py-1 text-center font-bold">{{ $fmtQ($lg->qty) }} {{ $unitName }}</td>
+                            <td class="border border-slate-300 px-2 py-1">{{ $lg->alasan }}</td>
+                            <td class="border border-slate-300 px-2 py-1">{{ $lg->creator?->name ?? '-' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
 
     @if(!empty($photoUrls))
         <div class="mb-5">

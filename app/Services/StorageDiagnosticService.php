@@ -649,6 +649,7 @@ class StorageDiagnosticService
             'umkms' => ['model' => \App\Models\Umkm::class, 'list' => ['photos'], 'single' => []],
             'sarpras_assets' => ['model' => \App\Models\SarprasAsset::class, 'list' => ['photos'], 'single' => []],
             'sarpras_incidents' => ['model' => \App\Models\SarprasIncident::class, 'list' => ['photos_before', 'photos_after'], 'single' => []],
+            'sarpras_handovers' => ['model' => \App\Models\SarprasHandover::class, 'list' => ['photos'], 'single' => []],
             'utility_logs' => ['model' => \App\Models\UtilityLog::class, 'list' => ['photo_struk'], 'single' => []],
             'sarpras_fuel_logs' => ['model' => \App\Models\SarprasFuelLog::class, 'list' => ['photo_struk'], 'single' => []],
             'notes_accounts' => ['model' => \App\Models\NoteAccount::class, 'list' => ['attachments'], 'single' => []],

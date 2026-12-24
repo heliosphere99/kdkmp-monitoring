@@ -187,6 +187,15 @@ class InitialDataSeeder extends Seeder
             ]
         );
         WaTemplate::firstOrCreate(
+            ['kode' => 'penerimaan-sarpras-link-publik'],
+            [
+                'nama' => 'Bagikan Berita Acara Penerimaan / Pengambilan SARPRAS',
+                'kategori' => 'penerimaan_sarpras',
+                'isi_template' => "*BERITA ACARA SERAH TERIMA SARPRAS*\n{NAMA_KDKMP}\n\nNo. Dokumen: *{NO_BAST}*\nJenis Aktivitas: {JENIS_AKTIVITAS}\nStatus QC: {STATUS_QC}\nTanggal / Jam: {TANGGAL} ({JAM_WIB})\nPengirim / Vendor: {PERUSAHAAN_PENGIRIM}\nKurir: {NAMA_KURIR}\nPenerima: {NAMA_PENERIMA}\n\n*Daftar Barang:*\n{DAFTAR_BARANG}\n\nLampiran Foto: {JUMLAH_FOTO} foto\nSilakan buka Berita Acara & unduh PDF A4 melalui tautan resmi berikut:\n{LINK_PUBLIK}\n\n⏳ {MASA_BERLAKU_LINK}\n— Dikirim melalui {APLIKASI_BRANDING}",
+                'is_active' => true,
+            ]
+        );
+        WaTemplate::firstOrCreate(
             ['kode' => 'stb-babinsa'],
             [
                 'nama' => 'Laporan Droping ke Babinsa / Pendamping',

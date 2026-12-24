@@ -10,11 +10,15 @@ use App\Models\GasCylinderBalance;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\QcInspection;
+use App\Models\QcReturToSaleLog;
 use App\Models\ReturnItem;
+use App\Models\SaleItem;
 use App\Models\Stb;
+use App\Models\StbItem;
 use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\WaTemplate;
+use App\Services\ActivityLogger;
 use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
 use App\Services\QrService;
@@ -156,9 +160,23 @@ class QcGudangController extends Controller
 
             $batches = $batchQuery->paginate($perPage)->withQueryString();
         } elseif ($tab === 'retur') {
-            $retQuery = ReturnItem::with(['supplier', 'product.unit', 'stb', 'creator', 'resolver']);
+            $retQuery = ReturnItem::with([
+                'supplier',
+                'product.unit',
+                'stb',
+                'creator',
+                'resolver',
+                'reallocationLogs.creator',
+                'reallocationLogs.canceller',
+                'reallocationLogs.stockBatch',
+            ]);
             if ($q !== '') {
-                $retQuery->where(fn ($sub) => $sub->where('no_retur', 'like', "%{$q}%")->orWhere('alasan', 'like', "%{$q}%"));
+                $retQuery->where(function ($sub) use ($q) {
+                    $sub->where('no_retur', 'like', "%{$q}%")
+                        ->orWhere('alasan', 'like', "%{$q}%")
+                        ->orWhereHas('product', fn ($p) => $p->where('nama', 'like', "%{$q}%")->orWhere('sku', 'like', "%{$q}%"))
+                        ->orWhereHas('supplier', fn ($s) => $s->where('nama', 'like', "%{$q}%"));
+                });
             }
             if ($status = $request->query('status')) {
                 $retQuery->where('status', $status);
@@ -166,9 +184,14 @@ class QcGudangController extends Controller
             if (in_array($sort, ['no_retur', 'tanggal_retur', 'status', 'qty'], true)) {
                 $retQuery->orderBy($sort, $dir);
             } else {
-                $retQuery->latest('tanggal_retur');
+                $retQuery->latest('tanggal_retur')->latest('id');
             }
             $returns = $retQuery->paginate($perPage)->withQueryString();
+
+            // Peta HPP asal per retur (untuk tampilan modal Alihkan ke Stok Jual)
+            $returns->getCollection()->each(function (ReturnItem $r) {
+                $r->setAttribute('hpp_satuan_preview', $this->resolveHppForReturn($r));
+            });
         } elseif ($tab === 'gas') {
             $gasBalances = GasCylinderBalance::orderBy('ukuran_gas')->get();
             $logQuery = GasCirculationLog::with(['supplier', 'creator']);
@@ -388,7 +411,7 @@ class QcGudangController extends Controller
 
     public function resolveReturn(Request $request, ReturnItem $returnItem)
     {
-        if ($returnItem->status === 'selesai') {
+        if (in_array($returnItem->status, ['selesai', 'dialihkan_penuh'], true)) {
             return back()->with('warning', 'Retur ini sudah diselesaikan.');
         }
 
@@ -397,24 +420,357 @@ class QcGudangController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $returnItem, $data) {
-            $returnItem->update([
+            $locked = ReturnItem::with('product')->lockForUpdate()->findOrFail($returnItem->id);
+            $sisa = $locked->sisaRetur();
+
+            $locked->update([
                 'status' => 'selesai',
                 'jenis_penyelesaian' => $data['jenis_penyelesaian'],
                 'tanggal_selesai' => now(),
                 'resolved_by' => $request->user()->id,
             ]);
 
-            if ($data['jenis_penyelesaian'] === 'Ganti Barang Baru' && $returnItem->product) {
-                $returnItem->product->increment('stok_gudang', (float) $returnItem->qty);
+            if ($data['jenis_penyelesaian'] === 'Ganti Barang Baru' && $locked->product && $sisa > 0) {
+                $locked->product->increment('stok_gudang', $sisa);
             }
         });
 
         return back()->with('success', "Retur {$returnItem->no_retur} diselesaikan ({$data['jenis_penyelesaian']}).");
     }
 
-    public function returnPdf(ReturnItem $returnItem, DynamicConfigService $configService, QrService $qr)
+    public function reallocateReturnToSale(Request $request, ReturnItem $returnItem)
     {
-        $returnItem->load(['supplier', 'product.unit', 'stb', 'creator', 'resolver']);
+        $data = $request->validate([
+            'qty' => 'required|numeric|min:0.01',
+            'alasan' => 'required|string|max:500',
+        ], [
+            'qty.required' => 'Jumlah (qty) yang dialihkan wajib diisi.',
+            'qty.min' => 'Jumlah yang dialihkan minimal 0,01.',
+            'alasan.required' => 'Alasan pengalihan ke stok jual wajib diisi.',
+        ]);
+
+        $wantsJson = $request->expectsJson() || $request->ajax() || $request->header('X-Kdkmp-Modal-Ajax') === '1';
+
+        try {
+            $result = DB::transaction(function () use ($request, $returnItem, $data) {
+                $locked = ReturnItem::with(['product.unit', 'stb'])->lockForUpdate()->findOrFail($returnItem->id);
+
+                if (in_array($locked->status, ['selesai', 'dialihkan_penuh'], true)) {
+                    throw new \RuntimeException('Retur ini sudah selesai / telah dialihkan seluruhnya sehingga tidak dapat dialihkan lagi.');
+                }
+
+                $sisa = $locked->sisaRetur();
+                $qty = round((float) $data['qty'], 2);
+
+                if ($qty <= 0 || $qty > $sisa + 0.0001) {
+                    $sisaFmt = rtrim(rtrim(number_format($sisa, 2, ',', '.'), '0'), ',');
+                    throw new \RuntimeException("Qty melebihi sisa retur yang tersedia ({$sisaFmt}).");
+                }
+
+                $product = Product::lockForUpdate()->findOrFail($locked->product_id);
+                $hppSatuan = $this->resolveHppForReturn($locked);
+                $hargaJualPos = (float) ($product->harga_jual ?? 0);
+                $alasan = trim((string) $data['alasan']);
+
+                $originExpired = null;
+                $originStbItemId = null;
+                if ($locked->stb_id) {
+                    $stbItem = StbItem::where('stb_id', $locked->stb_id)
+                        ->where('product_id', $product->id)
+                        ->latest('id')
+                        ->first();
+                    if ($stbItem) {
+                        $originExpired = $product->tanpa_kadaluarsa ? null : $stbItem->expired_date;
+                        $originStbItemId = $stbItem->id;
+                    }
+                }
+
+                $batchCode = $this->generateExReturBatchCode();
+                $batch = ProductBatch::create([
+                    'product_id' => $product->id,
+                    'supplier_id' => $locked->supplier_id,
+                    'stb_id' => $locked->stb_id,
+                    'stb_item_id' => $originStbItemId,
+                    'kode_batch' => $batchCode,
+                    'expired_date' => $originExpired,
+                    'qty_awal' => $qty,
+                    'qty_sisa' => $qty,
+                    'notes' => "Ex-Retur QC (#{$locked->no_retur}) — HPP: ".rupiah($hppSatuan)." | {$alasan}",
+                    'created_by' => $request->user()->id,
+                ]);
+
+                $beforeGudang = (float) $product->stok_gudang;
+                $beforeJual = (float) $product->stok_jual;
+
+                $product->increment('stok_jual', $qty);
+
+                StockMovement::recordSafe([
+                    'product_id' => $product->id,
+                    'movement_type' => 'retur_ke_stok_jual',
+                    'direction' => 'in',
+                    'location' => 'retur_ke_etalase',
+                    'qty' => $qty,
+                    'qty_before_gudang' => $beforeGudang,
+                    'qty_after_gudang' => $beforeGudang,
+                    'qty_before_jual' => $beforeJual,
+                    'qty_after_jual' => $beforeJual + $qty,
+                    'reference_number' => $locked->no_retur,
+                    'description' => "Ex-Retur QC (#{$locked->no_retur}) dialihkan ke Stok Jual [Batch: {$batchCode}] — HPP: ".rupiah($hppSatuan)." | {$alasan}",
+                    'occurred_at' => now(),
+                    'created_by' => $request->user()->id,
+                ]);
+
+                $log = QcReturToSaleLog::create([
+                    'retur_id' => $locked->id,
+                    'product_id' => $product->id,
+                    'stock_batch_id' => $batch->id,
+                    'qty' => $qty,
+                    'hpp_satuan' => $hppSatuan,
+                    'harga_jual_pos' => $hargaJualPos,
+                    'alasan' => $alasan,
+                    'status' => 'aktif',
+                    'created_by' => $request->user()->id,
+                ]);
+
+                $newDialihkan = round((float) ($locked->qty_dialihkan_jual ?? 0) + $qty, 2);
+                $newSisa = max(0.0, round((float) $locked->qty - $newDialihkan, 2));
+
+                $updateHeader = [
+                    'qty_dialihkan_jual' => $newDialihkan,
+                ];
+                if ($newSisa <= 0.0001) {
+                    $updateHeader['status'] = 'dialihkan_penuh';
+                    $updateHeader['jenis_penyelesaian'] = 'Dialihkan ke Stok Jual';
+                    $updateHeader['tanggal_selesai'] = now();
+                    $updateHeader['resolved_by'] = $request->user()->id;
+                } else {
+                    $updateHeader['status'] = 'dialihkan_sebagian';
+                }
+                $locked->update($updateHeader);
+
+                return [
+                    'retur' => $locked->fresh(),
+                    'log' => $log,
+                    'batch' => $batch,
+                    'new_sisa' => $newSisa,
+                    'qty' => $qty,
+                    'product_name' => $product->nama,
+                    'unit_name' => $product->unit?->nama ?? '',
+                ];
+            });
+        } catch (\RuntimeException $e) {
+            if ($wantsJson) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            return back()->with('error', $e->getMessage());
+        }
+
+        $qtyFmt = rtrim(rtrim(number_format($result['qty'], 2, ',', '.'), '0'), ',');
+        $sisaFmt = rtrim(rtrim(number_format($result['new_sisa'], 2, ',', '.'), '0'), ',');
+        $msg = "{$qtyFmt} {$result['unit_name']} {$result['product_name']} dialihkan ke Stok Jual (Batch {$result['batch']->kode_batch}). Sisa klaim retur: {$sisaFmt}.";
+
+        ActivityLogger::log(
+            'ALIH_RETUR_KE_JUAL',
+            'QC Gudang',
+            "Mengalihkan {$qtyFmt} {$result['unit_name']} dari {$result['retur']->no_retur} ke Stok Jual (Batch {$result['batch']->kode_batch}, HPP ".rupiah($result['log']->hpp_satuan).')',
+            $request->user(),
+            $request
+        );
+
+        if ($wantsJson) {
+            return response()->json([
+                'ok' => true,
+                'message' => $msg,
+                'retur_status' => $result['retur']->status,
+                'qty_dialihkan_jual' => (float) $result['retur']->qty_dialihkan_jual,
+                'sisa_retur' => (float) $result['new_sisa'],
+                'batch_code' => $result['batch']->kode_batch,
+                'hpp_satuan' => (float) $result['log']->hpp_satuan,
+            ]);
+        }
+
+        return redirect()->route('qc.index', ['tab' => 'retur'])->with('success', $msg);
+    }
+
+    public function cancelReallocateReturn(Request $request, QcReturToSaleLog $log)
+    {
+        $data = $request->validate([
+            'cancel_reason' => 'nullable|string|max:255',
+        ]);
+
+        $wantsJson = $request->expectsJson() || $request->ajax() || $request->header('X-Kdkmp-Modal-Ajax') === '1';
+
+        try {
+            $result = DB::transaction(function () use ($request, $log, $data) {
+                $lockedLog = QcReturToSaleLog::lockForUpdate()->findOrFail($log->id);
+                if ($lockedLog->status !== 'aktif') {
+                    throw new \RuntimeException('Pengalihan ini sudah pernah dibatalkan sebelumnya.');
+                }
+
+                $retur = ReturnItem::lockForUpdate()->findOrFail($lockedLog->retur_id);
+                if ($retur->status === 'selesai') {
+                    throw new \RuntimeException('Dokumen retur sudah diselesaikan dengan supplier sehingga pengalihan tidak dapat dibatalkan.');
+                }
+
+                $product = Product::with('unit')->lockForUpdate()->findOrFail($lockedLog->product_id);
+                $batch = $lockedLog->stock_batch_id
+                    ? ProductBatch::lockForUpdate()->find($lockedLog->stock_batch_id)
+                    : null;
+
+                $qty = round((float) $lockedLog->qty, 2);
+
+                // 1. Cek sisa stok batch Ex-Retur QC
+                if (! $batch || (float) $batch->qty_sisa + 0.0001 < $qty) {
+                    throw new \RuntimeException('Tidak dapat dibatalkan karena sebagian/seluruh stok pada batch Ex-Retur sudah berkurang atau terjual.');
+                }
+
+                // 2. Cek apakah sudah ada penjualan POS atas produk ini sejak log dibuat
+                $soldSince = (float) SaleItem::where('product_id', $product->id)
+                    ->where('created_at', '>=', $lockedLog->created_at)
+                    ->sum('qty');
+                if ($soldSince > 0.0001) {
+                    $soldFmt = rtrim(rtrim(number_format($soldSince, 2, ',', '.'), '0'), ',');
+                    throw new \RuntimeException("Tidak dapat dibatalkan karena sebagian/seluruh stok Ex-Retur sudah terjual ({$soldFmt} unit terjual di POS sejak pengalihan).");
+                }
+
+                // 3. Cek kecukupan stok jual aktual
+                if ((float) $product->stok_jual + 0.0001 < $qty) {
+                    throw new \RuntimeException('Tidak dapat dibatalkan karena sebagian/seluruh stok Ex-Retur sudah terjual atau berkurang dari stok etalase.');
+                }
+
+                $reason = trim((string) ($data['cancel_reason'] ?? '')) ?: 'Dibatalkan oleh petugas';
+
+                $beforeGudang = (float) $product->stok_gudang;
+                $beforeJual = (float) $product->stok_jual;
+
+                $product->decrement('stok_jual', $qty);
+
+                $batch->update([
+                    'qty_sisa' => 0,
+                    'notes' => trim(($batch->notes ? $batch->notes.' | ' : '')."Dibatalkan ({$reason})"),
+                ]);
+
+                StockMovement::recordSafe([
+                    'product_id' => $product->id,
+                    'movement_type' => 'batal_retur_ke_stok_jual',
+                    'direction' => 'out',
+                    'location' => 'etalase_ke_retur',
+                    'qty' => $qty,
+                    'qty_before_gudang' => $beforeGudang,
+                    'qty_after_gudang' => $beforeGudang,
+                    'qty_before_jual' => $beforeJual,
+                    'qty_after_jual' => $beforeJual - $qty,
+                    'reference_number' => $retur->no_retur,
+                    'description' => "Batal Alih Ex-Retur QC (#{$retur->no_retur}) [Batch: {$batch->kode_batch}] — {$reason}",
+                    'occurred_at' => now(),
+                    'created_by' => $request->user()->id,
+                ]);
+
+                $lockedLog->update([
+                    'status' => 'dibatalkan',
+                    'cancelled_by' => $request->user()->id,
+                    'cancelled_at' => now(),
+                    'cancel_reason' => $reason,
+                ]);
+
+                $newDialihkan = max(0.0, round((float) ($retur->qty_dialihkan_jual ?? 0) - $qty, 2));
+                $updateRetur = [
+                    'qty_dialihkan_jual' => $newDialihkan,
+                ];
+                if ($newDialihkan <= 0.0001) {
+                    $updateRetur['status'] = 'menunggu';
+                    $updateRetur['jenis_penyelesaian'] = null;
+                    $updateRetur['tanggal_selesai'] = null;
+                    $updateRetur['resolved_by'] = null;
+                } else {
+                    $updateRetur['status'] = 'dialihkan_sebagian';
+                    $updateRetur['jenis_penyelesaian'] = null;
+                    $updateRetur['tanggal_selesai'] = null;
+                    $updateRetur['resolved_by'] = null;
+                }
+                $retur->update($updateRetur);
+
+                return [
+                    'retur' => $retur->fresh(),
+                    'qty' => $qty,
+                    'product_name' => $product->nama,
+                    'unit_name' => $product->unit?->nama ?? '',
+                ];
+            });
+        } catch (\RuntimeException $e) {
+            if ($wantsJson) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            return back()->with('error', $e->getMessage());
+        }
+
+        $qtyFmt = rtrim(rtrim(number_format($result['qty'], 2, ',', '.'), '0'), ',');
+        $sisaFmt = rtrim(rtrim(number_format($result['retur']->sisaRetur(), 2, ',', '.'), '0'), ',');
+        $msg = "Batal Alih berhasil: {$qtyFmt} {$result['unit_name']} {$result['product_name']} dikembalikan ke klaim {$result['retur']->no_retur}. Sisa klaim: {$sisaFmt}.";
+
+        ActivityLogger::log('BATAL_ALIH_RETUR', 'QC Gudang', $msg, $request->user(), $request);
+
+        if ($wantsJson) {
+            return response()->json([
+                'ok' => true,
+                'message' => $msg,
+                'retur_status' => $result['retur']->status,
+                'qty_dialihkan_jual' => (float) $result['retur']->qty_dialihkan_jual,
+                'sisa_retur' => (float) $result['retur']->sisaRetur(),
+            ]);
+        }
+
+        return redirect()->route('qc.index', ['tab' => 'retur'])->with('success', $msg);
+    }
+
+    private function resolveHppForReturn(ReturnItem $retur): float
+    {
+        if ($retur->stb_id && $retur->product_id) {
+            $originCost = StbItem::where('stb_id', $retur->stb_id)
+                ->where('product_id', $retur->product_id)
+                ->where('harga_beli_satuan', '>', 0)
+                ->latest('id')
+                ->value('harga_beli_satuan');
+            if ($originCost !== null && (float) $originCost > 0) {
+                return round((float) $originCost, 2);
+            }
+        }
+
+        if ($retur->product_id) {
+            $latestStbCost = StbItem::where('product_id', $retur->product_id)
+                ->where('harga_beli_satuan', '>', 0)
+                ->latest('id')
+                ->value('harga_beli_satuan');
+            if ($latestStbCost !== null && (float) $latestStbCost > 0) {
+                return round((float) $latestStbCost, 2);
+            }
+        }
+
+        $masterCost = (float) ($retur->product?->harga_beli ?? 0);
+
+        return round(max(0.0, $masterCost), 2);
+    }
+
+    private function generateExReturBatchCode(): string
+    {
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $datePart = Carbon::now($tz)->format('Ymd');
+        $prefix = "EXR-{$datePart}-";
+        $seq = ProductBatch::where('kode_batch', 'like', $prefix.'%')->count() + 1;
+
+        do {
+            $candidate = $prefix.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+            $seq++;
+        } while (ProductBatch::where('kode_batch', $candidate)->exists());
+
+        return $candidate;
+    }
+
+    public function returnPdf(Request $request, ReturnItem $returnItem, DynamicConfigService $configService, QrService $qr)
+    {
+        $returnItem->load(['supplier', 'product.unit', 'stb', 'creator', 'resolver', 'reallocationLogs.creator']);
         $photoUrls = [];
         foreach ($returnItem->photos ?? [] as $p) {
             $path = is_array($p) ? ($p['local_path'] ?? null) : $p;
@@ -423,13 +779,26 @@ class QcGudangController extends Controller
             }
         }
 
+        $includeReallocated = $request->boolean('include_reallocated', false);
+        $qtyAwal = (float) $returnItem->qty;
+        $qtyDialihkan = (float) ($returnItem->qty_dialihkan_jual ?? 0);
+        $sisaRetur = $returnItem->sisaRetur();
+        $activeReallocLogs = $includeReallocated
+            ? $returnItem->reallocationLogs->where('status', 'aktif')->values()
+            : collect();
+
         $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
 
         return view('qc-gudang.retur-pdf', array_merge($configService->kopSuratWebData(), [
             'settings' => $configService->all(),
             'retur' => $returnItem,
-            'qrUri' => $qr->toDataUri("RETUR|{$returnItem->no_retur}|{$returnItem->qty}", 4),
+            'qrUri' => $qr->toDataUri("RETUR|{$returnItem->no_retur}|{$sisaRetur}", 4),
             'photoUrls' => $photoUrls,
+            'includeReallocated' => $includeReallocated,
+            'qtyAwal' => $qtyAwal,
+            'qtyDialihkan' => $qtyDialihkan,
+            'sisaRetur' => $sisaRetur,
+            'activeReallocLogs' => $activeReallocLogs,
             'printedAt' => format_tanggal_id(now($tz), true),
         ]));
     }

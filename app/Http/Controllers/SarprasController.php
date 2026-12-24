@@ -6,6 +6,8 @@ use App\Http\Requests\SaveStbShareRequest;
 use App\Models\SarprasAsset;
 use App\Models\SarprasCategory;
 use App\Models\SarprasFuelLog;
+use App\Models\SarprasHandover;
+use App\Models\SarprasHandoverItem;
 use App\Models\SarprasIncident;
 use App\Models\UtilityAccount;
 use App\Models\UtilityLog;
@@ -27,7 +29,7 @@ class SarprasController extends Controller
     public function index(Request $request, SarprasService $sarpras)
     {
         $tab = $request->query('tab', 'aset');
-        if (! in_array($tab, ['aset', 'kejadian', 'utilitas', 'bbm'], true)) {
+        if (! in_array($tab, ['aset', 'kejadian', 'utilitas', 'bbm', 'penerimaan'], true)) {
             $tab = 'aset';
         }
 
@@ -46,8 +48,8 @@ class SarprasController extends Controller
         $startDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawStart) ? $rawStart : '';
         $endDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawEnd) ? $rawEnd : '';
 
-        // Tab 3 & 4 default ke Bulan Ini bila belum memilih rentang maupun Semua Waktu
-        if (in_array($tab, ['utilitas', 'bbm'], true) && ! $hasExplicitStart && ! $hasExplicitEnd && ! $request->boolean('all_time')) {
+        // Tab 3, 4 & 5 default ke Bulan Ini bila belum memilih rentang maupun Semua Waktu
+        if (in_array($tab, ['utilitas', 'bbm', 'penerimaan'], true) && ! $hasExplicitStart && ! $hasExplicitEnd && ! $request->boolean('all_time')) {
             $monthStartObj = Carbon::createFromFormat('Y-m', $monthYm, $tz)->startOfMonth();
             $startDate = $monthStartObj->toDateString();
             $endDate = $monthStartObj->copy()->endOfMonth()->toDateString();
@@ -86,6 +88,9 @@ class SarprasController extends Controller
         $fuelSummary = null;
         $fuelTypes = collect();
         $latestOdoMap = [];
+        $handovers = null;
+        $handoverSummary = null;
+        $handoverSharePayloads = [];
 
         if ($tab === 'aset') {
             $query = SarprasAsset::with('category', 'creator')->withCount(['incidents', 'fuelLogs']);
@@ -244,10 +249,49 @@ class SarprasController extends Controller
                     }
                 }
             }
+        } elseif ($tab === 'penerimaan') {
+            $handoverQuery = SarprasHandover::with(['items.asset.category', 'creator']);
+            if ($startDate !== '') {
+                $handoverQuery->whereDate('tanggal_serah_terima', '>=', $startDate);
+            }
+            if ($endDate !== '') {
+                $handoverQuery->whereDate('tanggal_serah_terima', '<=', $endDate);
+            }
+            if ($jenis = $request->query('jenis')) {
+                if (in_array($jenis, ['penerimaan', 'pengambilan'], true)) {
+                    $handoverQuery->where('jenis_aktivitas', $jenis);
+                }
+            }
+            if ($statusQc = $request->query('status_qc')) {
+                if (in_array($statusQc, ['belum_qc', 'sudah_qc'], true)) {
+                    $handoverQuery->where('status_qc', $statusQc);
+                }
+            }
+            if ($q !== '') {
+                $handoverQuery->where(function ($sub) use ($q) {
+                    $sub->where('nomor_dokumen', 'like', "%{$q}%")
+                        ->orWhere('nomor_referensi', 'like', "%{$q}%")
+                        ->orWhere('perusahaan_pengirim', 'like', "%{$q}%")
+                        ->orWhere('nama_kurir', 'like', "%{$q}%")
+                        ->orWhere('nama_penerima', 'like', "%{$q}%")
+                        ->orWhere('plat_kendaraan_pengantar', 'like', "%{$q}%")
+                        ->orWhere('asal_pengambilan', 'like', "%{$q}%")
+                        ->orWhereHas('items', fn ($i) => $i->where('nama_aset_snapshot', 'like', "%{$q}%")
+                            ->orWhere('kode_aset_snapshot', 'like', "%{$q}%")
+                            ->orWhere('identitas_unit', 'like', "%{$q}%"));
+                });
+            }
+            $handoverSummary = $sarpras->buildHandoverSummary($handoverQuery);
+            $handovers = $handoverQuery->latest('tanggal_serah_terima')->latest('id')->paginate($perPage)->withQueryString();
+
+            foreach ($handovers as $hv) {
+                $handoverSharePayloads[(string) $hv->id] = $sarpras->handoverShareModalPayload($hv);
+            }
         }
 
         $nextAssetCode = $sarpras->generateNextAssetCode();
         $nextIncidentCode = $sarpras->generateNextIncidentCode();
+        $nextHandoverNumber = $sarpras->generateNextHandoverNumber();
 
         return view('sarpras.index', compact(
             'tab',
@@ -273,8 +317,12 @@ class SarprasController extends Controller
             'fuelSummary',
             'fuelTypes',
             'latestOdoMap',
+            'handovers',
+            'handoverSummary',
+            'handoverSharePayloads',
             'nextAssetCode',
-            'nextIncidentCode'
+            'nextIncidentCode',
+            'nextHandoverNumber'
         ));
     }
 
@@ -1282,5 +1330,314 @@ class SarprasController extends Controller
             'pemberi_voucher' => ! $isKas ? (trim((string) ($data['pemberi_voucher'] ?? '')) ?: null) : null,
             'catatan' => trim((string) ($data['catatan'] ?? '')) ?: null,
         ], $odoWarning];
+    }
+
+    // ==================== TAB 5: BERITA ACARA PENERIMAAN / PENGAMBILAN SARPRAS ====================
+
+    public function storeHandover(Request $request, HybridMediaService $media, SarprasService $sarpras)
+    {
+        [$headerData, $itemsData] = $this->validateHandover($request, null, $sarpras);
+
+        $photos = $media->processUploaderItems([], $request->input('photos', []), 'sarpras_handovers', "BAST {$headerData['nomor_dokumen']}", 5, true);
+
+        $handover = DB::transaction(function () use ($request, $headerData, $itemsData, $photos, $sarpras) {
+            $hv = SarprasHandover::create(array_merge($headerData, [
+                'photos' => $photos,
+                'created_by' => $request->user()->id,
+            ]));
+
+            foreach ($itemsData as $itemRow) {
+                $hv->items()->create($itemRow);
+            }
+
+            return $sarpras->ensureHandoverPublicToken($hv, 3);
+        });
+
+        ActivityLogger::log('TAMBAH_BAST_SARPRAS', 'SARPRAS', "Mencatat Berita Acara {$handover->nomor_dokumen} ({$handover->activityShortLabel()} — {$handover->perusahaan_pengirim})", $request->user(), $request);
+
+        return redirect()->route('sarpras.index', ['tab' => 'penerimaan'])
+            ->with('success', "Berita Acara {$handover->nomor_dokumen} berhasil disimpan (data Buku Induk Aset tidak berubah).");
+    }
+
+    public function updateHandover(Request $request, SarprasHandover $handover, HybridMediaService $media, SarprasService $sarpras)
+    {
+        [$headerData, $itemsData] = $this->validateHandover($request, $handover, $sarpras);
+
+        $photos = $media->processUploaderItems($handover->photos ?? [], $request->input('photos', []), 'sarpras_handovers', "BAST {$headerData['nomor_dokumen']}", 5, true);
+
+        DB::transaction(function () use ($handover, $headerData, $itemsData, $photos) {
+            $handover->update(array_merge($headerData, [
+                'photos' => $photos,
+            ]));
+
+            $handover->items()->delete();
+            foreach ($itemsData as $itemRow) {
+                $handover->items()->create($itemRow);
+            }
+        });
+
+        ActivityLogger::log('EDIT_BAST_SARPRAS', 'SARPRAS', "Memperbarui Berita Acara {$handover->nomor_dokumen}", $request->user(), $request);
+
+        return redirect()->route('sarpras.index', ['tab' => 'penerimaan'])
+            ->with('success', "Berita Acara {$handover->nomor_dokumen} berhasil diperbarui.");
+    }
+
+    public function destroyHandover(Request $request, SarprasHandover $handover)
+    {
+        $nomor = $handover->nomor_dokumen;
+        foreach ((array) ($handover->photos ?? []) as $photo) {
+            $local = is_array($photo) ? (string) ($photo['local_path'] ?? '') : (is_string($photo) ? $photo : '');
+            $normalized = ltrim(str_replace('\\', '/', trim($local)), '/');
+            if ($normalized !== '' && ! str_contains($normalized, '..') && str_starts_with($normalized, 'uploads/')) {
+                $abs = public_path($normalized);
+                if (is_file($abs)) {
+                    @unlink($abs);
+                }
+            }
+        }
+        $handover->delete();
+
+        ActivityLogger::log('HAPUS_BAST_SARPRAS', 'SARPRAS', "Menghapus Berita Acara {$nomor}", $request->user(), $request);
+
+        return back()->with('success', "Berita Acara {$nomor} berhasil dihapus.");
+    }
+
+    public function handoverPdf(SarprasHandover $handover, SarprasService $sarpras)
+    {
+        $data = $sarpras->buildHandoverReport($handover, null);
+
+        return view('sarpras.penerimaan-pdf', $data);
+    }
+
+    public function handoverPhoto(Request $request, SarprasHandover $handover, string $photo, StbPublicReportService $reportService)
+    {
+        return $reportService->streamPhotoByIndex((array) ($handover->photos ?? []), $photo, $request->boolean('download'));
+    }
+
+    public function saveHandoverShareLink(SaveStbShareRequest $request, SarprasHandover $handover, SarprasService $sarpras)
+    {
+        $validated = $request->validated();
+        $action = (string) ($validated['action_mode'] ?? 'save');
+        $hadToken = $handover->getShareToken() !== null;
+
+        $updated = $sarpras->updateHandoverShareSettings($handover, $validated, $action);
+
+        $logMsg = $action === 'regenerate' || ! $hadToken
+            ? "Membuat link publik BAST SARPRAS {$updated->nomor_dokumen}"
+            : "Memperbarui pengaturan link publik BAST SARPRAS {$updated->nomor_dokumen}";
+        ActivityLogger::log('SHARE_BAST_SARPRAS', 'SARPRAS', $logMsg, $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => $action === 'regenerate'
+                ? 'Link publik Berita Acara baru berhasil dibuat dan link lama dinonaktifkan.'
+                : 'Pengaturan link publik Berita Acara berhasil disimpan.',
+            'share' => $sarpras->handoverShareModalPayload($updated),
+        ]);
+    }
+
+    public function revokeHandoverShareLink(Request $request, SarprasHandover $handover, SarprasService $sarpras)
+    {
+        $updated = $sarpras->revokeHandoverShareLink($handover);
+        ActivityLogger::log('REVOKE_SHARE_BAST_SARPRAS', 'SARPRAS', "Mencabut link publik BAST SARPRAS {$updated->nomor_dokumen}", $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => "Link publik BAST {$updated->nomor_dokumen} berhasil dicabut.",
+            'share' => $sarpras->handoverShareModalPayload($updated),
+        ]);
+    }
+
+    /**
+     * @return array{0: array<string, mixed>, 1: array<int, array<string, mixed>>}
+     */
+    private function validateHandover(Request $request, ?SarprasHandover $existing, SarprasService $sarpras): array
+    {
+        $data = $request->validate([
+            'nomor_dokumen' => [
+                'nullable',
+                'string',
+                'max:60',
+                Rule::unique('sarpras_handovers', 'nomor_dokumen')->ignore($existing?->id),
+            ],
+            'jenis_aktivitas' => ['required', 'in:penerimaan,pengambilan'],
+            'tanggal_serah_terima' => ['required', 'date'],
+            'jam_wib' => ['required', 'string', 'max:10', 'regex:/^\d{1,2}:\d{2}$/'],
+            'nomor_referensi' => ['nullable', 'string', 'max:120'],
+            'perusahaan_pengirim' => ['required', 'string', 'max:180'],
+            'asal_pengambilan' => ['nullable', 'string', 'max:200'],
+            'plat_kendaraan_pengantar' => ['nullable', 'string', 'max:30'],
+            'nama_kurir' => ['required', 'string', 'max:140'],
+            'wa_kurir' => ['required', 'string', 'max:25'],
+            'nama_penerima' => ['required', 'string', 'max:140'],
+            'jabatan_penerima' => ['nullable', 'string', 'max:120'],
+            'wa_penerima' => ['required', 'string', 'max:25'],
+            'keterangan' => ['nullable', 'string', 'max:3000'],
+            'status_qc' => ['nullable', 'in:belum_qc,sudah_qc'],
+            'tanggal_qc' => ['nullable', 'date'],
+            'nama_pemeriksa_qc' => ['nullable', 'string', 'max:140'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.asset_id' => ['required', 'integer', 'exists:sarpras_assets,id'],
+            'items.*.identitas_unit' => ['nullable', 'string', 'max:120'],
+            'items.*.qty' => ['required', 'integer', 'min:1', 'max:100000'],
+            'items.*.kondisi' => ['required', Rule::in(array_keys(SarprasHandoverItem::CONDITIONS))],
+            'items.*.catatan_item' => ['nullable', 'string', 'max:255'],
+        ], [
+            'jenis_aktivitas.required' => 'Pilih jenis aktivitas (Penerimaan atau Pengambilan).',
+            'tanggal_serah_terima.required' => 'Tanggal serah terima wajib diisi.',
+            'jam_wib.required' => 'Jam serah terima (WIB) wajib diisi.',
+            'jam_wib.regex' => 'Format jam harus HH:MM (contoh 13:30).',
+            'perusahaan_pengirim.required' => 'Nama perusahaan pengirim / vendor wajib diisi.',
+            'nama_kurir.required' => 'Nama kurir / pengantar wajib diisi.',
+            'wa_kurir.required' => 'Nomor WA kurir wajib diisi.',
+            'nama_penerima.required' => 'Nama penerima wajib diisi.',
+            'wa_penerima.required' => 'Nomor WA penerima wajib diisi.',
+            'items.required' => 'Tambahkan minimal 1 barang SARPRAS ke dalam Berita Acara.',
+            'items.min' => 'Tambahkan minimal 1 barang SARPRAS ke dalam Berita Acara.',
+            'items.*.asset_id.required' => 'Aset SARPRAS pada setiap baris wajib dipilih.',
+            'items.*.qty.min' => 'Qty barang minimal 1.',
+        ]);
+
+        $rawNomor = strtoupper(trim((string) ($data['nomor_dokumen'] ?? '')));
+        $nomorDokumen = $rawNomor !== ''
+            ? $rawNomor
+            : ($existing?->nomor_dokumen ?: $sarpras->generateNextHandoverNumber($data['tanggal_serah_terima']));
+
+        $assetIds = collect($data['items'])->pluck('asset_id')->map(fn ($id) => (int) $id)->unique()->all();
+        $assetsMap = SarprasAsset::with('category')->whereIn('id', $assetIds)->get()->keyBy('id');
+
+        $existingItemKeys = [];
+        if ($existing) {
+            foreach ($existing->items as $oldIt) {
+                $existingItemKeys[$oldIt->asset_id.'|'.SarprasAsset::normalizePlate($oldIt->identitas_unit)] = true;
+            }
+        }
+
+        $seenNonVehicle = [];
+        $seenVehicleCombos = [];
+        $preparedItems = [];
+        $errors = [];
+
+        foreach (array_values($data['items']) as $idx => $row) {
+            $assetId = (int) $row['asset_id'];
+            /** @var SarprasAsset|null $asset */
+            $asset = $assetsMap->get($assetId);
+            if (! $asset) {
+                $errors["items.{$idx}.asset_id"] = 'Aset SARPRAS tidak ditemukan.';
+                continue;
+            }
+
+            $isVehicle = (bool) ($asset->category?->is_vehicle);
+            $rawUnit = trim((string) ($row['identitas_unit'] ?? ''));
+
+            if ($isVehicle) {
+                $plates = $asset->effectivePlates();
+                $normUnit = $plates !== [] ? SarprasAsset::normalizePlate($rawUnit) : $rawUnit;
+
+                if (count($plates) === 1) {
+                    $normUnit = $plates[0];
+                } elseif (count($plates) > 1) {
+                    if ($normUnit === '') {
+                        $errors["items.{$idx}.identitas_unit"] = "Pilih plat nomor unit untuk kendaraan '{$asset->nama_aset}'.";
+                        continue;
+                    }
+                    $comboHistKey = $assetId.'|'.$normUnit;
+                    if (! isset($existingItemKeys[$comboHistKey]) && ! in_array($normUnit, $plates, true)) {
+                        $errors["items.{$idx}.identitas_unit"] = "Plat nomor '{$normUnit}' tidak terdaftar pada '{$asset->nama_aset}'.";
+                        continue;
+                    }
+                }
+
+                $comboKey = $assetId.'|'.strtoupper($normUnit);
+                if (isset($seenVehicleCombos[$comboKey])) {
+                    $unitLabel = $normUnit !== '' ? " ({$normUnit})" : '';
+                    $errors["items.{$idx}.identitas_unit"] = "Duplikat: '{$asset->nama_aset}'{$unitLabel} sudah ada di daftar barang.";
+                    continue;
+                }
+                $seenVehicleCombos[$comboKey] = true;
+                $finalUnit = $normUnit !== '' ? mb_substr($normUnit, 0, 120) : null;
+            } else {
+                if (isset($seenNonVehicle[$assetId])) {
+                    $errors["items.{$idx}.asset_id"] = "Duplikat: '{$asset->nama_aset}' ({$asset->kode_aset}) sudah ada di daftar barang. Aset non-kendaraan hanya boleh 1 baris per dokumen.";
+                    continue;
+                }
+                $seenNonVehicle[$assetId] = true;
+                $finalUnit = $rawUnit !== '' ? mb_substr($rawUnit, 0, 120) : null;
+            }
+
+            $preparedItems[] = [
+                'asset_id' => $asset->id,
+                'kode_aset_snapshot' => (string) $asset->kode_aset,
+                'nama_aset_snapshot' => (string) $asset->nama_aset,
+                'identitas_unit' => $finalUnit,
+                'qty' => (int) $row['qty'],
+                'kondisi' => (string) $row['kondisi'],
+                'catatan_item' => trim((string) ($row['catatan_item'] ?? '')) ?: null,
+            ];
+        }
+
+        $statusQc = (string) ($data['status_qc'] ?? 'belum_qc');
+        if (! in_array($statusQc, ['belum_qc', 'sudah_qc'], true)) {
+            $statusQc = 'belum_qc';
+        }
+
+        if ($statusQc === 'sudah_qc') {
+            foreach ($preparedItems as $idx => $pi) {
+                if ($pi['kondisi'] === 'belum_qc') {
+                    $errors["items.{$idx}.kondisi"] = "Barang '{$pi['nama_aset_snapshot']}' masih berstatus 'Belum di-QC'. Tentukan kondisi akhirnya sebelum menyimpan status Sudah di-QC.";
+                }
+            }
+        }
+
+        if ($errors !== []) {
+            throw \Illuminate\Validation\ValidationException::withMessages($errors);
+        }
+
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $tanggalQc = null;
+        $namaPemeriksaQc = null;
+        if ($statusQc === 'sudah_qc') {
+            $rawTglQc = trim((string) ($data['tanggal_qc'] ?? ''));
+            $tanggalQc = $rawTglQc !== ''
+                ? Carbon::parse($rawTglQc, $tz)
+                : ($existing?->tanggal_qc ?? now($tz));
+            $namaPemeriksaQc = trim((string) ($data['nama_pemeriksa_qc'] ?? ''))
+                ?: ($existing?->nama_pemeriksa_qc ?: (string) ($request->user()?->name ?? ''));
+        }
+
+        // Simpan nomor WA sebagai teks murni (jaga angka 0 di depan, hilangkan hanya karakter spasi/simbol tak perlu kecuali +)
+        $cleanWa = static function (string $val): string {
+            $trimmed = trim($val);
+            $cleaned = preg_replace('/[^\d+]/', '', $trimmed) ?: '';
+
+            return mb_substr($cleaned !== '' ? $cleaned : $trimmed, 0, 25);
+        };
+
+        $platPengantarRaw = trim((string) ($data['plat_kendaraan_pengantar'] ?? ''));
+        $platPengantar = $platPengantarRaw !== '' ? SarprasAsset::normalizePlate($platPengantarRaw) : null;
+
+        $header = [
+            'nomor_dokumen' => $nomorDokumen,
+            'jenis_aktivitas' => $data['jenis_aktivitas'],
+            'tanggal_serah_terima' => $data['tanggal_serah_terima'],
+            'jam_wib' => trim($data['jam_wib']),
+            'nomor_referensi' => trim((string) ($data['nomor_referensi'] ?? '')) ?: null,
+            'perusahaan_pengirim' => trim($data['perusahaan_pengirim']),
+            'asal_pengambilan' => $data['jenis_aktivitas'] === 'pengambilan'
+                ? (trim((string) ($data['asal_pengambilan'] ?? '')) ?: null)
+                : null,
+            'plat_kendaraan_pengantar' => $platPengantar,
+            'nama_kurir' => trim($data['nama_kurir']),
+            'wa_kurir' => $cleanWa($data['wa_kurir']),
+            'nama_penerima' => trim($data['nama_penerima']),
+            'jabatan_penerima' => trim((string) ($data['jabatan_penerima'] ?? '')) ?: null,
+            'wa_penerima' => $cleanWa($data['wa_penerima']),
+            'keterangan' => trim((string) ($data['keterangan'] ?? '')) ?: null,
+            'status_qc' => $statusQc,
+            'tanggal_qc' => $tanggalQc,
+            'nama_pemeriksa_qc' => $namaPemeriksaQc,
+        ];
+
+        return [$header, $preparedItems];
     }
 }

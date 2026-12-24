@@ -139,4 +139,9 @@ class SarprasAsset extends Model
     {
         return $this->hasMany(SarprasFuelLog::class, 'asset_id');
     }
+
+    public function handoverItems(): HasMany
+    {
+        return $this->hasMany(SarprasHandoverItem::class, 'asset_id');
+    }
 }

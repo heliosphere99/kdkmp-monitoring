@@ -145,7 +145,7 @@ class GuideController extends Controller
                     ],
                     [
                         'judul' => 'Langkah 2: Pemeriksaan QC Droping (/qc-gudang) & Link Publik (/bukti-qc/{token})',
-                        'detail' => 'Antrean Menunggu QC tampil sebagai tabel ringkas berpaginasi terpisah (qc_page) dengan tombol modal "QC Sekarang". Isi Qty Baik (otomatis menambah Stok Gudang & Batch Kedaluwarsa bila punya ED) dan Qty Rusak (otomatis masuk antrean Retur). Dari Riwayat STB maupun Riwayat QC Selesai, klik Bagikan Link untuk membuat tautan publik UUID (opsi tampil/sembunyi catatan, pilih Logo Kiri/Logo Kanan/Kedua Logo, Download PDF A4, unduh foto bukti satu per satu, masa berlaku, & hitung jumlah pelihat).',
+                        'detail' => 'Antrean Menunggu QC tampil sebagai tabel ringkas berpaginasi terpisah (qc_page) dengan tombol modal "QC Sekarang". Isi Qty Baik atau Qty Rusak — keduanya saling menghitung otomatis dua arah terhadap Qty STB (terbatas 0 s/d Qty STB tanpa NaN). Barang baik otomatis menambah Stok Gudang & Batch Kedaluwarsa (bila punya ED), sedangkan barang rusak otomatis masuk antrean Retur. Dari Riwayat STB maupun Riwayat QC Selesai, klik Bagikan Link untuk membuat tautan publik UUID (opsi tampil/sembunyi catatan, pilih Logo Kiri/Logo Kanan/Kedua Logo, Download PDF A4, unduh foto bukti satu per satu, masa berlaku, & hitung jumlah pelihat).',
                     ],
                     [
                         'judul' => 'Langkah 3: Transfer Stok Gudang -> Stok Jual / Etalase & Stok Matematis Murni',
@@ -154,6 +154,10 @@ class GuideController extends Controller
                     [
                         'judul' => 'Langkah 4: Batch Kedaluwarsa (Manual), Rak Display & Riwayat Barang',
                         'detail' => 'Penyesuaian sisa stok batch kedaluwarsa (qty_sisa) dilakukan secara manual di tab Kedaluwarsa karena penentuan barang dengan tanggal ED mana yang terjual di kasir hanya diketahui secara fisik di rak. Susunan rak dipantau di Manajemen Rak & Display, sedangkan seluruh jejak masuk/keluar tercatat di /riwayat-barang.',
+                    ],
+                    [
+                        'judul' => 'Langkah 5: Pengalihan Retur ke Stok Jual (/qc-gudang?tab=retur) & Batal Alih',
+                        'detail' => 'Untuk barang retur yang diminta pembeli (mis. kondisi diskon), klik tombol "↗️ Alihkan" pada baris retur berstatus Menunggu / Dialihkan Sebagian. Qty Retur Awal tetap utuh (non-destruktif) sementara sistem mencatat Qty Dialihkan, menampilkan Sisa Klaim supplier, membuat batch baru Ex-Retur QC (EXR-YYYYMMDD-NNN) dengan HPP snapshot dari STB/batch asal (bukan Rp 0), serta menambah Stok Jual POS (harga jual tetap mengikuti Master Barang). Saat seluruh sisa = 0, status otomatis berubah menjadi "Dialihkan ke Stok Jual / Selesai". Tombol "Riwayat (n)" menyediakan "↩ Batal Alih" yang hanya diizinkan bila stok Ex-Retur belum terjual di POS (validasi batch, stok jual, & penjualan). Pada modal Cetak PDF maupun Share WA Retur tersedia checkbox opsional "Tampilkan catatan barang yang telah dialihkan ke stok jual".',
                     ],
                 ],
             ],
@@ -295,13 +299,13 @@ class GuideController extends Controller
                 'title' => 'SARPRAS, Utilitas, BBM Kendaraan & Verval Kemenkop (/sarpras)',
                 'badge' => 'ASET & UTILITAS',
                 'badge_color' => 'emerald',
-                'summary' => 'Manajemen terpadu aset fisik (4 tab), Template Verval Kemenkop 70 Sub-Item, laporan kejadian & Link Publik UUID, pencatatan listrik/Wi-Fi/PDAM, BBM kendaraan, serta sinkronisasi dua arah ke kas Operasional.',
+                'summary' => 'Manajemen terpadu aset fisik (5 tab), Template Verval Kemenkop 70 Sub-Item, laporan kejadian & Link Publik UUID, listrik/Wi-Fi/PDAM, BBM kendaraan (plat per unit), Berita Acara Penerimaan/Pengambilan (BAST SARPRAS), serta sinkronisasi dua arah ke kas Operasional.',
                 'route_name' => 'sarpras.index',
                 'route_label' => 'Buka SARPRAS & Utilitas',
                 'steps' => [
                     [
                         'judul' => 'Tab 1 (?tab=aset): Buku Induk Aset, Template Verval 70 Sub-Item & Orphan-Safe Bulk Delete',
-                        'detail' => 'Kelola kategori aset (flag Kendaraan/is_vehicle menentukan pilihan Tab BBM) dan daftar aset tipe unit/massal (kode SRP-YYYY-XXX, maks. 5 foto). Unduh Export XLSX, Template Kosong XLSX, atau Template Resmi Verval Kemenkop 70 Sub-Item XLSX, lalu unggah lewat Import XLSX 2 tahap (pratinjau validasi, update massal tanpa menghapus foto/riwayat kejadian, serta unduh otomatis log .txt bila ada baris ditolak). Gunakan centang pilih banyak & Hapus Terpilih (Orphan-Safe: aset dengan riwayat kejadian atau log BBM otomatis dilindungi).',
+                        'detail' => 'Kelola kategori aset (flag Kendaraan/is_vehicle menentukan pilihan Tab BBM & plat nomor per unit sesuai qty), daftar aset tipe unit/massal (kode SRP-YYYY-XXX, maks. 5 foto). Unduh Export XLSX, Template Kosong XLSX, atau Template Resmi Verval Kemenkop 70 Sub-Item XLSX, lalu unggah lewat Import XLSX 2 tahap (pratinjau validasi, update massal tanpa menghapus foto/riwayat kejadian, serta unduh otomatis log .txt bila ada baris ditolak). Gunakan centang pilih banyak & Hapus Terpilih (Orphan-Safe: aset dengan riwayat kejadian atau log BBM otomatis dilindungi).',
                     ],
                     [
                         'judul' => 'Tab 2 (?tab=kejadian): Laporan Kejadian, Select2 Aset & Link Publik (/bukti-kejadian/{token})',
@@ -310,6 +314,10 @@ class GuideController extends Controller
                     [
                         'judul' => 'Tab 3 & 4 (?tab=utilitas & ?tab=bbm): PLN/Wi-Fi/PDAM, BBM & Auto-Sync Operasional',
                         'detail' => 'Daftarkan akun utilitas (token listrik/PLN tersamar XXXX-XXXX-••••-XXXX, catatan Pompa Sumur bisa ditautkan ke meter PLN), dan catat log BBM khusus kendaraan (dengan peringatan odometer mundur & hitung Rp/liter). Pilih sumber dana Kas Sendiri agar sistem membuat/memperbarui baris "Auto: Utilitas" atau "Auto: BBM" di /operasional secara otomatis, atau pilih Voucher / Bantuan (Rp 0) agar tercatat transparan tanpa mengurangi saldo kas.',
+                    ],
+                    [
+                        'judul' => 'Tab 5 (?tab=penerimaan): Berita Acara Penerimaan / Pengambilan SARPRAS (BAST-SRP)',
+                        'detail' => 'Arsip serah terima fisik multi-barang khusus aset yang sudah terdaftar di Tab 1 — tidak mengubah qty maupun kondisi di Buku Induk Aset. Filter tanggal default menampilkan bulan berjalan (pilih Semua Waktu bila ingin seluruh riwayat). Fitur utama: info gerai read-only, hari otomatis dari tanggal + jam WIB, pilihan Penerimaan (Droping Masuk) / Pengambilan, nomor WA kurir & penerima tersimpan sebagai teks murni (angka 0 di depan terjaga), pemilihan barang via Select2 dengan anti-duplikat (kendaraan multi-plat dibedakan per plat), upload maks. 5 foto ke Telegram Cloud, serta status QC "Belum di-QC" yang dapat diperbarui ke "Sudah di-QC" langsung lewat tombol "Update QC" pada form Edit yang sama (wajib menentukan kondisi akhir tiap barang + tanggal/jam WIB & pemeriksa). Tersedia cetak PDF A4, Link Publik UUID (/bukti-penerimaan-sarpras/{token}), dan Share WA dengan template kategori BAST SARPRAS (termasuk variabel {STATUS_QC}, {NO_BAST}, {DAFTAR_BARANG}, {LINK_PUBLIK}).',
                     ],
                     [
                         'judul' => 'Standar UI/UX Tabel Modern: DateRangePicker Seragam, Live Search & AJAX Tanpa Reload',
@@ -405,8 +413,8 @@ class GuideController extends Controller
                 'fokus' => 'Kesesuaian fisik stok gudang, rak display, konversi satuan POS, QC Droping & pemeriksaan aset SARPRAS',
                 'tugas' => [
                     'Input STB di halaman penuh menggunakan Kalkulator Konversi ke Satuan Terkecil POS.',
-                    'Lakukan QC Droping via modal "QC Sekarang" di tabel berpaginasi (pisahkan barang baik vs rusak ke Retur) & bagikan Link Publik STB/QC bila diminta.',
-                    'Catat Transfer Stok Gudang -> Etalase setiap mengisi rak toko, rapikan stok minus sementara via STB atau Koreksi Stok (ikon timbangan), & laporkan kerusakan aset di SARPRAS.',
+                    'Lakukan QC Droping via modal "QC Sekarang" (Baik <-> Rusak otomatis terhitung dua arah; pisahkan barang baik vs rusak ke Retur), kelola Pengalihan Retur ke Stok Jual bila diminta pembeli, & bagikan Link Publik STB/QC.',
+                    'Catat Transfer Stok Gudang -> Etalase setiap mengisi rak toko, rapikan stok minus sementara via STB atau Koreksi Stok (ikon timbangan), serta buat/update Berita Acara Penerimaan/Pengambilan SARPRAS (/sarpras?tab=penerimaan) beserta status QC fisiknya.',
                     'Sesuaikan manual sisa batch kedaluwarsa (qty_sisa) & cek susunan Rak Display secara berkala.',
                 ],
             ],
@@ -511,6 +519,14 @@ class GuideController extends Controller
             [
                 'masalah' => 'Aset SARPRAS ditolak saat Hapus Terpilih (Bulk Delete) atau Import XLSX gagal di sebagian baris',
                 'solusi' => 'Aset yang masih memiliki riwayat Laporan Kejadian atau Log BBM dilindungi oleh Orphan-Safe Guard dan otomatis dilewati tanpa menghapus riwayatnya. Pada Import XLSX, sistem otomatis mengunduh file log .txt berisi nomor baris dan alasan penolakan (misal kategori tidak cocok atau qty tidak valid) agar mudah diperbaiki sebelum di-import ulang.',
+            ],
+            [
+                'masalah' => 'Tombol "Batal Alih" pada Pengalihan Retur ke Stok Jual ditolak oleh sistem',
+                'solusi' => 'Batal Alih hanya diizinkan selama stok batch Ex-Retur QC belum berkurang dan belum ada penjualan POS atas produk tersebut sejak waktu pengalihan. Apabila sebagian/seluruh stok sudah terjual di kasir, sistem otomatis menolak pembatalan agar saldo stok dan laporan penjualan tetap konsisten.',
+            ],
+            [
+                'masalah' => 'Status Berita Acara SARPRAS (?tab=penerimaan) gagal diubah menjadi "Sudah di-QC"',
+                'solusi' => 'Pastikan seluruh baris barang pada Berita Acara sudah diubah kondisi akhirnya (tidak boleh tersisa "Belum di-QC") serta Tanggal/Jam QC dan Nama Pemeriksa QC telah terisi.',
             ],
             [
                 'masalah' => 'Tombol Scan AI tidak aktif atau muncul peringatan kuota harian Gemini habis',

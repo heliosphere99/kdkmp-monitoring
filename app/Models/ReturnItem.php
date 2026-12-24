@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ReturnItem extends Model
 {
@@ -15,6 +16,7 @@ class ReturnItem extends Model
         'supplier_id',
         'product_id',
         'qty',
+        'qty_dialihkan_jual',
         'alasan',
         'sumber_retur',
         'status',
@@ -30,6 +32,7 @@ class ReturnItem extends Model
     {
         return [
             'qty' => 'decimal:2',
+            'qty_dialihkan_jual' => 'decimal:2',
             'tanggal_retur' => 'datetime',
             'tanggal_selesai' => 'datetime',
             'photos' => 'array',
@@ -59,5 +62,31 @@ class ReturnItem extends Model
     public function resolver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'resolved_by');
+    }
+
+    public function reallocationLogs(): HasMany
+    {
+        return $this->hasMany(QcReturToSaleLog::class, 'retur_id')->latest('id');
+    }
+
+    public function sisaRetur(): float
+    {
+        return max(0.0, round((float) $this->qty - (float) ($this->qty_dialihkan_jual ?? 0), 2));
+    }
+
+    public function canBeReallocated(): bool
+    {
+        return ! in_array($this->status, ['selesai', 'dialihkan_penuh'], true) && $this->sisaRetur() > 0.0001;
+    }
+
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            'dialihkan_penuh' => 'Dialihkan ke Stok Jual / Selesai',
+            'dialihkan_sebagian' => 'Dialihkan Sebagian',
+            'diproses' => 'Diproses',
+            'selesai' => 'Selesai',
+            default => 'Menunggu Penjemputan',
+        };
     }
 }

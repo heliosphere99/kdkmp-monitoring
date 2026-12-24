@@ -6,6 +6,8 @@ use App\Models\ExpenseCategory;
 use App\Models\OperationalExpense;
 use App\Models\SarprasAsset;
 use App\Models\SarprasFuelLog;
+use App\Models\SarprasHandover;
+use App\Models\SarprasHandoverItem;
 use App\Models\SarprasIncident;
 use App\Models\UtilityAccount;
 use App\Models\UtilityLog;
@@ -58,6 +60,23 @@ class SarprasService
             $candidate = $prefix.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
             $seq++;
         } while (SarprasIncident::where('kode_laporan', $candidate)->exists());
+
+        return $candidate;
+    }
+
+    public function generateNextHandoverNumber(?string $dateStr = null): string
+    {
+        $tz = (string) $this->configService->get('timezone', 'Asia/Jakarta');
+        $datePart = $dateStr && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)
+            ? str_replace('-', '', $dateStr)
+            : now($tz)->format('Ymd');
+        $prefix = "BAST-SRP-{$datePart}-";
+        $seq = SarprasHandover::where('nomor_dokumen', 'like', $prefix.'%')->count() + 1;
+
+        do {
+            $candidate = $prefix.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+            $seq++;
+        } while (SarprasHandover::where('nomor_dokumen', $candidate)->exists());
 
         return $candidate;
     }
@@ -820,5 +839,343 @@ class SarprasService
             : (array) ($incident->photos_before ?? []);
 
         return [$groupList, $m[2]];
+    }
+
+    // ==================== TAB 5: BERITA ACARA PENERIMAAN / PENGAMBILAN SARPRAS ====================
+
+    /**
+     * Ringkasan otomatis Tab 5 Berita Acara Serah Terima sesuai filter & rentang tanggal aktif.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $handoverQuery
+     * @return array<string, int>
+     */
+    public function buildHandoverSummary($handoverQuery): array
+    {
+        $rows = (clone $handoverQuery)
+            ->withSum('items as total_qty_sum', 'qty')
+            ->select(['id', 'jenis_aktivitas', 'status_qc'])
+            ->get();
+
+        return [
+            'total_dokumen' => $rows->count(),
+            'penerimaan' => $rows->where('jenis_aktivitas', 'penerimaan')->count(),
+            'pengambilan' => $rows->where('jenis_aktivitas', 'pengambilan')->count(),
+            'belum_qc' => $rows->filter(fn ($r) => ($r->status_qc ?? 'belum_qc') === 'belum_qc')->count(),
+            'sudah_qc' => $rows->filter(fn ($r) => ($r->status_qc ?? 'belum_qc') === 'sudah_qc')->count(),
+            'total_unit' => (int) $rows->sum(fn ($r) => (int) ($r->total_qty_sum ?? 0)),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    public function updateHandoverShareSettings(SarprasHandover $handover, array $validated, string $action = 'save'): SarprasHandover
+    {
+        $tz = (string) $this->configService->get('timezone', 'Asia/Jakarta');
+        $preset = (string) ($validated['expiry_preset'] ?? '3');
+        $expiresAt = null;
+        $durationDays = null;
+
+        if (in_array($preset, ['1', '3', '7', '30'], true)) {
+            $durationDays = (int) $preset;
+            $expiresAt = now($tz)->addDays($durationDays);
+        } elseif ($preset === 'custom_days') {
+            $durationDays = max(1, min(3650, (int) ($validated['custom_days'] ?? 3)));
+            $expiresAt = now($tz)->addDays($durationDays);
+        } elseif ($preset === 'custom_date') {
+            $expiresAt = Carbon::parse((string) $validated['custom_expires_at'], $tz);
+            $durationDays = null;
+        }
+
+        $currentToken = $handover->getShareToken();
+        $shouldResetStats = $action === 'regenerate' || $currentToken === null;
+
+        $payload = [
+            'public_token_expires_at' => $expiresAt,
+            'share_duration_days' => $durationDays,
+            'share_show_notes' => (bool) ($validated['show_notes'] ?? true),
+            'share_logo_mode' => in_array($validated['logo_mode'] ?? 'both', ['logo_1', 'logo_2', 'both'], true)
+                ? (string) $validated['logo_mode']
+                : 'both',
+        ];
+
+        if ($shouldResetStats) {
+            do {
+                $token = (string) Str::uuid();
+            } while (SarprasHandover::where('public_token', $token)->exists());
+
+            $payload['public_token'] = $token;
+            $payload['share_views_count'] = 0;
+            $payload['share_last_viewed_at'] = null;
+        }
+
+        $handover->forceFill($payload)->save();
+
+        return $handover->fresh();
+    }
+
+    public function revokeHandoverShareLink(SarprasHandover $handover): SarprasHandover
+    {
+        $handover->forceFill([
+            'public_token' => null,
+            'public_token_expires_at' => null,
+            'share_duration_days' => null,
+        ])->save();
+
+        return $handover->fresh();
+    }
+
+    public function ensureHandoverPublicToken(SarprasHandover $handover, int $defaultDays = 3): SarprasHandover
+    {
+        if ($handover->getShareToken() !== null) {
+            return $handover;
+        }
+
+        $tz = (string) $this->configService->get('timezone', 'Asia/Jakarta');
+        do {
+            $token = (string) Str::uuid();
+        } while (SarprasHandover::where('public_token', $token)->exists());
+
+        $handover->forceFill([
+            'public_token' => $token,
+            'public_token_expires_at' => now($tz)->addDays($defaultDays),
+            'share_duration_days' => $defaultDays,
+            'share_show_notes' => true,
+            'share_logo_mode' => 'both',
+        ])->save();
+
+        return $handover->fresh();
+    }
+
+    public function formatHandoverItemsWaList(SarprasHandover $handover): string
+    {
+        $handover->loadMissing('items');
+        if ($handover->items->isEmpty()) {
+            return '• (Tidak ada daftar barang)';
+        }
+
+        return $handover->items->map(function (SarprasHandoverItem $it) {
+            $unit = $it->identitas_unit ? " [{$it->identitas_unit}]" : '';
+            $kondisi = $it->conditionLabel();
+            $catatan = $it->catatan_item ? " — {$it->catatan_item}" : '';
+
+            return "• {$it->nama_aset_snapshot} ({$it->kode_aset_snapshot}){$unit} — Qty: {$it->qty} | {$kondisi}{$catatan}";
+        })->implode("\n");
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function buildHandoverWaVars(SarprasHandover $handover): array
+    {
+        $handover->loadMissing('items');
+        $meta = $handover->shareMetadata();
+        $geraiName = trim((string) $this->configService->get('gerai_name', 'KDKMP')) ?: 'KDKMP';
+        $alamatGerai = kdkmp_alamat_lengkap() ?: trim((string) $this->configService->get('alamat_gerai', '-'));
+        $teleponWa = trim((string) $this->configService->get('telepon_wa', '-')) ?: '-';
+
+        $tglStr = format_tanggal_id($handover->tanggal_serah_terima);
+        $jamStr = trim((string) $handover->jam_wib).' '.kdkmp_tz_label();
+        $appName = trim((string) $this->configService->get('app_name', config('app.name', 'KDKMP Monitoring'))) ?: 'KDKMP Monitoring';
+
+        return [
+            '{NAMA_KDKMP}' => $geraiName,
+            '{ALAMAT_KDKMP}' => $alamatGerai,
+            '{TELEPON_WA}' => $teleponWa,
+            '{TANGGAL}' => $tglStr,
+            '{JAM_WIB}' => $jamStr,
+            '{NO_BAST}' => (string) $handover->nomor_dokumen,
+            '{JENIS_AKTIVITAS}' => $handover->activityLabel(),
+            '{STATUS_QC}' => $handover->qcSummarySentence(),
+            '{NO_REFERENSI}' => (string) ($handover->nomor_referensi ?: '-'),
+            '{PERUSAHAAN_PENGIRIM}' => (string) $handover->perusahaan_pengirim,
+            '{NAMA_KURIR}' => (string) $handover->nama_kurir,
+            '{WA_KURIR}' => (string) $handover->wa_kurir,
+            '{NAMA_PENERIMA}' => (string) $handover->nama_penerima,
+            '{WA_PENERIMA}' => (string) $handover->wa_penerima,
+            '{DAFTAR_BARANG}' => $this->formatHandoverItemsWaList($handover),
+            '{JUMLAH_FOTO}' => (string) count((array) ($handover->photos ?? [])),
+            '{CATATAN}' => (string) ($handover->keterangan ?: '-'),
+            '{LINK_PUBLIK}' => (string) ($meta['url'] ?? '(Link publik belum diaktifkan)'),
+            '{MASA_BERLAKU_LINK}' => (string) ($meta['expiry_sentence'] ?? 'Link belum aktif.'),
+            '{NAMA_APLIKASI}' => $appName,
+            '{VERSI_APLIKASI}' => 'v'.kdkmp_app_version(),
+            '{APLIKASI_BRANDING}' => kdkmp_app_branding(),
+        ];
+    }
+
+    public function buildHandoverWaMessage(SarprasHandover $handover): string
+    {
+        $vars = $this->buildHandoverWaVars($handover);
+
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('wa_templates')) {
+                $tpl = WaTemplate::where('is_active', true)->where('kode', 'penerimaan-sarpras-link-publik')->first();
+                if ($tpl && trim((string) $tpl->isi_template) !== '') {
+                    return strtr((string) $tpl->isi_template, $vars);
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return implode("\n", [
+            '*BERITA ACARA SERAH TERIMA SARPRAS*',
+            $vars['{NAMA_KDKMP}'],
+            '',
+            "No. Dokumen: *{$vars['{NO_BAST}']}*",
+            "Jenis Aktivitas: {$vars['{JENIS_AKTIVITAS}']}",
+            "Status QC: {$vars['{STATUS_QC}']}",
+            "Tanggal / Jam: {$vars['{TANGGAL}']} ({$vars['{JAM_WIB}']})",
+            "Pengirim / Vendor: {$vars['{PERUSAHAAN_PENGIRIM}']}",
+            "Kurir: {$vars['{NAMA_KURIR}']}",
+            "Penerima: {$vars['{NAMA_PENERIMA}']}",
+            '',
+            '*Daftar Barang:*',
+            $vars['{DAFTAR_BARANG}'],
+            '',
+            "Lampiran Foto: {$vars['{JUMLAH_FOTO}']} foto",
+            'Silakan buka Berita Acara & unduh PDF A4 melalui tautan resmi berikut:',
+            $vars['{LINK_PUBLIK}'],
+            '',
+            '⏳ '.$vars['{MASA_BERLAKU_LINK}'],
+            '— Dikirim melalui '.$vars['{APLIKASI_BRANDING}'],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function handoverShareModalPayload(SarprasHandover $handover): array
+    {
+        $handover->loadMissing('items');
+        $meta = $handover->shareMetadata();
+
+        $presetDefault = '3';
+        if ($meta['has_token']) {
+            if ($meta['is_unlimited']) {
+                $presetDefault = 'unlimited';
+            } elseif (in_array((string) $meta['duration_days'], ['1', '3', '7', '30'], true)) {
+                $presetDefault = (string) $meta['duration_days'];
+            } elseif (! empty($meta['duration_days'])) {
+                $presetDefault = 'custom_days';
+            } else {
+                $presetDefault = 'custom_date';
+            }
+        }
+
+        return array_merge($meta, [
+            'stb_id' => $handover->id,
+            'no_stb' => $handover->nomor_dokumen,
+            'supplier' => $handover->perusahaan_pengirim.' ('.$handover->activityShortLabel().')',
+            'supplier_wa' => SarprasHandover::formatWaLinkNumber($handover->wa_kurir),
+            'tanggal_terima' => format_tanggal_id($handover->tanggal_serah_terima).' '.$handover->jam_wib.' '.kdkmp_tz_label(),
+            'save_url' => route('sarpras.penerimaan.share.save', $handover),
+            'revoke_url' => route('sarpras.penerimaan.share.revoke', $handover),
+            'preset_default' => $presetDefault,
+            'custom_days_default' => $meta['duration_days'] ?: 3,
+            'wa_text' => $meta['has_token'] ? $this->buildHandoverWaMessage($handover) : '',
+            'wa_vars' => $meta['has_token'] ? $this->buildHandoverWaVars($handover) : [],
+        ]);
+    }
+
+    /**
+     * Susun payload laporan Berita Acara Penerimaan / Pengambilan SARPRAS (Internal vs Publik — tanpa harga/nominal aset).
+     *
+     * @return array<string, mixed>
+     */
+    public function buildHandoverReport(SarprasHandover $handover, ?string $publicToken = null): array
+    {
+        $handover->loadMissing(['items.asset.category', 'creator']);
+        $tz = (string) $this->configService->get('timezone', 'Asia/Jakarta');
+        $isPublic = $publicToken !== null;
+
+        $logoMode = $isPublic ? (string) ($handover->share_logo_mode ?? 'both') : 'both';
+        $shareLogos = $this->configService->resolveShareLogos($logoMode);
+        $shareMeta = $isPublic ? $handover->shareMetadata() : null;
+
+        $photos = $this->formatHandoverPhotos((array) ($handover->photos ?? []), $publicToken, $handover);
+
+        $tanggalCarbon = $handover->tanggal_serah_terima
+            ? Carbon::parse($handover->tanggal_serah_terima->toDateString(), $tz)->locale('id')
+            : null;
+        $hariStr = $tanggalCarbon ? $tanggalCarbon->translatedFormat('l') : '-';
+        $tanggalStr = $handover->tanggal_serah_terima ? format_tanggal_id($handover->tanggal_serah_terima) : '-';
+        $jamStr = trim((string) $handover->jam_wib).' '.kdkmp_tz_label();
+
+        $geraiName = trim((string) $this->configService->get('gerai_name', 'KDKMP')) ?: 'KDKMP';
+        $geraiAlamat = kdkmp_alamat_lengkap() ?: trim((string) $this->configService->get('alamat_gerai', '-'));
+        $geraiWa = trim((string) $this->configService->get('telepon_wa', '-')) ?: '-';
+
+        $qrTarget = $isPublic
+            ? route('public.sarpras-handover.show', ['token' => $publicToken])
+            : "BAST-SRP|{$handover->nomor_dokumen}|{$handover->perusahaan_pengirim}";
+
+        return array_merge($this->configService->kopSuratWebData(), [
+            'settings' => $this->configService->all(),
+            'handover' => $handover,
+            'isPublic' => $isPublic,
+            'showNotes' => $isPublic ? (bool) ($handover->share_show_notes ?? true) : true,
+            'shareLogos' => $shareLogos,
+            'shareMeta' => $shareMeta,
+            'photos' => $photos,
+            'hariStr' => $hariStr,
+            'tanggalStr' => $tanggalStr,
+            'jamStr' => $jamStr,
+            'geraiName' => $geraiName,
+            'geraiAlamat' => $geraiAlamat,
+            'geraiWa' => $geraiWa,
+            'activityLabel' => $handover->activityLabel(),
+            'activityShortLabel' => $handover->activityShortLabel(),
+            'isQcDone' => $handover->isQcDone(),
+            'qcStatusLabel' => $handover->qcStatusLabel(),
+            'qcSummarySentence' => $handover->qcSummarySentence(),
+            'qcTanggalStr' => $handover->tanggal_qc
+                ? format_tanggal_id($handover->tanggal_qc).', '.$handover->tanggal_qc->copy()->setTimezone($tz)->format('H:i').' '.kdkmp_tz_label()
+                : '-',
+            'totalQty' => (int) $handover->items->sum('qty'),
+            'qrUri' => $this->qrService->toDataUri($qrTarget, 4),
+            'printedAt' => format_tanggal_id(now($tz), true),
+            'appBranding' => kdkmp_app_branding(),
+            'pdfUrl' => $isPublic
+                ? route('public.sarpras-handover.pdf', ['token' => $publicToken])
+                : route('sarpras.penerimaan.pdf', $handover),
+            'publicUrl' => $isPublic
+                ? route('public.sarpras-handover.show', ['token' => $publicToken])
+                : null,
+        ]);
+    }
+
+    /**
+     * @return array<int, array{key: string, name: string, view_url: string, download_url: string}>
+     */
+    private function formatHandoverPhotos(array $rawPhotos, ?string $publicToken, SarprasHandover $handover): array
+    {
+        $entries = [];
+        foreach (array_values($rawPhotos) as $idx => $item) {
+            if (! $this->photoEntryUsable($item)) {
+                continue;
+            }
+            $idxStr = (string) $idx;
+            $origName = is_array($item)
+                ? (string) ($item['original_name'] ?? 'foto-bast-'.($idx + 1).'.jpg')
+                : basename((string) $item);
+
+            if ($publicToken !== null) {
+                $viewUrl = route('public.sarpras-handover.photo', ['token' => $publicToken, 'photo' => $idxStr]);
+                $downloadUrl = route('public.sarpras-handover.photo', ['token' => $publicToken, 'photo' => $idxStr, 'download' => 1]);
+            } else {
+                $viewUrl = route('sarpras.penerimaan.photo', ['handover' => $handover, 'photo' => $idxStr]);
+                $downloadUrl = route('sarpras.penerimaan.photo', ['handover' => $handover, 'photo' => $idxStr, 'download' => 1]);
+            }
+
+            $entries[] = [
+                'key' => $idxStr,
+                'name' => $origName,
+                'view_url' => $viewUrl,
+                'download_url' => $downloadUrl,
+            ];
+        }
+
+        return $entries;
     }
 }
