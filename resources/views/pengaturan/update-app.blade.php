@@ -131,12 +131,10 @@
 
                 <div class="grid sm:grid-cols-2 gap-3.5">
                     <div>
-                        <label class="block font-bold text-slate-700 mb-1">Nomor Versi Baru <span class="text-slate-400 font-normal">(Opsional jika ada di <code>update.json</code>)</span></label>
-                        <input type="text" name="version" value="{{ old('version') }}" placeholder="Contoh: 1.1.0"
-                               class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-[#16A34A]/30 focus:border-[#16A34A]">
-                        @error('version')
-                            <p class="text-rose-600 text-[11px] font-semibold mt-1">{{ $message }}</p>
-                        @enderror
+                        <label class="block font-bold text-slate-700 mb-1">Versi Aplikasi Saat Ini <span class="text-slate-400 font-normal">(Diperbarui otomatis dari <code>update.json</code>)</span></label>
+                        <input type="text" value="v{{ $health['current_version'] }}" readonly tabindex="-1"
+                               class="w-full rounded-xl border border-slate-200 bg-slate-100 text-slate-600 px-3 py-2 text-xs font-mono font-bold cursor-not-allowed">
+                        <p class="text-[10px] text-slate-500 mt-1">Hanya diperbarui otomatis oleh updater dari <code>update.json</code> (hotfix versi sama diizinkan, downgrade ditolak).</p>
                     </div>
 
                     <div>

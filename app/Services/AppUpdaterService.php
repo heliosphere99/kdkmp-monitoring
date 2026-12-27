@@ -29,6 +29,20 @@ class AppUpdaterService
         'public/uploads/',
     ];
 
+    public const LARAVEL_ROOT_DIRS = [
+        'app',
+        'bootstrap',
+        'config',
+        'database',
+        'lang',
+        'public',
+        'resources',
+        'routes',
+        'storage',
+        'tests',
+        'vendor',
+    ];
+
     public function __construct(
         private DynamicConfigService $configService,
         private DatabaseBackupService $databaseBackupService
@@ -195,14 +209,22 @@ class AppUpdaterService
 
             // Baca manifest update.json jika tersedia
             $manifest = $this->readUpdateManifest($sourceRoot);
-            if ($resolvedVersion === '') {
-                $resolvedVersion = trim((string) ($manifest['version'] ?? ''));
-            }
-            if ($resolvedVersion === '') {
-                $resolvedVersion = $this->inferVersionFromFilename($fileName);
+            $manifestVersion = $this->normalizeVersion((string) ($manifest['version'] ?? ''));
+            if ($manifestVersion !== '') {
+                $resolvedVersion = $manifestVersion;
+            } elseif ($resolvedVersion === '') {
+                $resolvedVersion = $this->normalizeVersion($this->inferVersionFromFilename($fileName));
             }
             if ($resolvedChangelog === '' && ! empty($manifest['changelog'])) {
                 $resolvedChangelog = trim((string) $manifest['changelog']);
+            }
+
+            // Validasi versi: izinkan versi sama (>=) untuk hotfix, tolak downgrade (<)
+            $currentVersion = $this->normalizeVersion((string) $this->configService->get('app_version', config('app.version', '1.0.0')));
+            if ($resolvedVersion !== '' && $currentVersion !== '' && $this->isValidComparableVersion($resolvedVersion) && $this->isValidComparableVersion($currentVersion)) {
+                if (version_compare($resolvedVersion, $currentVersion, '<')) {
+                    throw new RuntimeException("Versi paket (v{$resolvedVersion}) lebih rendah dari versi aplikasi saat ini (v{$currentVersion}). Downgrade tidak diizinkan.");
+                }
             }
 
             // Salin file ke root target dengan melewati Protected Paths
@@ -309,19 +331,44 @@ class AppUpdaterService
 
     private function resolveUnwrappedSourceRoot(string $extractDir): string
     {
-        $entries = array_values(array_filter(
-            scandir($extractDir) ?: [],
-            fn ($item) => ! in_array($item, ['.', '..', '__MACOSX', '.DS_Store'], true)
-        ));
+        $current = $extractDir;
+        $maxDepth = 5;
 
-        if (count($entries) === 1) {
-            $candidate = $extractDir.DIRECTORY_SEPARATOR.$entries[0];
-            if (is_dir($candidate)) {
-                return $candidate;
+        for ($i = 0; $i < $maxDepth; $i++) {
+            $entries = array_values(array_filter(
+                scandir($current) ?: [],
+                fn ($item) => ! in_array($item, ['.', '..', '__MACOSX', '.DS_Store'], true)
+            ));
+
+            if (count($entries) !== 1) {
+                break;
             }
+
+            $single = (string) $entries[0];
+            $candidate = $current.DIRECTORY_SEPARATOR.$single;
+            if (! is_dir($candidate)) {
+                break;
+            }
+
+            // Jangan pernah mengupas folder standar aplikasi Laravel (mis. ZIP hotfix yang hanya berisi app/Services/*)
+            if (in_array(strtolower($single), self::LARAVEL_ROOT_DIRS, true)) {
+                break;
+            }
+
+            $current = $candidate;
         }
 
-        return $extractDir;
+        return $current;
+    }
+
+    private function normalizeVersion(string $version): string
+    {
+        return ltrim(trim($version), "vV \t\n\r\0\x0B");
+    }
+
+    private function isValidComparableVersion(string $version): bool
+    {
+        return (bool) preg_match('/^\d+(?:\.\d+)*$/', $version);
     }
 
     private function readUpdateManifest(string $sourceRoot): array

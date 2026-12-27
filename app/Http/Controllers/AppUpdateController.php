@@ -22,7 +22,6 @@ class AppUpdateController extends Controller
     {
         $validated = $request->validate([
             'update_zip' => ['required', 'file', 'mimes:zip', 'max:51200'],
-            'version' => ['nullable', 'string', 'max:60'],
             'changelog' => ['nullable', 'string', 'max:5000'],
             'password' => ['required', 'string'],
         ], [
@@ -47,7 +46,7 @@ class AppUpdateController extends Controller
             $update = $updater->applyZipUpdate(
                 zipFile: $request->file('update_zip'),
                 actor: $user,
-                inputVersion: $validated['version'] ?? null,
+                inputVersion: null,
                 inputChangelog: $validated['changelog'] ?? null,
                 ipAddress: $request->ip(),
                 userAgent: $request->userAgent()
