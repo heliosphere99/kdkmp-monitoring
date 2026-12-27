@@ -394,18 +394,68 @@ PROMPT;
     }
 
     /**
+     * Baca metadata file upload SEBELUM dipindahkan/dikompresi/dikirim ke HybridMediaService
+     * agar tidak melempar InvalidArgumentException ketika file temp (/tmp/php...) sudah berpindah.
+     *
+     * @return array{original_name: string, extension: string, mime_type: string, file_size: int}
+     */
+    private function extractUploadedFileMeta(UploadedFile $file): array
+    {
+        $originalName = (string) ($file->getClientOriginalName() ?: 'lampiran');
+        $ext = strtolower((string) ($file->getClientOriginalExtension() ?: pathinfo($originalName, PATHINFO_EXTENSION) ?: 'bin'));
+
+        $mime = '';
+        try {
+            $mime = strtolower(trim((string) ($file->getMimeType() ?: '')));
+        } catch (Throwable) {
+            $mime = '';
+        }
+        if ($mime === '') {
+            try {
+                $mime = strtolower(trim((string) ($file->getClientMimeType() ?: '')));
+            } catch (Throwable) {
+                $mime = '';
+            }
+        }
+        if ($mime === '') {
+            $mime = match ($ext) {
+                'pdf' => 'application/pdf',
+                'png' => 'image/png',
+                'webp' => 'image/webp',
+                'jpg', 'jpeg' => 'image/jpeg',
+                default => 'application/octet-stream',
+            };
+        }
+
+        $size = 0;
+        try {
+            $size = max(0, (int) ($file->getSize() ?: 0));
+        } catch (Throwable) {
+            $size = 0;
+        }
+
+        return [
+            'original_name' => $originalName,
+            'extension' => $ext,
+            'mime_type' => $mime,
+            'file_size' => $size,
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function storeMainDocument(UploadedFile $file, string $docType, string $captionPrefix): array
     {
+        $fileInfo = $this->extractUploadedFileMeta($file);
         $meta = $this->mediaService->storeUploadedFile($file, 'setoran-agrinas', $captionPrefix, true);
-        $ext = strtolower((string) ($file->getClientOriginalExtension() ?: 'bin'));
-        $mime = strtolower((string) ($file->getMimeType() ?: ($ext === 'pdf' ? 'application/pdf' : 'image/jpeg')));
 
         return array_merge($meta, [
             'doc_type' => $docType,
-            'mime_type' => $mime,
-            'extension' => $ext,
+            'original_name' => $meta['original_name'] ?: $fileInfo['original_name'],
+            'file_size' => (int) (($meta['file_size'] ?? 0) ?: $fileInfo['file_size']),
+            'mime_type' => $fileInfo['mime_type'],
+            'extension' => $fileInfo['extension'],
             'uploaded_at' => now()->toIso8601String(),
         ]);
     }
@@ -423,13 +473,14 @@ PROMPT;
             if (! $file instanceof UploadedFile || ! $file->isValid()) {
                 continue;
             }
+            $fileInfo = $this->extractUploadedFileMeta($file);
             $meta = $this->mediaService->storeUploadedFile($file, 'setoran-agrinas-extra', $captionPrefix.' (Lampiran #'.($idx + 1).')', true);
-            $ext = strtolower((string) ($file->getClientOriginalExtension() ?: 'bin'));
-            $mime = strtolower((string) ($file->getMimeType() ?: ($ext === 'pdf' ? 'application/pdf' : 'image/jpeg')));
             $out[] = array_merge($meta, [
                 'doc_type' => 'lampiran_pelengkap',
-                'mime_type' => $mime,
-                'extension' => $ext,
+                'original_name' => $meta['original_name'] ?: $fileInfo['original_name'],
+                'file_size' => (int) (($meta['file_size'] ?? 0) ?: $fileInfo['file_size']),
+                'mime_type' => $fileInfo['mime_type'],
+                'extension' => $fileInfo['extension'],
                 'uploaded_at' => now()->toIso8601String(),
             ]);
         }

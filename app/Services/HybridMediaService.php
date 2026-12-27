@@ -143,6 +143,7 @@ class HybridMediaService
             @chmod($absDir, 0777);
         }
 
+        $originalName = $file->getClientOriginalName();
         $ext = strtolower($file->getClientOriginalExtension() ?: 'bin');
         $filename = Str::uuid()->toString().'.'.$ext;
         $relativePath = $relativeDir.'/'.$filename;
@@ -157,7 +158,7 @@ class HybridMediaService
         return [
             'local_path' => $relativePath,
             'telegram_file_id' => $tgMeta['file_id'] ?? null,
-            'original_name' => $file->getClientOriginalName(),
+            'original_name' => $originalName,
             'file_size' => $fileSize,
         ];
     }

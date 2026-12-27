@@ -183,6 +183,58 @@ class AgrinasDepositReconciliationTest extends TestCase
         $this->assertFileExists(public_path($tf->bukti_transfer_doc['local_path']));
     }
 
+    public function test_real_uploaded_file_move_does_not_throw_missing_tmp_mime_exception(): void
+    {
+        Http::fake();
+        $user = $this->makeManager();
+
+        // Buat file fisik sementara seperti /tmp/phpXXXX di produksi yang benar-benar berpindah/hilang saat move()
+        $tmpStruk = tempnam(sys_get_temp_dir(), 'php_struk_');
+        file_put_contents($tmpStruk, "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+        $struk = new UploadedFile($tmpStruk, 'real-close-shift.pdf', 'application/pdf', null, true);
+
+        $tmpBukti = tempnam(sys_get_temp_dir(), 'php_bukti_');
+        $img = imagecreatetruecolor(40, 40);
+        imagejpeg($img, $tmpBukti, 85);
+        imagedestroy($img);
+        $bukti = new UploadedFile($tmpBukti, 'real-transfer.jpg', 'image/jpeg', null, true);
+
+        $tmpExtra = tempnam(sys_get_temp_dir(), 'php_extra_');
+        file_put_contents($tmpExtra, "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+        $extra = new UploadedFile($tmpExtra, 'real-extra.pdf', 'application/pdf', null, true);
+
+        $this->actingAs($user)->post(route('penjualan.agrinas.store'), [
+            'tanggal_shift' => '2026-12-27',
+            'tanggal_transfer' => '2026-12-27T20:40',
+            'nominal' => 250000,
+            'bank_tujuan' => 'BRI',
+            'nomor_rekening' => '001234567890',
+            'require_validation' => 1,
+            'user_validated' => 1,
+            'struk_close_shift' => $struk,
+            'bukti_transfer' => $bukti,
+            'extra_attachments' => [$extra],
+        ])->assertRedirect(route('penjualan.index', ['tab' => 'setoran-agrinas']));
+
+        $tf = AgrinasTransfer::latest('id')->firstOrFail();
+        $this->trackTransferFiles($tf);
+
+        $this->assertSame('application/pdf', $tf->struk_close_shift_doc['mime_type']);
+        $this->assertSame('pdf', $tf->struk_close_shift_doc['extension']);
+        $this->assertSame('real-close-shift.pdf', $tf->struk_close_shift_doc['original_name']);
+        $this->assertGreaterThan(0, $tf->struk_close_shift_doc['file_size']);
+
+        $this->assertSame('image/jpeg', $tf->bukti_transfer_doc['mime_type']);
+        $this->assertSame('jpg', $tf->bukti_transfer_doc['extension']);
+        $this->assertSame('real-transfer.jpg', $tf->bukti_transfer_doc['original_name']);
+        $this->assertGreaterThan(0, $tf->bukti_transfer_doc['file_size']);
+
+        $this->assertCount(1, $tf->extra_attachments);
+        $this->assertSame('application/pdf', $tf->extra_attachments[0]['mime_type']);
+        $this->assertSame('real-extra.pdf', $tf->extra_attachments[0]['original_name']);
+        $this->assertGreaterThan(0, $tf->extra_attachments[0]['file_size']);
+    }
+
     public function test_ai_three_way_reconciliation_ignores_total_kas_handles_mismatch_warning_and_error(): void
     {
         $user = $this->makeManager();
