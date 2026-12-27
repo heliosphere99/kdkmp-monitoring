@@ -76,13 +76,18 @@ class PublicStbQcShareTest extends TestCase
     public function test_pengaturan_app_version_dan_branding_footer_dinamis(): void
     {
         $manager = $this->makeManager();
+        $expectedVersion = kdkmp_app_version();
 
         $this->actingAs($manager)
             ->get(route('pengaturan.index', ['tab' => 'identitas']))
             ->assertOk()
-            ->assertSee('name="settings[app_version]"', false)
+            ->assertDontSee('name="settings[app_version]"', false)
+            ->assertSee('v'.$expectedVersion)
+            ->assertSee('Read-Only')
+            ->assertSee('Diperbarui otomatis oleh sistem saat melakukan Update Aplikasi')
             ->assertSee('name="settings[app_name]"', false);
 
+        // Percobaan ubah app_version manual lewat POST wajib diabaikan, sementara app_name tetap tersimpan
         $this->actingAs($manager)
             ->post(route('pengaturan.general'), [
                 'group' => 'identitas',
@@ -93,7 +98,8 @@ class PublicStbQcShareTest extends TestCase
             ])
             ->assertRedirect();
 
-        $this->assertSame('KDKMP Merpati Portal v2.4.5', kdkmp_app_branding());
+        $this->assertSame($expectedVersion, kdkmp_app_version());
+        $this->assertSame('KDKMP Merpati Portal v'.$expectedVersion, kdkmp_app_branding());
     }
 
     public function test_stb_public_share_lifecycle_logos_notes_photos_wa_view_counter_and_410(): void

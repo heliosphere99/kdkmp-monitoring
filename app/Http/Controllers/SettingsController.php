@@ -79,6 +79,9 @@ class SettingsController extends Controller
         $allowed = array_keys(DynamicConfigService::defaults());
         $filtered = array_intersect_key($keys, array_flip($allowed));
 
+        // Versi aplikasi dikunci read-only: hanya boleh diperbarui otomatis oleh AppUpdaterService dari update.json
+        unset($filtered['app_version']);
+
         // Pertahankan kredensial sensitif jika form dikirim kosong atau berisi placeholder masker
         foreach (['telegram_bot_token', 'smtp_password', 'turnstile_secret_key'] as $secretKey) {
             if (array_key_exists($secretKey, $filtered) && (\App\Services\SecuritySanitizer::isMaskedPlaceholder((string) $filtered[$secretKey]) || ($secretKey === 'turnstile_secret_key' && trim((string) $filtered[$secretKey]) === ''))) {

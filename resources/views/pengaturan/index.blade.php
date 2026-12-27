@@ -69,7 +69,11 @@
                 </div>
                 <div>
                     <label class="block text-xs font-bold mb-1">Versi Aplikasi</label>
-                    <input type="text" name="settings[app_version]" value="{{ $settings['app_version'] ?? config('app.version', '1.8.2') }}" placeholder="1.8.2" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono">
+                    <div class="flex items-center gap-2 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-mono font-bold text-slate-600 cursor-not-allowed select-all">
+                        <span class="px-2 py-0.5 rounded-md bg-[#134E5E]/10 text-[#134E5E] text-xs font-extrabold">v{{ kdkmp_app_version() }}</span>
+                        <span class="text-[10px] font-sans font-semibold text-slate-500 ml-auto">Read-Only</span>
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1">Diperbarui otomatis oleh sistem saat melakukan Update Aplikasi.</p>
                 </div>
             </div>
             <div><label class="block text-xs font-bold mb-1">Nama Gerai / Koperasi</label><input type="text" name="settings[gerai_name]" value="{{ $settings['gerai_name'] }}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></div>
