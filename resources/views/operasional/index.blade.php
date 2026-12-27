@@ -307,7 +307,7 @@
                                             </div>
                                         </td>
                                         <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
-                                            <div class="inline-flex items-center gap-1">
+                                            <div class="inline-flex items-center justify-center gap-1">
                                                 <button type="button" @click='openDetail(@json($exPayload))' title="Detail Pengeluaran" aria-label="Detail Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"><x-action-icon name="detail" /></button>
                                                 <a href="{{ route('operasional.pengeluaran.pdf', $ex) }}" target="_blank" title="Cetak PDF A4 Bukti Pengeluaran" aria-label="Cetak PDF A4" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-teal-50 hover:bg-[#134E5E] text-[#134E5E] hover:text-white border border-teal-200 transition"><x-action-icon name="pdf" /></a>
                                                 @if($ex->isAutoSynced())
@@ -321,10 +321,14 @@
                                                         <button type="button" @click='openEdit(@json($exPayload))' title="Edit Pengeluaran" aria-label="Edit Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
                                                     @endif
                                                     @if(kdkmp_can('operasional', 'can_delete'))
-                                                        <form action="{{ route('operasional.pengeluaran.destroy', $ex) }}" method="POST" data-kdkmp-ajax-delete-confirm="Hapus catatan pengeluaran ini?">
-                                                            @csrf @method('DELETE')
-                                                            <button type="submit" title="Hapus Pengeluaran" aria-label="Hapus Pengeluaran" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
-                                                        </form>
+                                                        <x-action-menu width="w-48">
+                                                            <form action="{{ route('operasional.pengeluaran.destroy', $ex) }}" method="POST" data-kdkmp-ajax-delete-confirm="Hapus catatan pengeluaran ini?">
+                                                                @csrf @method('DELETE')
+                                                                <button type="submit" class="w-full px-3 py-2 flex items-center gap-2 hover:bg-rose-50 text-rose-600 font-semibold cursor-pointer">
+                                                                    <span>🗑️</span> Hapus Pengeluaran
+                                                                </button>
+                                                            </form>
+                                                        </x-action-menu>
                                                     @endif
                                                 @endif
                                             </div>

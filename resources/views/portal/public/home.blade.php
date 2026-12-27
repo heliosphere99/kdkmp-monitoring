@@ -103,7 +103,7 @@
                 @forelse($stockPreview as $prod)
                     @php
                         $prodPhoto = $prod->public_photo_url;
-                        $totalStock = (float) $prod->stok_jual + (float) $prod->stok_gudang;
+                        $totalStock = max((float) $prod->stok_jual, 0) + max((float) $prod->stok_gudang, 0);
                         $kritis = (float) ($prod->stok_kritis ?? 5);
                         if ($totalStock <= 0) {
                             $badge = ['label' => 'Habis', 'cls' => 'bg-rose-100 text-rose-800 border-rose-200'];

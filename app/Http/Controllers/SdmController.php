@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class SdmController extends Controller
 {
@@ -98,10 +99,16 @@ class SdmController extends Controller
                 if (! empty($data['account_email'])) {
                     $userUpdates['email'] = $data['account_email'];
                 }
-                if (! empty($data['account_password'])) {
+                $passwordChanged = ! empty($data['account_password']);
+                $deactivated = ! $userUpdates['is_active'];
+                if ($passwordChanged) {
                     $userUpdates['password'] = Hash::make($data['account_password']);
                 }
                 $employee->user->update($userUpdates);
+                if ($passwordChanged || $deactivated) {
+                    $employee->user->setRememberToken(Str::random(60));
+                    $employee->user->save();
+                }
                 $this->syncUserOverrides($employee->user, $request->input('overrides', []));
             } elseif ($request->boolean('create_account') && ! empty($data['account_email']) && ! empty($data['account_password'])) {
                 $user = User::create([

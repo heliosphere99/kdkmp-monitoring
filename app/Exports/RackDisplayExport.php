@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use Illuminate\Support\Collection;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -23,8 +24,8 @@ class RackDisplayExport
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('SO Rak Display');
 
-        $coopName = strtoupper((string) kdkmp_setting('coop_name', 'KDKMP DESA LAWATAN'));
-        $coopAddress = (string) kdkmp_setting('coop_address', 'Desa Lawatan, Kab. Tegal');
+        $coopName = strtoupper((string) kdkmp_setting('gerai_name', 'KDKMP Monitoring'));
+        $coopAddress = (string) (kdkmp_alamat_lengkap() ?: kdkmp_setting('alamat_gerai', '-'));
         $printedAt = $this->exportedAt ?: now((string) kdkmp_setting('timezone', 'Asia/Jakarta'))->format('d/m/Y H:i').' WIB';
 
         // Kop Header
@@ -110,7 +111,7 @@ class RackDisplayExport
                 $rack?->name ?? '-',
                 'Sisi '.$item->side,
                 'Tingkat '.$item->level_number,
-                $codeStr !== '' ? $codeStr : '-',
+                '',
                 strtoupper((string) ($product?->nama ?? '-')),
                 $kemasan,
                 (float) ($product?->harga_jual ?? 0),
@@ -121,6 +122,7 @@ class RackDisplayExport
                 $diffFormula,
                 $locNote,
             ], null, "A{$row}");
+            $sheet->setCellValueExplicit("F{$row}", $codeStr !== '' ? $codeStr : '-', DataType::TYPE_STRING);
 
             $sheet->getStyle("I{$row}")->getNumberFormat()->setFormatCode('#,##0');
             $sheet->getStyle("K{$row}:N{$row}")->getNumberFormat()->setFormatCode('#,##0.##');

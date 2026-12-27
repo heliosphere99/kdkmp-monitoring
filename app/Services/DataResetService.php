@@ -65,6 +65,7 @@ class DataResetService
         'sales',
         'shift_reconciliations',
         'agrinas_transfers',
+        'agrinas_bank_accounts',
         'stb_items',
         'qc_inspections',
         'qc_retur_to_sale_logs',

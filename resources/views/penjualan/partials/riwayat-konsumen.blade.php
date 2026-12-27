@@ -118,16 +118,21 @@
         },
         printHistoryUrl(row) {
             if (!row) return '#';
+            const live = new URLSearchParams(window.location.search);
             const params = new URLSearchParams({
-                start_date: this.startDate,
-                end_date: this.endDate,
+                start_date: live.get('start_date') || this.startDate,
+                end_date: live.get('end_date') || this.endDate,
                 key: row.key,
-                ...(this.activeFilterParams || {}),
+            });
+            ['status_konsumen', 'asal_wilayah', 'rt', 'rw', 'sumber_barang'].forEach((k) => {
+                const v = live.get(k) ?? this.activeFilterParams?.[k] ?? '';
+                if (v) params.set(k, v);
             });
             return this.basePrintUrl + '?' + params.toString();
         }
     }"
     x-on:sale-proof-updated.window="onSaleProofUpdated($event.detail)"
+    data-kdkmp-ajax-root
     class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-5"
 >
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -137,8 +142,12 @@
         </div>
     </div>
 
-    <!-- Filter Bar -->
-    <form method="GET" action="{{ route('penjualan.index') }}" class="flex flex-wrap items-end gap-3 pb-4 border-b border-slate-100">
+    <!-- Filter Bar (Live AJAX Tanpa Refresh) -->
+    @php
+        $custResetStart = now(kdkmp_setting('timezone', 'Asia/Jakarta'))->startOfMonth()->toDateString();
+        $custResetEnd = now(kdkmp_setting('timezone', 'Asia/Jakarta'))->endOfMonth()->toDateString();
+    @endphp
+    <form method="GET" action="{{ route('penjualan.index') }}" data-kdkmp-ajax-filter class="flex flex-wrap items-end gap-3 pb-4 border-b border-slate-100">
         <input type="hidden" name="tab" value="riwayat-konsumen">
 
         <div class="flex-1 min-w-[200px]">
@@ -146,11 +155,11 @@
             <input type="text" name="q" value="{{ request('q') }}" placeholder="Nama, NIK, No. WA, Poktan..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs">
         </div>
 
-        <x-daterangepicker :start-date="$startDate" :end-date="$endDate" label="Periode Analisis" />
+        <x-daterangepicker :start-date="$startDate" :end-date="$endDate" label="Periode Analisis" :ajax="true" />
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Segmen</label>
-            <select name="status_konsumen" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="status_konsumen" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Segmen</option>
                 <option value="anggota" @selected(($statusKonsumen ?? request('status_konsumen')) === 'anggota')>Anggota</option>
                 <option value="petani" @selected(($statusKonsumen ?? request('status_konsumen')) === 'petani')>Petani</option>
@@ -160,7 +169,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Wilayah</label>
-            <select name="asal_wilayah" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="asal_wilayah" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Wilayah</option>
                 <option value="Warga Desa" @selected(($asalWilayah ?? request('asal_wilayah')) === 'Warga Desa')>Warga Desa</option>
                 <option value="Luar Desa" @selected(($asalWilayah ?? request('asal_wilayah')) === 'Luar Desa')>Luar Desa (Warga Luar)</option>
@@ -170,7 +179,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">RT</label>
-            <select name="rt" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-semibold">
+            <select name="rt" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-semibold">
                 <option value="">Semua RT</option>
                 @foreach($rtOptions ?? [] as $rtOpt)
                     <option value="{{ $rtOpt }}" @selected(($rtFilter ?? request('rt')) === $rtOpt)>RT {{ $rtOpt }}</option>
@@ -180,7 +189,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">RW</label>
-            <select name="rw" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-semibold">
+            <select name="rw" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-semibold">
                 <option value="">Semua RW</option>
                 @foreach($rwOptions ?? [] as $rwOpt)
                     <option value="{{ $rwOpt }}" @selected(($rwFilter ?? request('rw')) === $rwOpt)>RW {{ $rwOpt }}</option>
@@ -190,7 +199,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Sumber Barang</label>
-            <select name="sumber_barang" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="sumber_barang" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Sumber</option>
                 <option value="AGRINAS" @selected(($sumberBarang ?? request('sumber_barang')) === 'AGRINAS')>Agrinas</option>
                 <option value="UMKM" @selected(($sumberBarang ?? request('sumber_barang')) === 'UMKM')>UMKM</option>
@@ -199,15 +208,35 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Status Arsip Bukti</label>
-            <select name="proof_status" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="proof_status" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Transaksi</option>
                 <option value="has_proof" @selected(request('proof_status') === 'has_proof')>Sudah Ada Bukti</option>
                 <option value="missing_proof" @selected(request('proof_status') === 'missing_proof')>Belum Ada Bukti</option>
             </select>
         </div>
 
-        <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold cursor-pointer">Filter</button>
+        <div class="flex items-center gap-1.5">
+            <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer transition">Filter</button>
+            <a href="{{ route('penjualan.index', ['tab' => 'riwayat-konsumen', 'start_date' => $custResetStart, 'end_date' => $custResetEnd]) }}"
+               data-kdkmp-ajax-reset
+               data-reset-start="{{ $custResetStart }}"
+               data-reset-end="{{ $custResetEnd }}"
+               class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 transition">Reset</a>
+        </div>
     </form>
+
+    <div class="relative">
+        <div data-kdkmp-ajax-spinner class="hidden absolute inset-0 z-20 items-start justify-center pt-16 rounded-2xl bg-white/65 backdrop-blur-[1px]">
+            <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#134E5E]">
+                <span class="w-3.5 h-3.5 rounded-full border-2 border-[#134E5E] border-t-transparent animate-spin"></span>
+                Memuat data...
+            </div>
+        </div>
+        <div data-kdkmp-ajax-swap="table" class="space-y-5">
+            @php
+                $custTrendJsonPayload = $customerHistoryTrendChart ?? ['granularity' => 'daily', 'axis_title' => 'Hari / Tanggal', 'buckets' => [], 'series' => [], 'modes' => [], 'insights' => []];
+            @endphp
+            <script type="application/json" data-cust-trend-payload>{!! json_encode($custTrendJsonPayload, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 
     <!-- KPI Ringkasan -->
     <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -511,14 +540,14 @@
     <!-- Header Paginasi & Rows per Page -->
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="text-slate-500">Menampilkan riwayat transaksi customer terurut dari total belanja terbesar.</div>
-        <form method="GET" action="{{ route('penjualan.index') }}" class="flex items-center gap-2">
+        <form method="GET" action="{{ route('penjualan.index') }}" data-kdkmp-ajax-filter class="flex items-center gap-2">
             @foreach(request()->except('per_page', 'page') as $k => $v)
                 @if($v !== null && $v !== '')
                     <input type="hidden" name="{{ $k }}" value="{{ $v }}">
                 @endif
             @endforeach
             <span class="text-slate-500">Baris:</span>
-            <select name="per_page" onchange="this.form.submit()" class="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold">
+            <select name="per_page" class="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold">
                 @foreach([10, 25, 50, 100] as $pp)
                     <option value="{{ $pp }}" @selected((int) request('per_page', 10) === $pp)>{{ $pp }}</option>
                 @endforeach
@@ -662,6 +691,8 @@
     </div>
 
     {{ $customerHistoryPaginated->links('vendor.pagination.simkopdes') }}
+        </div>
+    </div>
 
     <!-- Modal Detail Riwayat Pembelian Customer -->
     <div
@@ -833,7 +864,14 @@
 window.KDKMP_CUST_REVENUE_TREND = @js($customerHistoryTrendChart ?? ['granularity' => 'daily', 'axis_title' => 'Hari / Tanggal', 'buckets' => [], 'series' => [], 'modes' => [], 'insights' => []]);
 
 window.kdkmpCustomerRevenueTrendChart = function () {
-    const payload = window.KDKMP_CUST_REVENUE_TREND || {};
+    let payload = window.KDKMP_CUST_REVENUE_TREND || {};
+    const domPayloadEl = document.querySelector('[data-cust-trend-payload]');
+    if (domPayloadEl && domPayloadEl.textContent) {
+        try {
+            payload = JSON.parse(domPayloadEl.textContent);
+            window.KDKMP_CUST_REVENUE_TREND = payload;
+        } catch (e) {}
+    }
     const buckets = Array.isArray(payload.buckets) ? payload.buckets : [];
     const fallbackSeries = Array.isArray(payload.series) ? payload.series : [];
     const modes = (payload.modes && typeof payload.modes === 'object') ? payload.modes : {

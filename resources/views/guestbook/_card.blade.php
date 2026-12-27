@@ -4,10 +4,13 @@
                 <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                     <div>
                         <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-[#0F4C5C]/10 text-[#0F4C5C] text-[10px] font-extrabold uppercase tracking-wider mb-1.5">
-                            Buku Tamu Digital &bull; Tanpa Login
+                            Buku Tamu Digital &bull; Wajib Login
                         </div>
                         <h2 class="text-lg sm:text-xl font-extrabold text-[#0F4C5C]">Buku Tamu &amp; Kunjungan Operasional</h2>
                         <p class="text-xs text-slate-500 mt-0.5">Pencatatan kedatangan mitra, pendamping, instansi, dan tamu gerai lengkap dengan dokumentasi foto terkompresi.</p>
+                        @guest
+                            <p class="text-[11px] font-semibold text-amber-700 mt-1">Silakan login terlebih dahulu untuk mengisi Buku Tamu.</p>
+                        @endguest
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
@@ -16,11 +19,16 @@
                                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#0F4C5C] text-[#0F4C5C] hover:bg-[#0F4C5C]/5 text-xs font-bold transition">
                                 <span>🖨 Cetak / Export Rekap A4</span>
                             </a>
+                            <button type="button" @click="createOpen = true"
+                                    class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803d] text-white text-xs font-extrabold shadow-xs transition cursor-pointer">
+                                <span>+ Isi Buku Tamu</span>
+                            </button>
+                        @else
+                            <a href="{{ route('login') }}"
+                               class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0F4C5C] hover:bg-[#0b3a47] text-white text-xs font-extrabold shadow-xs transition">
+                                <span>Login untuk Isi Buku Tamu</span>
+                            </a>
                         @endauth
-                        <button type="button" @click="createOpen = true"
-                                class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803d] text-white text-xs font-extrabold shadow-xs transition cursor-pointer">
-                            <span>+ Isi Buku Tamu</span>
-                        </button>
                     </div>
                 </div>
 
@@ -168,7 +176,11 @@
                             @empty
                                 <tr>
                                     <td colspan="7" class="px-4 py-10 text-center text-slate-400">
-                                        Belum ada data kunjungan tercatat. Klik tombol <strong>+ Isi Buku Tamu</strong> di atas untuk mencatat kunjungan baru.
+                                        @auth
+                                            Belum ada data kunjungan tercatat. Klik tombol <strong>+ Isi Buku Tamu</strong> di atas untuk mencatat kunjungan baru.
+                                        @else
+                                            Belum ada data kunjungan tercatat. Silakan <strong>login terlebih dahulu</strong> untuk mengisi Buku Tamu.
+                                        @endauth
                                     </td>
                                 </tr>
                             @endforelse

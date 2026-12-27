@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\AgrinasBankAccountController;
 use App\Http\Controllers\AiIdentityScanController;
 use App\Http\Controllers\AppUpdateController;
 use App\Http\Controllers\AttendanceController;
@@ -23,6 +24,7 @@ use App\Http\Controllers\NoteAccountController;
 use App\Http\Controllers\OperasionalController;
 use App\Http\Controllers\PortalAdminController;
 use App\Http\Controllers\PortalArticleController;
+use App\Http\Controllers\PublicAgrinasDepositController;
 use App\Http\Controllers\PublicPortalController;
 use App\Http\Controllers\PublicSarprasHandoverController;
 use App\Http\Controllers\PublicSarprasIncidentController;
@@ -53,9 +55,8 @@ Route::prefix('install')->middleware('installed.redirect')->group(function () {
     Route::post('/manager', [InstallController::class, 'createManager'])->name('install.manager');
 });
 
-// Halaman Home & Buku Tamu Publik (Status-Aware Portal OFF vs ON; tetap dicegat EnsureInstalled bila belum terinstal)
+// Halaman Home & Buku Tamu (Status-Aware Portal OFF vs ON; tetap dicegat EnsureInstalled bila belum terinstal)
 Route::get('/', [GuestBookController::class, 'home'])->name('home');
-Route::post('/buku-tamu', [GuestBookController::class, 'store'])->middleware('throttle:10,1')->name('buku-tamu.store');
 Route::get('/buku-tamu/foto/{fileId}', [GuestBookController::class, 'photo'])->name('buku-tamu.foto');
 
 // Rute Portal Publik (Aktif hanya jika Saklar enable_public_portal = ON; jika OFF otomatis redirect ke /login atau /dashboard)
@@ -121,6 +122,16 @@ Route::middleware('throttle:60,1')->group(function () {
     Route::get('/bukti-penerimaan-sarpras/{token}/foto/{photo}', [PublicSarprasHandoverController::class, 'photo'])
         ->where(['token' => '[A-Za-z0-9-]+', 'photo' => '[0-9]+'])
         ->name('public.sarpras-handover.photo');
+
+    Route::get('/bukti-setoran-agrinas/{token}', [PublicAgrinasDepositController::class, 'show'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.agrinas-deposit.show');
+    Route::get('/bukti-setoran-agrinas/{token}/pdf', [PublicAgrinasDepositController::class, 'pdf'])
+        ->where('token', '[A-Za-z0-9-]+')
+        ->name('public.agrinas-deposit.pdf');
+    Route::get('/bukti-setoran-agrinas/{token}/file/{docKey}', [PublicAgrinasDepositController::class, 'file'])
+        ->where(['token' => '[A-Za-z0-9-]+', 'docKey' => '[A-Za-z0-9_-]+'])
+        ->name('public.agrinas-deposit.file');
 });
 
 // Maintenance Bypass
@@ -129,7 +140,8 @@ Route::get('/maintenance-bypass/{token}', [AuthController::class, 'maintenanceBy
 // Autentikasi (Tanpa /register publik)
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:15,1')->name('login.post');
+    // Rate limiter berlapis custom (Username+IP & IP) dikelola dinamis di AuthController::login()
+    Route::post('/login', [AuthController::class, 'login'])->name('login.post');
     Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
     Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->middleware('throttle:10,1')->name('password.email');
     Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
@@ -151,7 +163,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/cetak-pdf', [ActivityLogController::class, 'exportPdf'])->name('log-aktivitas.pdf');
     });
 
-    // Buku Tamu: Aksi Pengelolaan Khusus Pengguna Login (Edit, Hapus & Cetak A4)
+    // Buku Tamu: Pengisian & Pengelolaan Khusus Pengguna Login (Tambah, Edit, Hapus & Cetak A4)
+    Route::post('/buku-tamu', [GuestBookController::class, 'store'])->middleware('throttle:10,1')->name('buku-tamu.store');
     Route::put('/buku-tamu/{guestBook}', [GuestBookController::class, 'update'])->name('buku-tamu.update');
     Route::delete('/buku-tamu/{guestBook}', [GuestBookController::class, 'destroy'])->name('buku-tamu.destroy');
     Route::get('/buku-tamu/cetak', [GuestBookController::class, 'printA4'])->name('buku-tamu.print');
@@ -253,6 +266,9 @@ Route::middleware('auth')->group(function () {
         Route::delete('/display/{rackItem}', [RackDisplayController::class, 'destroy'])->middleware('module:rak,can_delete')->name('rak.display.destroy');
         Route::get('/display/cetak', [RackDisplayController::class, 'printA4'])->middleware('module:rak,can_export')->name('rak.display.print');
         Route::get('/display/excel', [RackDisplayController::class, 'exportExcel'])->middleware('module:rak,can_export')->name('rak.display.excel');
+        Route::post('/display/stock-opname/{product}', [RackDisplayController::class, 'saveStockOpname'])->middleware('module:rak,can_edit')->name('rak.display.opname.store');
+        Route::get('/display/stock-opname/cetak', [RackDisplayController::class, 'printStockOpnameA4'])->middleware('module:rak,can_export')->name('rak.display.opname.print');
+        Route::get('/display/stock-opname/excel', [RackDisplayController::class, 'exportStockOpnameExcel'])->middleware('module:rak,can_export')->name('rak.display.opname.excel');
     });
 
     // Penerimaan Barang / STB
@@ -322,6 +338,25 @@ Route::middleware('auth')->group(function () {
         Route::post('/{sale}/bukti', [SalesController::class, 'uploadProof'])->middleware('module:penjualan,can_create')->name('penjualan.proof.upload');
         Route::get('/{sale}/bukti/{proofId}', [SalesController::class, 'streamProof'])->name('penjualan.proof.stream');
         Route::delete('/{sale}/bukti/{proofId}', [SalesController::class, 'deleteProof'])->middleware('module:penjualan,can_delete')->name('penjualan.proof.delete');
+
+        Route::post('/agrinas-transfer/verify-ai', [SalesController::class, 'verifyAgrinasAi'])->middleware(['module:penjualan,can_create', 'throttle:30,1'])->name('penjualan.agrinas.verify-ai');
+        Route::post('/setoran-agrinas/verify-ai', [SalesController::class, 'verifyAgrinasAi'])->middleware(['module:penjualan,can_create', 'throttle:30,1'])->name('penjualan.setoran-agrinas.verify-ai');
+        Route::get('/setoran-agrinas/{transfer}/pdf', [SalesController::class, 'agrinasDepositPdf'])->name('penjualan.agrinas.deposit.pdf');
+        Route::get('/setoran-agrinas/{transfer}/file/{docKey}', [SalesController::class, 'agrinasDepositFile'])
+            ->where('docKey', '[A-Za-z0-9_-]+')
+            ->name('penjualan.agrinas.file');
+        Route::post('/agrinas-transfer/{transfer}/share', [SalesController::class, 'saveAgrinasShareLink'])->middleware('module:penjualan,can_edit')->name('penjualan.agrinas.share.save');
+        Route::delete('/agrinas-transfer/{transfer}/share', [SalesController::class, 'revokeAgrinasShareLink'])->middleware('module:penjualan,can_edit')->name('penjualan.agrinas.share.revoke');
+
+        // Master Rekening Tujuan Agrinas (AJAX CRUD)
+        Route::prefix('rekening-agrinas')->name('penjualan.rekening-agrinas.')->group(function () {
+            Route::get('/', [AgrinasBankAccountController::class, 'index'])->name('index');
+            Route::post('/', [AgrinasBankAccountController::class, 'store'])->middleware('module:penjualan,can_create')->name('store');
+            Route::put('/{account}', [AgrinasBankAccountController::class, 'update'])->middleware('module:penjualan,can_edit')->name('update');
+            Route::post('/{account}/toggle', [AgrinasBankAccountController::class, 'toggleActive'])->middleware('module:penjualan,can_edit')->name('toggle');
+            Route::post('/{account}/default', [AgrinasBankAccountController::class, 'setDefault'])->middleware('module:penjualan,can_edit')->name('default');
+            Route::delete('/{account}', [AgrinasBankAccountController::class, 'destroy'])->middleware('module:penjualan,can_delete')->name('destroy');
+        });
 
         Route::post('/agrinas-transfer', [SalesController::class, 'storeAgrinasTransfer'])->middleware('module:penjualan,can_create')->name('penjualan.agrinas.store');
         Route::put('/agrinas-transfer/{transfer}', [SalesController::class, 'updateAgrinasTransfer'])->middleware('module:penjualan,can_edit')->name('penjualan.agrinas.update');
@@ -592,7 +627,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/wa-template', [SettingsController::class, 'storeWaTemplate'])->middleware('module:pengaturan,can_create')->name('pengaturan.wa.store');
         Route::put('/wa-template/{waTemplate}', [SettingsController::class, 'updateWaTemplate'])->middleware('module:pengaturan,can_edit')->name('pengaturan.wa.update');
         Route::delete('/wa-template/{waTemplate}', [SettingsController::class, 'destroyWaTemplate'])->middleware('module:pengaturan,can_delete')->name('pengaturan.wa.destroy');
-        Route::post('/permissions', [SettingsController::class, 'savePermissions'])->middleware('manager')->name('pengaturan.permissions');
+            Route::post('/permissions', [SettingsController::class, 'savePermissions'])->middleware('manager')->name('pengaturan.permissions');
+            Route::post('/turnstile', [SettingsController::class, 'saveTurnstile'])->middleware('manager')->name('pengaturan.turnstile.save');
+            Route::post('/turnstile/test', [SettingsController::class, 'testTurnstile'])->middleware('manager')->name('pengaturan.turnstile.test');
         Route::post('/test-telegram', [SettingsController::class, 'testTelegram'])->middleware('module:pengaturan,can_edit')->name('pengaturan.test-telegram');
         Route::post('/test-email', [SettingsController::class, 'testEmail'])->middleware('module:pengaturan,can_edit')->name('pengaturan.test-email');
         Route::get('/backup-json', [SettingsController::class, 'downloadBackupJson'])->middleware('manager')->name('pengaturan.backup.json');

@@ -424,15 +424,14 @@
                                     @endif
                                 </td>
                                 <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
-                                    <div class="inline-flex flex-wrap items-center justify-center gap-1">
+                                    <div class="inline-flex items-center justify-center gap-1">
                                         @if(kdkmp_can('qc_gudang', 'can_edit') && $r->canBeReallocated())
                                             <button type="button" @click='openRealloc(@json($reallocPayload))'
                                                     title="Alihkan sebagian/seluruh retur ke Stok Jual"
                                                     class="px-2 h-7 inline-flex items-center gap-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 border border-indigo-200 text-indigo-800 hover:text-white text-[10px] font-extrabold transition cursor-pointer">
                                                 ↗️ Alihkan
                                             </button>
-                                        @endif
-                                        @if($allLogsCount > 0)
+                                        @elseif($allLogsCount > 0)
                                             <button type="button" @click='openHistory(@json($historyPayload))'
                                                     title="Riwayat Pengalihan & Batal Alih"
                                                     class="px-2 h-7 inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-[10px] font-bold transition cursor-pointer">
@@ -441,15 +440,27 @@
                                         @endif
                                         <button type="button" @click='openWa(@json($waPayload))' title="Kirim Info Retur via WA" aria-label="Kirim Info Retur via WA" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white transition cursor-pointer"><x-action-icon name="wa" /></button>
                                         <button type="button" @click='openPdfModal(@json($pdfPayload))' title="Cetak Berita Acara PDF" aria-label="Cetak Berita Acara PDF" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"><x-action-icon name="pdf" /></button>
-                                        @if(!in_array($r->status, ['selesai', 'dialihkan_penuh'], true))
-                                            <form action="{{ route('qc.retur.resolve', $r) }}" method="POST" class="inline-flex items-center gap-1" data-confirm="Selesaikan sisa retur {{ $r->no_retur }} ({{ $fmtQ($sisaRetur) }} {{ $unitName }})?">
-                                                @csrf
-                                                <select name="jenis_penyelesaian" class="rounded-lg border border-slate-300 text-[10px] px-1.5 py-1">
-                                                    <option value="Ganti Barang Baru">Ganti Barang Baru</option>
-                                                    <option value="Potong Tagihan">Potong Tagihan</option>
-                                                </select>
-                                                <button type="submit" title="Selesaikan Retur" aria-label="Selesaikan Retur" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E] hover:bg-[#0F3D4C] text-white transition cursor-pointer"><x-action-icon name="check" /></button>
-                                            </form>
+                                        @if((kdkmp_can('qc_gudang', 'can_edit') && $r->canBeReallocated() && $allLogsCount > 0) || !in_array($r->status, ['selesai', 'dialihkan_penuh'], true))
+                                            <x-action-menu width="w-56">
+                                                @if(kdkmp_can('qc_gudang', 'can_edit') && $r->canBeReallocated() && $allLogsCount > 0)
+                                                    <button type="button" @click='openHistory(@json($historyPayload))' class="w-full px-3 py-2 flex items-center gap-2 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                                                        <span>🕘</span> Riwayat Alih ({{ $activeLogsCount }})
+                                                    </button>
+                                                @endif
+                                                @if(!in_array($r->status, ['selesai', 'dialihkan_penuh'], true))
+                                                    <form action="{{ route('qc.retur.resolve', $r) }}" method="POST" class="px-3 py-2 space-y-1.5" data-confirm="Selesaikan sisa retur {{ $r->no_retur }} ({{ $fmtQ($sisaRetur) }} {{ $unitName }})?">
+                                                        @csrf
+                                                        <div class="text-[10px] font-bold text-slate-500 uppercase">Selesaikan Sisa Retur</div>
+                                                        <select name="jenis_penyelesaian" data-keep-open class="w-full rounded-lg border border-slate-300 text-[11px] px-2 py-1 bg-white">
+                                                            <option value="Ganti Barang Baru">Ganti Barang Baru</option>
+                                                            <option value="Potong Tagihan">Potong Tagihan</option>
+                                                        </select>
+                                                        <button type="submit" class="w-full py-1.5 rounded-lg bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-[11px] font-bold cursor-pointer">
+                                                            ✓ Selesaikan Retur
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            </x-action-menu>
                                         @endif
                                     </div>
                                 </td>

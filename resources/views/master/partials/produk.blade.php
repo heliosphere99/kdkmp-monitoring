@@ -484,7 +484,7 @@
                             @endif
                         </td>
                         <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
-                            <div class="inline-flex items-center gap-1">
+                            <div class="inline-flex items-center justify-center gap-1">
                                 <button
                                     type="button"
                                     @click='openDetail(@json($pDetail))'
@@ -492,23 +492,28 @@
                                     aria-label="Detail Barang"
                                     class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"
                                 ><x-action-icon name="detail" /></button>
-                                <button
-                                    type="button"
-                                    @click='openHistory(@json($p->nama), @json($historyRows))'
-                                    title="Riwayat Harga"
-                                    aria-label="Riwayat Harga"
-                                    class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"
-                                ><x-action-icon name="history" /></button>
                                 @if(kdkmp_can('master', 'can_edit'))
                                     <button type="button" @click='openStockAdjust(@json($p))' title="Koreksi Stok &amp; Catatan" aria-label="Koreksi Stok" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-200 transition cursor-pointer text-xs font-bold">⚖️</button>
                                     <button type="button" @click='openEdit(@json($p))' title="Edit Barang" aria-label="Edit Barang" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition cursor-pointer"><x-action-icon name="edit" /></button>
                                 @endif
-                                @if(kdkmp_can('master', 'can_delete'))
-                                    <form action="{{ route('master.produk.destroy', $p) }}" method="POST" data-confirm="Hapus produk {{ $p->nama }}?">
-                                        @csrf @method('DELETE')
-                                        <button type="submit" title="Hapus Barang" aria-label="Hapus Barang" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
-                                    </form>
-                                @endif
+                                <x-action-menu width="w-48">
+                                    <button
+                                        type="button"
+                                        @click='openHistory(@json($p->nama), @json($historyRows))'
+                                        class="w-full px-3 py-2 flex items-center gap-2 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+                                    >
+                                        <span>📈</span> Riwayat Harga
+                                    </button>
+                                    @if(kdkmp_can('master', 'can_delete'))
+                                        <div class="my-1 border-t border-slate-100"></div>
+                                        <form action="{{ route('master.produk.destroy', $p) }}" method="POST" data-confirm="Hapus produk {{ $p->nama }}?">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="w-full px-3 py-2 flex items-center gap-2 hover:bg-rose-50 text-rose-600 font-semibold cursor-pointer">
+                                                <span>🗑️</span> Hapus Barang
+                                            </button>
+                                        </form>
+                                    @endif
+                                </x-action-menu>
                             </div>
                         </td>
                     </tr>

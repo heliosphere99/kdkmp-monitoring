@@ -1,4 +1,5 @@
-    <!-- MODAL 1: Form "+ Isi Buku Tamu" (Publik Tanpa Login + Kompresi Canvas + Honeypot) -->
+    @auth
+    <!-- MODAL 1: Form "+ Isi Buku Tamu" (Wajib Login + Kompresi Canvas + Honeypot) -->
     <div x-show="createOpen" x-cloak @keydown.escape.window="createOpen = false"
          class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/65 backdrop-blur-xs">
         <div @click.outside="createOpen = false"
@@ -126,6 +127,7 @@
             </form>
         </div>
     </div>
+    @endauth
 
     <!-- MODAL 2: Detail Kunjungan & Galeri Foto -->
     <div x-show="detailOpen" x-cloak @keydown.escape.window="detailOpen = false"

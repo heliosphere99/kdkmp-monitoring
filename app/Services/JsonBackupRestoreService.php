@@ -40,6 +40,7 @@ class JsonBackupRestoreService
         'shift_reconciliations',
         'sales',
         'sale_items',
+        'agrinas_bank_accounts',
         'agrinas_transfers',
         'operational_expenses',
         'sarpras_categories',

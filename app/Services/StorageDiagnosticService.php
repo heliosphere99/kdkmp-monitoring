@@ -635,7 +635,7 @@ class StorageDiagnosticService
 
         $mediaSources = [
             'stbs' => ['model' => \App\Models\Stb::class, 'list' => ['photos'], 'single' => []],
-            'agrinas_transfers' => ['model' => \App\Models\AgrinasTransfer::class, 'list' => ['photos'], 'single' => []],
+            'agrinas_transfers' => ['model' => \App\Models\AgrinasTransfer::class, 'list' => ['photos', 'extra_attachments'], 'single' => ['struk_close_shift_doc', 'bukti_transfer_doc']],
             'operational_expenses' => ['model' => \App\Models\OperationalExpense::class, 'list' => ['photos', 'reimburse_photos'], 'single' => []],
             'attendances' => ['model' => \App\Models\Attendance::class, 'list' => [], 'single' => ['foto_selfie']],
             'products' => ['model' => \App\Models\Product::class, 'list' => ['photos'], 'single' => []],

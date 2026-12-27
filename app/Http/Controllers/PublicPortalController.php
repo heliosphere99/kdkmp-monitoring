@@ -34,10 +34,15 @@ class PublicPortalController extends Controller
         $showPublicStock = ($settings['portal_show_public_stock'] ?? '1') === '1';
 
         $hasCatTable = Schema::hasTable('product_categories');
+        $availableStockFilter = fn ($q) => $q->where(function ($sub) {
+            $sub->where('stok_jual', '>', 0)
+                ->orWhere('stok_gudang', '>', 0);
+        });
         $stockPreview = $showPublicStock
             ? Product::query()
                 ->with($hasCatTable ? ['unit', 'category'] : ['unit'])
                 ->where('is_active', true)
+                ->tap($availableStockFilter)
                 ->orderByDesc('stok_jual')
                 ->orderBy('nama')
                 ->limit(8)
@@ -121,7 +126,14 @@ class PublicPortalController extends Controller
         $subsidi = trim((string) $request->query('subsidi', ''));
 
         $hasCatTable = Schema::hasTable('product_categories');
-        $query = Product::query()->with($hasCatTable ? ['unit', 'category'] : ['unit'])->where('is_active', true);
+        $availableStockFilter = fn ($q) => $q->where(function ($sub) {
+            $sub->where('stok_jual', '>', 0)
+                ->orWhere('stok_gudang', '>', 0);
+        });
+        $query = Product::query()
+            ->with($hasCatTable ? ['unit', 'category'] : ['unit'])
+            ->where('is_active', true)
+            ->tap($availableStockFilter);
 
         if ($q !== '') {
             $query->where('nama', 'like', "%{$q}%");
@@ -141,13 +153,17 @@ class PublicPortalController extends Controller
         }
 
         $products = $query->orderBy('nama')->paginate(16)->withQueryString();
-        $catFromTable = $hasCatTable
-            ? ProductCategory::query()->active()->ordered()->pluck('nama')
-            : collect();
-        $categories = $catFromTable
-            ->merge(Product::query()->where('is_active', true)->whereNotNull('kategori')->where('kategori', '!=', '')->distinct()->pluck('kategori'))
-            ->filter()
+
+        $availableCategoriesFromProducts = Product::query()
+            ->where('is_active', true)
+            ->tap($availableStockFilter)
+            ->when($hasCatTable, fn ($q) => $q->with('category:id,nama'))
+            ->get(['id', 'kategori', 'product_category_id'])
+            ->map(fn (Product $p) => $hasCatTable && $p->category ? $p->category->nama : $p->kategori)
+            ->filter();
+        $categories = $availableCategoriesFromProducts
             ->unique()
+            ->sort()
             ->values();
 
         return view('portal.public.stock', compact('settings', 'products', 'categories', 'q', 'category', 'subsidi'));

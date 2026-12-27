@@ -38,7 +38,7 @@
             </div>
             <h1 class="text-xl font-extrabold text-[#134E5E]">Cara Penggunaan Aplikasi {{ $geraiName }}</h1>
             <p class="text-xs text-slate-600 max-w-3xl">
-                Panduan lengkap penggunaan sistem pendamping pelaporan agar seluruh pencatatan stok, transaksi harian (manual maupun Scan AI), rekap Agrinas harian, SARPRAS &amp; utilitas/BBM, UMKM, catatan KaTeX, portal publik, &amp; keamanan data tersusun rapi dan <strong>nol selisih</strong>.
+                Panduan lengkap penggunaan sistem pendamping pelaporan agar seluruh pencatatan stok, transaksi harian (manual maupun Scan AI), Setoran Agrinas 3-arah (1 shift = 1 struk, 2 dokumen maks. 15 MB + lampiran bebas), SARPRAS &amp; utilitas/BBM, UMKM, catatan KaTeX, portal publik (Buku Tamu wajib login &amp; filter /stok), menu aksi ringkas (⋮), &amp; keamanan data tersusun rapi dan <strong>nol selisih</strong>.
             </p>
         </div>
 
@@ -89,7 +89,7 @@
                 <input
                     type="text"
                     x-model="q"
-                    placeholder="Ketik kata kunci: harga hari itu, koreksi nota, sarpras, verval kemenkop, utilitas, bbm, link publik, gemini ai, bulk delete, daterangepicker, template wa..."
+                    placeholder="Ketik kata kunci: cloudflare, turnstile, site key, secret key, setoran agrinas, buku tamu wajib login, filter stok, sarpras, verval kemenkop, menu 3 titik, daterangepicker..."
                     class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs focus:border-[#134E5E] focus:outline-none"
                 >
             </div>
@@ -108,7 +108,15 @@
                 <a href="#bab-{{ $sec['id'] }}" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-[#134E5E] hover:text-white text-slate-700 text-[11px] font-bold transition">
                     Bab {{ $sec['no'] }}: {{ \Illuminate\Support\Str::before($sec['title'], ' (') }}
                 </a>
+                @if($sec['id'] === 'kecerdasan-buatan-ai' && !empty($turnstileGuide))
+                    <a href="#panduan-{{ $turnstileGuide['id'] }}" class="px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-800 border border-amber-200 text-[11px] font-bold transition">
+                        Cloudflare Turnstile
+                    </a>
+                @endif
             @endforeach
+            <a href="#relasi-modul" class="px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-700 hover:text-white text-indigo-800 text-[11px] font-bold transition">
+                Peta Relasi Antar-Modul
+            </a>
             <a href="#checklist-harian" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-700 hover:text-white text-emerald-800 text-[11px] font-bold transition">
                 Checklist Harian Anti-Selisih
             </a>
@@ -176,8 +184,143 @@
                     @endforeach
                 </div>
             </section>
+
+            @if($sec['id'] === 'kecerdasan-buatan-ai' && !empty($turnstileGuide))
+                @php
+                    $turnstileSearchable = $turnstileGuide['title'] . ' ' . $turnstileGuide['summary'] . ' ' . collect($turnstileGuide['groups'])
+                        ->map(fn ($grp) => $grp['judul'] . ' ' . collect($grp['items'])->map(fn ($it) => ($it['label'] ?? '') . ' ' . ($it['text'] ?? '') . ' ' . ($it['link_url'] ?? ''))->implode(' '))
+                        ->implode(' ');
+                @endphp
+                <section
+                    id="panduan-{{ $turnstileGuide['id'] }}"
+                    x-data="{ open: false }"
+                    x-show="matches(@js($turnstileSearchable))"
+                    class="bg-white rounded-2xl border border-amber-200/90 shadow-2xs overflow-hidden scroll-mt-24"
+                >
+                    <button
+                        type="button"
+                        @click="open = !open"
+                        :aria-expanded="(open || (q && q.trim().length > 0)) ? 'true' : 'false'"
+                        class="w-full p-4 sm:p-5 flex items-start sm:items-center justify-between gap-3 text-left hover:bg-amber-50/40 transition cursor-pointer"
+                    >
+                        <div class="flex items-start gap-3 min-w-0">
+                            <span class="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center text-base shrink-0">
+                                🛡️
+                            </span>
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-2 mb-1">
+                                    <span class="px-2 py-0.5 rounded-lg bg-[#134E5E] text-white text-[10px] font-extrabold">PENGATURAN &amp; INTEGRASI</span>
+                                    <span class="px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-100 text-amber-800 text-[10px] font-extrabold">{{ $turnstileGuide['badge'] }}</span>
+                                    <span class="px-2 py-0.5 rounded-full border border-slate-200 bg-slate-100 text-slate-700 text-[10px] font-bold">Akun Masing-Masing Manajer</span>
+                                </div>
+                                <h2 class="text-sm sm:text-base font-extrabold text-slate-900 leading-snug">
+                                    {{ $turnstileGuide['title'] }}
+                                </h2>
+                                <p class="text-xs text-slate-500 mt-0.5">
+                                    {{ $turnstileGuide['summary'] }}
+                                </p>
+                            </div>
+                        </div>
+
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-[11px] font-bold shrink-0 self-center">
+                            <span class="hidden sm:inline" x-text="(open || (q && q.trim().length > 0)) ? 'Tutup' : 'Buka Panduan'">Buka Panduan</span>
+                            <svg
+                                class="w-4 h-4 transition-transform duration-200"
+                                :class="(open || (q && q.trim().length > 0)) ? 'rotate-180' : ''"
+                                fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                            </svg>
+                        </span>
+                    </button>
+
+                    <div
+                        x-show="open || (q && q.trim().length > 0)"
+                        x-cloak
+                        class="px-4 sm:px-5 pb-5 pt-1 border-t border-amber-100 space-y-4"
+                    >
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-3">
+                            <div class="text-[11px] text-slate-600">
+                                Setiap manajer disarankan memakai akun Cloudflare sendiri agar pengelolaan domain &amp; kunci tetap mandiri dan aman.
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                <a
+                                    href="https://dash.cloudflare.com/sign-up"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition"
+                                >
+                                    🌐 Daftar Cloudflare ↗
+                                </a>
+                                @if(auth()->user()?->isManager())
+                                    <a
+                                        href="{{ route('pengaturan.index', ['tab' => 'keamanan']) }}"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#134E5E]/30 bg-teal-50/70 hover:bg-[#134E5E] text-[#134E5E] hover:text-white text-[11px] font-bold transition"
+                                    >
+                                        ⚙️ Buka Keamanan &amp; Anti-Bot &rarr;
+                                    </a>
+                                @endif
+                            </div>
+                        </div>
+
+                        <div class="grid md:grid-cols-2 gap-3">
+                            @foreach($turnstileGuide['groups'] as $grp)
+                                @php $isNotes = ($grp['tipe'] ?? 'steps') === 'notes'; @endphp
+                                <div class="rounded-xl border p-3.5 sm:p-4 space-y-2.5 {{ $isNotes ? 'border-amber-200 bg-amber-50/50' : 'border-slate-200 bg-slate-50/60' }}">
+                                    <div class="flex items-start gap-2.5">
+                                        <span class="w-6 h-6 rounded-lg text-[11px] font-extrabold flex items-center justify-center shrink-0 {{ $isNotes ? 'bg-amber-600 text-white' : 'bg-[#134E5E] text-white' }}">
+                                            {{ $grp['no'] }}
+                                        </span>
+                                        <h3 class="text-xs sm:text-[13px] font-extrabold {{ $isNotes ? 'text-amber-950' : 'text-slate-900' }} leading-snug">
+                                            {{ $grp['judul'] }}
+                                        </h3>
+                                    </div>
+                                    <ul class="space-y-2 text-xs text-slate-700 leading-relaxed pl-1">
+                                        @foreach($grp['items'] as $it)
+                                            <li class="flex items-start gap-2">
+                                                <span class="mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 {{ $isNotes ? 'bg-amber-600' : 'bg-[#134E5E]' }}"></span>
+                                                <div class="min-w-0">
+                                                    <strong class="{{ $isNotes ? 'text-amber-950' : 'text-slate-900' }}">{{ $it['label'] }}:</strong>
+                                                    <span>{{ $it['text'] }}</span>
+                                                    @if(!empty($it['link_url']))
+                                                        <a
+                                                            href="{{ $it['link_url'] }}"
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            class="inline-block ml-1 font-mono text-[11px] font-bold text-[#134E5E] underline break-all"
+                                                        >{{ $it['link_label'] ?? $it['link_url'] }}</a>
+                                                    @endif
+                                                </div>
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </section>
+            @endif
         @endforeach
     </div>
+
+    <!-- Peta Alur & Relasi Antar-Modul -->
+    <section id="relasi-modul" class="bg-white rounded-2xl border border-indigo-200 shadow-2xs p-4 sm:p-5 space-y-3 scroll-mt-24">
+        <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-[#134E5E]">🔗 Peta Alur &amp; Relasi Antar-Modul</h2>
+            <p class="text-xs text-slate-500">Ringkasan keterkaitan data, proteksi keamanan, dan sinkronisasi antar-modul sesuai versi terbaru aplikasi.</p>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-3">
+            @foreach(($moduleRelations ?? []) as $rel)
+                <div x-show="matches(@js($rel['alur'] . ' ' . $rel['komponen'] . ' ' . $rel['keterangan']))"
+                     class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5 text-xs">
+                    <div class="font-extrabold text-[#134E5E] leading-snug">{{ $rel['alur'] }}</div>
+                    <div class="text-[10.5px] font-mono text-indigo-700 break-words">{{ $rel['komponen'] }}</div>
+                    <p class="text-slate-700 leading-relaxed">{{ $rel['keterangan'] }}</p>
+                </div>
+            @endforeach
+        </div>
+    </section>
 
     <!-- Checklist Harian Anti-Selisih -->
     <section id="checklist-harian" class="bg-white rounded-2xl border border-emerald-200 shadow-2xs p-5 space-y-3 scroll-mt-24">

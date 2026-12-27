@@ -298,7 +298,7 @@
                                     📷 {{ $photoCount }}/5 Foto
                                 </button>
                             </td>
-                            <td class="px-3 py-2.5">
+                            <td class="px-3 py-2.5 whitespace-nowrap">
                                 <div class="flex items-center justify-center gap-1">
                                     @if($u->whatsapp_url)
                                         <a href="{{ $u->whatsapp_url }}" target="_blank" rel="noopener" title="Chat WhatsApp"
@@ -317,14 +317,15 @@
                                         </button>
                                     @endif
                                     @if($canDelete)
-                                        <form method="POST" action="{{ route('umkm.destroy', $u) }}" @submit.prevent="confirmDeleteUmkm($el, @js($u->business_name))">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" title="Hapus UMKM"
-                                                    class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer">
-                                                <x-action-icon name="delete" />
-                                            </button>
-                                        </form>
+                                        <x-action-menu width="w-44">
+                                            <form method="POST" action="{{ route('umkm.destroy', $u) }}" @submit.prevent="confirmDeleteUmkm($el, @js($u->business_name))">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="w-full px-3 py-2 flex items-center gap-2 hover:bg-rose-50 text-rose-600 font-semibold cursor-pointer">
+                                                    <span>🗑️</span> Hapus UMKM
+                                                </button>
+                                            </form>
+                                        </x-action-menu>
                                     @endif
                                 </div>
                             </td>

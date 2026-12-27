@@ -19,6 +19,8 @@
         periode: '{{ $periode }}',
         hovered: null
     }"
+    @kdkmp-ajax-swapped.window="periode = new URLSearchParams(window.location.search).get('periode') || 'bulanan';"
+    data-kdkmp-ajax-root
     class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-5"
 >
     <!-- Header & Export -->
@@ -33,6 +35,8 @@
         <div class="flex flex-wrap items-center gap-2">
             <a
                 href="{{ route('penjualan.statistik.print', request()->query()) }}"
+                data-base-url="{{ route('penjualan.statistik.print') }}"
+                data-kdkmp-ajax-export-link
                 target="_blank"
                 class="px-3.5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs transition"
             >
@@ -40,6 +44,8 @@
             </a>
             <a
                 href="{{ route('penjualan.statistik.excel', request()->query()) }}"
+                data-base-url="{{ route('penjualan.statistik.excel') }}"
+                data-kdkmp-ajax-export-link
                 class="px-3.5 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold transition"
             >
                 📊 Ekspor Excel (.xlsx)
@@ -47,8 +53,8 @@
         </div>
     </div>
 
-    <!-- Filter Form -->
-    <form method="GET" action="{{ route('penjualan.index') }}" class="flex flex-wrap items-end gap-3 pb-4 border-b border-slate-100">
+    <!-- Filter Form (Live AJAX Tanpa Refresh) -->
+    <form method="GET" action="{{ route('penjualan.index') }}" data-kdkmp-ajax-filter class="flex flex-wrap items-end gap-3 pb-4 border-b border-slate-100">
         <input type="hidden" name="tab" value="statistik">
 
         <div>
@@ -56,7 +62,6 @@
             <select
                 name="periode"
                 x-model="periode"
-                onchange="this.form.submit()"
                 class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-[#134E5E] bg-emerald-50/40"
             >
                 <option value="bulanan" @selected($periode === 'bulanan')>Perbandingan Bulanan (Sumbu X: Tanggal)</option>
@@ -66,7 +71,7 @@
 
         <div x-show="periode === 'bulanan'">
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Bulan Utama</label>
-            <select name="bulan" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="bulan" data-default-value="{{ now(kdkmp_setting('timezone', 'Asia/Jakarta'))->month }}" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 @foreach($monthOptions as $mNum => $mName)
                     <option value="{{ $mNum }}" @selected($bulanAktif === $mNum)>{{ $mName }}</option>
                 @endforeach
@@ -75,7 +80,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Tahun Utama</label>
-            <select name="tahun" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="tahun" data-default-value="{{ now(kdkmp_setting('timezone', 'Asia/Jakarta'))->year }}" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 @foreach($yearOptions as $y)
                     <option value="{{ $y }}" @selected($tahunAktif === (int) $y)>{{ $y }}</option>
                 @endforeach
@@ -104,7 +109,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Segmen Barang</label>
-            <select name="segmen_barang" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="segmen_barang" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Segmen</option>
                 @foreach(\App\Models\Product::SEGMENTS as $segK => $segL)
                     <option value="{{ $segK }}" @selected(request('segmen_barang') === $segK)>{{ $segL }}</option>
@@ -114,7 +119,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Sumber Barang</label>
-            <select name="sumber_barang" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="sumber_barang" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Sumber</option>
                 <option value="AGRINAS" @selected(request('sumber_barang') === 'AGRINAS')>AGRINAS</option>
                 <option value="UMKM" @selected(request('sumber_barang') === 'UMKM')>UMKM</option>
@@ -123,7 +128,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Tipe Bayar</label>
-            <select name="tipe_pembayaran" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="tipe_pembayaran" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Tipe</option>
                 <option value="tunai" @selected(request('tipe_pembayaran') === 'tunai')>Tunai</option>
                 <option value="non_tunai" @selected(request('tipe_pembayaran') === 'non_tunai')>Non-Tunai</option>
@@ -132,7 +137,7 @@
 
         <div>
             <label class="block text-[11px] font-bold text-slate-600 mb-1">Metode Bayar</label>
-            <select name="payment_method_id" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+            <select name="payment_method_id" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                 <option value="">Semua Metode</option>
                 @foreach($paymentMethods as $pm)
                     <option value="{{ $pm->id }}" @selected((string) request('payment_method_id') === (string) $pm->id)>{{ $pm->nama }}</option>
@@ -140,8 +145,23 @@
             </select>
         </div>
 
-        <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold cursor-pointer">Tampilkan Grafik</button>
+        <div class="flex items-center gap-1.5">
+            <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer transition">Tampilkan Grafik</button>
+            <a href="{{ route('penjualan.index', ['tab' => 'statistik']) }}"
+               data-kdkmp-ajax-reset
+               @click="periode = 'bulanan'"
+               class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 transition">Reset</a>
+        </div>
     </form>
+
+    <div class="relative">
+        <div data-kdkmp-ajax-spinner class="hidden absolute inset-0 z-20 items-start justify-center pt-16 rounded-2xl bg-white/65 backdrop-blur-[1px]">
+            <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#134E5E]">
+                <span class="w-3.5 h-3.5 rounded-full border-2 border-[#134E5E] border-t-transparent animate-spin"></span>
+                Memuat data...
+            </div>
+        </div>
+        <div data-kdkmp-ajax-swap="table" class="space-y-5">
 
     <!-- KPI Ringkasan -->
     <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
@@ -332,14 +352,14 @@
     <!-- Header Paginasi -->
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="text-slate-500">Rincian angka penjualan per {{ $periode === 'bulanan' ? 'tanggal' : 'bulan' }} pada periode terpilih.</div>
-        <form method="GET" action="{{ route('penjualan.index') }}" class="flex items-center gap-2">
+        <form method="GET" action="{{ route('penjualan.index') }}" data-kdkmp-ajax-filter class="flex items-center gap-2">
             @foreach(request()->except('per_page', 'page') as $k => $v)
                 @if($v !== null && $v !== '')
                     <input type="hidden" name="{{ $k }}" value="{{ $v }}">
                 @endif
             @endforeach
             <span class="text-slate-500">Baris:</span>
-            <select name="per_page" onchange="this.form.submit()" class="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold">
+            <select name="per_page" class="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold">
                 @foreach([10, 25, 50, 100] as $pp)
                     <option value="{{ $pp }}" @selected((int) request('per_page', 10) === $pp)>{{ $pp }}</option>
                 @endforeach
@@ -411,4 +431,6 @@
     </div>
 
     {{ $salesStatsPaginated->links('vendor.pagination.simkopdes') }}
+        </div>
+    </div>
 </div>

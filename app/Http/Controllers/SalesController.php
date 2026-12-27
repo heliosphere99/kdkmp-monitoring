@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\SaveStbShareRequest;
+use App\Models\AgrinasBankAccount;
 use App\Models\AgrinasTransfer;
 use App\Models\Customer;
 use App\Models\GasCirculationLog;
@@ -13,6 +15,8 @@ use App\Models\SaleItem;
 use App\Models\ShiftReconciliation;
 use App\Models\Unit;
 use App\Models\WaTemplate;
+use App\Services\ActivityLogger;
+use App\Services\AgrinasReconciliationService;
 use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
 use App\Services\QrService;
@@ -74,6 +78,12 @@ class SalesController extends Controller
         $unpaidAgrinasShifts = collect();
         $closedShiftsForSelect = collect();
         $unclosedAgrinasTotal = 0.0;
+        $bankAccounts = collect();
+        $activeBankAccounts = collect();
+        $defaultBankAccount = null;
+        $agrinasSharePayloads = [];
+        $phpUploadInfo = [];
+        $reconcileChannels = ['tunai'];
         $customerHistoryPaginated = null;
         $customerHistorySummary = null;
         $customerHistoryTrendChart = [];
@@ -238,11 +248,20 @@ class SalesController extends Controller
             $unpaidAgrinasShifts = $unpaidAgrinasDays;
             $closedShiftsForSelect = $dailyAgrinasForSelect;
             $unclosedAgrinasTotal = 0.0;
+        $bankAccounts = collect();
+        $activeBankAccounts = collect();
+        $defaultBankAccount = null;
+        $agrinasSharePayloads = [];
+        $phpUploadInfo = [];
+        $reconcileChannels = ['tunai'];
 
-            $tfQuery = AgrinasTransfer::with(['creator', 'verifier', 'shiftReconciliation']);
+            $tfQuery = AgrinasTransfer::with(['creator', 'verifier', 'validator', 'shiftReconciliation', 'bankAccount']);
             if ($q !== '') {
                 $tfQuery->where(function ($sub) use ($q) {
                     $sub->where('bank_tujuan', 'like', "%{$q}%")
+                        ->orWhere('nama_bank_snapshot', 'like', "%{$q}%")
+                        ->orWhere('nomor_rekening_snapshot', 'like', "%{$q}%")
+                        ->orWhere('nomor_setoran', 'like', "%{$q}%")
                         ->orWhere('nomor_referensi', 'like', "%{$q}%")
                         ->orWhere('catatan', 'like', "%{$q}%");
                 });
@@ -259,9 +278,24 @@ class SalesController extends Controller
             if (in_array($sort, ['tanggal_transfer', 'tanggal_shift', 'nominal', 'bank_tujuan', 'status_verifikasi'], true)) {
                 $tfQuery->orderBy($sort, $dir);
             } else {
-                $tfQuery->latest('tanggal_transfer');
+                $tfQuery->latest('tanggal_transfer')->latest('id');
             }
             $transfers = $tfQuery->paginate($perPage)->withQueryString();
+
+            $bankAccounts = AgrinasBankAccount::withCount('transfers')
+                ->orderByDesc('is_default')
+                ->orderByDesc('is_active')
+                ->orderBy('nama_bank')
+                ->get();
+            $activeBankAccounts = $bankAccounts->where('is_active', true)->values();
+            $defaultBankAccount = $activeBankAccounts->firstWhere('is_default', true) ?? $activeBankAccounts->first();
+
+            $reconcileSvc = app(AgrinasReconciliationService::class);
+            $phpUploadInfo = $reconcileSvc->getPhpUploadLimitsInfo();
+            $reconcileChannels = $reconcileSvc->getEnabledChannels();
+            foreach ($transfers as $tf) {
+                $agrinasSharePayloads[(string) $tf->id] = $reconcileSvc->shareModalPayload($tf);
+            }
         }
 
         $activeShiftModalAwal = 0.0;
@@ -307,7 +341,13 @@ class SalesController extends Controller
             'salesStatsSummary',
             'waSalesTemplates',
             'periodSalesWaPayload',
-            'pendingShiftWaPayload'
+            'pendingShiftWaPayload',
+            'bankAccounts',
+            'activeBankAccounts',
+            'defaultBankAccount',
+            'agrinasSharePayloads',
+            'phpUploadInfo',
+            'reconcileChannels'
         ));
     }
 
@@ -1255,18 +1295,76 @@ class SalesController extends Controller
     }
 
     // ==================== BUKTI TRANSFER KE REKENING AGRINAS ====================
-    public function storeAgrinasTransfer(Request $request, HybridMediaService $media)
+    public function verifyAgrinasAi(Request $request, AgrinasReconciliationService $reconcile)
     {
-        $data = $request->validate([
+        $maxMb = AgrinasReconciliationService::MAX_FILE_KB;
+        $uploadMax = (string) ini_get('upload_max_filesize');
+        $postMax = (string) ini_get('post_max_size');
+
+        $request->validate([
+            'struk_close_shift' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxMb}"],
+            'bukti_transfer' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxMb}"],
+            'tanggal_shift' => ['nullable', 'date'],
+        ], [
+            'struk_close_shift.required' => 'Unggah dokumen Struk Close Shift terlebih dahulu.',
+            'struk_close_shift.uploaded' => "Upload Struk Close Shift gagal. Periksa batas ukuran file server PHP (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
+            'struk_close_shift.mimes' => 'Struk Close Shift harus berformat PDF, JPG, JPEG, PNG, atau WEBP.',
+            'struk_close_shift.max' => 'Ukuran Struk Close Shift maksimal 15 MB.',
+            'bukti_transfer.required' => 'Unggah dokumen SS Bukti Transfer terlebih dahulu.',
+            'bukti_transfer.uploaded' => "Upload SS Bukti Transfer gagal. Periksa batas ukuran file server PHP (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
+            'bukti_transfer.mimes' => 'SS Bukti Transfer harus berformat PDF, JPG, JPEG, PNG, atau WEBP.',
+            'bukti_transfer.max' => 'Ukuran SS Bukti Transfer maksimal 15 MB.',
+        ]);
+
+        $result = $reconcile->verifyDocuments(
+            $request->file('struk_close_shift'),
+            $request->file('bukti_transfer'),
+            $request->input('tanggal_shift') ?: null,
+            $request->user()
+        );
+
+        return response()->json($result, 200);
+    }
+
+    public function storeAgrinasTransfer(Request $request, HybridMediaService $media, AgrinasReconciliationService $reconcile)
+    {
+        $maxKb = AgrinasReconciliationService::MAX_FILE_KB;
+        $uploadMax = (string) ini_get('upload_max_filesize');
+        $postMax = (string) ini_get('post_max_size');
+
+        $rules = [
             'shift_reconciliation_id' => 'nullable|exists:shift_reconciliations,id',
             'tanggal_shift' => 'nullable|date',
             'tanggal_transfer' => 'required|date',
             'nominal' => 'required|numeric|min:1',
-            'bank_tujuan' => 'required|string|max:100',
+            'agrinas_bank_account_id' => 'nullable|exists:agrinas_bank_accounts,id',
+            'bank_tujuan' => 'required_without:agrinas_bank_account_id|nullable|string|max:100',
             'nomor_rekening' => 'nullable|string|max:80',
             'nomor_referensi' => 'nullable|string|max:100',
-            'catatan' => 'nullable|string|max:500',
+            'catatan' => 'nullable|string|max:1000',
             'photos' => 'nullable|array|max:5',
+            'struk_close_shift' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxKb}"],
+            'bukti_transfer' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxKb}"],
+            'extra_attachments' => 'nullable|array',
+            'extra_attachments.*' => ['file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxKb}"],
+            'ai_payload_json' => 'nullable|string',
+        ];
+        if ($request->boolean('require_validation')) {
+            $rules['user_validated'] = 'accepted';
+        }
+
+        $data = $request->validate($rules, [
+            'bank_tujuan.required_without' => 'Pilih rekening tujuan Agrinas atau isi nama bank tujuan.',
+            'user_validated.accepted' => 'Anda wajib mencentang pernyataan validasi kesamaan nominal sebelum menyimpan setoran.',
+            'struk_close_shift.uploaded' => "Upload Struk Close Shift gagal. Periksa batas ukuran PHP server (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
+            'struk_close_shift.max' => 'Ukuran Struk Close Shift maksimal 15 MB.',
+            'struk_close_shift.mimes' => 'Struk Close Shift harus berformat PDF, JPG, JPEG, PNG, atau WEBP.',
+            'bukti_transfer.uploaded' => "Upload SS Bukti Transfer gagal. Periksa batas ukuran PHP server (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
+            'bukti_transfer.max' => 'Ukuran SS Bukti Transfer maksimal 15 MB.',
+            'bukti_transfer.mimes' => 'SS Bukti Transfer harus berformat PDF, JPG, JPEG, PNG, atau WEBP.',
+            'extra_attachments.*.uploaded' => "Upload lampiran pelengkap gagal. Periksa batas ukuran PHP server (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
+            'extra_attachments.*.max' => 'Ukuran setiap lampiran pelengkap maksimal 15 MB.',
+            'extra_attachments.*.mimes' => 'Lampiran pelengkap harus berformat PDF, JPG, JPEG, PNG, atau WEBP.',
         ]);
 
         $shift = ! empty($data['shift_reconciliation_id'])
@@ -1276,39 +1374,96 @@ class SalesController extends Controller
             ? $data['tanggal_shift']
             : ($shift?->tanggal?->toDateString() ?: null);
 
-        $photos = $media->processUploaderItems([], $request->input('photos', []), 'setoran-agrinas', "Transfer Agrinas Rp ".number_format($data['nominal'], 0, ',', '.'), 5);
+        $bankAccount = ! empty($data['agrinas_bank_account_id'])
+            ? AgrinasBankAccount::find($data['agrinas_bank_account_id'])
+            : null;
 
-        AgrinasTransfer::create([
+        $namaBank = $bankAccount?->nama_bank ?? trim((string) ($data['bank_tujuan'] ?? ''));
+        $noRekening = $bankAccount?->nomor_rekening ?? (trim((string) ($data['nomor_rekening'] ?? '')) ?: null);
+        $atasNama = $bankAccount?->atas_nama ?? 'PT. Agrinas Pangan Nusantara';
+
+        $nomorSetoran = $reconcile->generateNextNomorSetoran($tanggalShift ?: Carbon::parse($data['tanggal_transfer'])->toDateString());
+        $photos = $media->processUploaderItems([], $request->input('photos', []), 'setoran-agrinas', "Transfer Agrinas {$nomorSetoran} Rp ".number_format($data['nominal'], 0, ',', '.'), 5);
+
+        $strukDoc = $request->hasFile('struk_close_shift')
+            ? $reconcile->storeMainDocument($request->file('struk_close_shift'), 'struk_close_shift', "Struk Close Shift {$nomorSetoran}")
+            : null;
+        $buktiDoc = $request->hasFile('bukti_transfer')
+            ? $reconcile->storeMainDocument($request->file('bukti_transfer'), 'bukti_transfer', "Bukti Transfer {$nomorSetoran}")
+            : null;
+        $extraDocs = $request->hasFile('extra_attachments')
+            ? $reconcile->storeExtraAttachments((array) $request->file('extra_attachments'), "Setoran {$nomorSetoran}")
+            : [];
+
+        $aiCols = $this->extractAiPersistenceColumns($data['ai_payload_json'] ?? null);
+        $isValidated = $request->boolean('user_validated');
+
+        $transfer = AgrinasTransfer::create(array_merge([
+            'nomor_setoran' => $nomorSetoran,
             'shift_reconciliation_id' => $shift?->id,
             'tanggal_shift' => $tanggalShift,
             'tanggal_transfer' => $data['tanggal_transfer'],
             'nominal' => $data['nominal'],
-            'bank_tujuan' => $data['bank_tujuan'],
-            'nomor_rekening' => $data['nomor_rekening'] ?? null,
+            'agrinas_bank_account_id' => $bankAccount?->id,
+            'bank_tujuan' => $namaBank,
+            'nama_bank_snapshot' => $namaBank,
+            'nomor_rekening' => $noRekening,
+            'nomor_rekening_snapshot' => $noRekening,
+            'atas_nama_snapshot' => $atasNama,
             'nomor_referensi' => $data['nomor_referensi'] ?? null,
             'catatan' => $data['catatan'] ?? null,
             'photos' => $photos,
+            'struk_close_shift_doc' => $strukDoc,
+            'bukti_transfer_doc' => $buktiDoc,
+            'extra_attachments' => $extraDocs,
+            'user_validated_at' => $isValidated ? now() : null,
+            'user_validated_by' => $isValidated ? $request->user()->id : null,
             'created_by' => $request->user()->id,
             'status_verifikasi' => $request->user()->isManager() ? 'terverifikasi' : 'tercatat',
             'verified_by' => $request->user()->isManager() ? $request->user()->id : null,
-        ]);
+        ], $aiCols));
+
+        $reconcile->ensurePublicToken($transfer, 7);
+
+        ActivityLogger::log('TAMBAH_SETORAN_AGRINAS', 'Penjualan', "Mencatat setoran Agrinas {$transfer->nomor_setoran} sebesar ".rupiah($transfer->nominal), $request->user(), $request);
 
         return redirect()->route('penjualan.index', ['tab' => 'setoran-agrinas'])
-            ->with('success', 'Bukti transfer setoran ke PT. Agrinas Pangan Nusantara berhasil dicatat.');
+            ->with('success', "Bukti transfer setoran {$transfer->nomor_setoran} ke PT. Agrinas Pangan Nusantara berhasil dicatat.");
     }
 
-    public function updateAgrinasTransfer(Request $request, AgrinasTransfer $transfer, HybridMediaService $media)
+    public function updateAgrinasTransfer(Request $request, AgrinasTransfer $transfer, HybridMediaService $media, AgrinasReconciliationService $reconcile)
     {
-        $data = $request->validate([
+        $maxKb = AgrinasReconciliationService::MAX_FILE_KB;
+        $uploadMax = (string) ini_get('upload_max_filesize');
+        $postMax = (string) ini_get('post_max_size');
+
+        $rules = [
             'shift_reconciliation_id' => 'nullable|exists:shift_reconciliations,id',
             'tanggal_shift' => 'nullable|date',
             'tanggal_transfer' => 'required|date',
             'nominal' => 'required|numeric|min:1',
-            'bank_tujuan' => 'required|string|max:100',
+            'agrinas_bank_account_id' => 'nullable|exists:agrinas_bank_accounts,id',
+            'bank_tujuan' => 'required_without:agrinas_bank_account_id|nullable|string|max:100',
             'nomor_rekening' => 'nullable|string|max:80',
             'nomor_referensi' => 'nullable|string|max:100',
-            'catatan' => 'nullable|string|max:500',
+            'catatan' => 'nullable|string|max:1000',
             'photos' => 'nullable|array|max:5',
+            'struk_close_shift' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxKb}"],
+            'bukti_transfer' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxKb}"],
+            'extra_attachments' => 'nullable|array',
+            'extra_attachments.*' => ['file', 'mimes:pdf,jpg,jpeg,png,webp', "max:{$maxKb}"],
+            'remove_extra_indices' => 'nullable|array',
+            'ai_payload_json' => 'nullable|string',
+        ];
+        if ($request->boolean('require_validation')) {
+            $rules['user_validated'] = 'accepted';
+        }
+
+        $data = $request->validate($rules, [
+            'user_validated.accepted' => 'Anda wajib mencentang pernyataan validasi kesamaan nominal sebelum memperbarui setoran.',
+            'struk_close_shift.uploaded' => "Upload Struk Close Shift gagal. Periksa batas ukuran PHP server (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
+            'bukti_transfer.uploaded' => "Upload SS Bukti Transfer gagal. Periksa batas ukuran PHP server (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
+            'extra_attachments.*.uploaded' => "Upload lampiran pelengkap gagal. Periksa batas ukuran PHP server (upload_max_filesize: {$uploadMax}, post_max_size: {$postMax}).",
         ]);
 
         $shift = ! empty($data['shift_reconciliation_id'])
@@ -1318,22 +1473,147 @@ class SalesController extends Controller
             ? $data['tanggal_shift']
             : ($shift?->tanggal?->toDateString() ?: null);
 
-        $photos = $media->processUploaderItems($transfer->photos ?? [], $request->input('photos', []), 'setoran-agrinas', "Update Transfer Agrinas #{$transfer->id}", 5);
+        $bankAccount = ! empty($data['agrinas_bank_account_id'])
+            ? AgrinasBankAccount::find($data['agrinas_bank_account_id'])
+            : null;
 
-        $transfer->update([
+        $namaBank = $bankAccount?->nama_bank ?? trim((string) ($data['bank_tujuan'] ?? $transfer->displayBankName()));
+        $noRekening = $bankAccount?->nomor_rekening ?? (trim((string) ($data['nomor_rekening'] ?? $transfer->displayAccountNumber())) ?: null);
+        $atasNama = $bankAccount?->atas_nama ?? $transfer->displayAccountHolder();
+
+        $nomorSetoran = $transfer->displayNomorSetoran();
+        $photos = $media->processUploaderItems($transfer->photos ?? [], $request->input('photos', []), 'setoran-agrinas', "Update Transfer Agrinas {$nomorSetoran}", 5);
+
+        $strukDoc = $request->hasFile('struk_close_shift')
+            ? $reconcile->storeMainDocument($request->file('struk_close_shift'), 'struk_close_shift', "Struk Close Shift {$nomorSetoran}")
+            : $transfer->struk_close_shift_doc;
+        $buktiDoc = $request->hasFile('bukti_transfer')
+            ? $reconcile->storeMainDocument($request->file('bukti_transfer'), 'bukti_transfer', "Bukti Transfer {$nomorSetoran}")
+            : $transfer->bukti_transfer_doc;
+
+        $existingExtras = array_values((array) ($transfer->extra_attachments ?? []));
+        $removeIdx = array_map('intval', (array) ($data['remove_extra_indices'] ?? []));
+        if ($removeIdx !== []) {
+            $existingExtras = array_values(array_filter(
+                $existingExtras,
+                fn ($_, $k) => ! in_array($k, $removeIdx, true),
+                ARRAY_FILTER_USE_BOTH
+            ));
+        }
+        if ($request->hasFile('extra_attachments')) {
+            $newExtras = $reconcile->storeExtraAttachments((array) $request->file('extra_attachments'), "Setoran {$nomorSetoran}");
+            $existingExtras = array_merge($existingExtras, $newExtras);
+        }
+
+        $updatePayload = [
+            'nomor_setoran' => $transfer->nomor_setoran ?: $nomorSetoran,
             'shift_reconciliation_id' => $shift?->id,
             'tanggal_shift' => $tanggalShift,
             'tanggal_transfer' => $data['tanggal_transfer'],
             'nominal' => $data['nominal'],
-            'bank_tujuan' => $data['bank_tujuan'],
-            'nomor_rekening' => $data['nomor_rekening'] ?? null,
+            'agrinas_bank_account_id' => $bankAccount?->id ?? $transfer->agrinas_bank_account_id,
+            'bank_tujuan' => $namaBank,
+            'nama_bank_snapshot' => $namaBank,
+            'nomor_rekening' => $noRekening,
+            'nomor_rekening_snapshot' => $noRekening,
+            'atas_nama_snapshot' => $atasNama,
             'nomor_referensi' => $data['nomor_referensi'] ?? null,
             'catatan' => $data['catatan'] ?? null,
             'photos' => $photos,
-        ]);
+            'struk_close_shift_doc' => $strukDoc,
+            'bukti_transfer_doc' => $buktiDoc,
+            'extra_attachments' => $existingExtras,
+        ];
+
+        if ($request->boolean('user_validated')) {
+            $updatePayload['user_validated_at'] = now();
+            $updatePayload['user_validated_by'] = $request->user()->id;
+        }
+
+        $aiPayloadJson = $data['ai_payload_json'] ?? null;
+        if (is_string($aiPayloadJson) && trim($aiPayloadJson) !== '') {
+            $updatePayload = array_merge($updatePayload, $this->extractAiPersistenceColumns($aiPayloadJson));
+        }
+
+        $transfer->update($updatePayload);
+        $reconcile->ensurePublicToken($transfer, 7);
 
         return redirect()->route('penjualan.index', ['tab' => 'setoran-agrinas'])
-            ->with('success', 'Data bukti transfer Agrinas berhasil diperbarui.');
+            ->with('success', "Data bukti transfer Agrinas {$nomorSetoran} berhasil diperbarui.");
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function extractAiPersistenceColumns(?string $json): array
+    {
+        if (! is_string($json) || trim($json) === '') {
+            return [];
+        }
+        $decoded = json_decode($json, true);
+        if (! is_array($decoded)) {
+            return [];
+        }
+        $status = (string) ($decoded['status'] ?? '');
+        if (! in_array($status, ['matched', 'mismatch', 'error'], true)) {
+            return [];
+        }
+        $amounts = is_array($decoded['amounts'] ?? null) ? $decoded['amounts'] : [];
+
+        return [
+            'ai_verification_status' => $status,
+            'ai_db_amount' => isset($amounts['db_amount']) && is_numeric($amounts['db_amount']) ? (float) $amounts['db_amount'] : null,
+            'ai_close_shift_amount' => isset($amounts['close_shift_amount']) && is_numeric($amounts['close_shift_amount']) ? (float) $amounts['close_shift_amount'] : null,
+            'ai_transfer_amount' => isset($amounts['transfer_amount']) && is_numeric($amounts['transfer_amount']) ? (float) $amounts['transfer_amount'] : null,
+            'ai_raw_result' => $decoded,
+            'ai_verified_at' => now(),
+        ];
+    }
+
+    public function agrinasDepositPdf(AgrinasTransfer $transfer, AgrinasReconciliationService $reconcile)
+    {
+        $data = $reconcile->buildReport($transfer, null);
+
+        return view('penjualan.agrinas-deposit-pdf', $data);
+    }
+
+    public function agrinasDepositFile(Request $request, AgrinasTransfer $transfer, string $docKey, AgrinasReconciliationService $reconcile)
+    {
+        return $reconcile->streamDocument($transfer, $docKey, $request->boolean('download'));
+    }
+
+    public function saveAgrinasShareLink(SaveStbShareRequest $request, AgrinasTransfer $transfer, AgrinasReconciliationService $reconcile)
+    {
+        $validated = $request->validated();
+        $action = (string) ($validated['action_mode'] ?? 'save');
+        $hadToken = $transfer->getShareToken() !== null;
+
+        $updated = $reconcile->updateShareSettings($transfer, $validated, $action);
+
+        $logMsg = $action === 'regenerate' || ! $hadToken
+            ? "Membuat link publik setoran Agrinas {$updated->displayNomorSetoran()}"
+            : "Memperbarui pengaturan link publik setoran Agrinas {$updated->displayNomorSetoran()}";
+        ActivityLogger::log('SHARE_SETORAN_AGRINAS', 'Penjualan', $logMsg, $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => $action === 'regenerate'
+                ? 'Link publik Setoran Agrinas baru berhasil dibuat dan link lama dinonaktifkan.'
+                : 'Pengaturan link publik Setoran Agrinas berhasil disimpan.',
+            'share' => $reconcile->shareModalPayload($updated),
+        ]);
+    }
+
+    public function revokeAgrinasShareLink(Request $request, AgrinasTransfer $transfer, AgrinasReconciliationService $reconcile)
+    {
+        $updated = $reconcile->revokeShareLink($transfer);
+        ActivityLogger::log('REVOKE_SHARE_SETORAN_AGRINAS', 'Penjualan', "Mencabut link publik setoran Agrinas {$updated->displayNomorSetoran()}", $request->user(), $request);
+
+        return response()->json([
+            'ok' => true,
+            'message' => "Link publik setoran {$updated->displayNomorSetoran()} berhasil dicabut.",
+            'share' => $reconcile->shareModalPayload($updated),
+        ]);
     }
 
     public function verifyAgrinasTransfer(Request $request, AgrinasTransfer $transfer)

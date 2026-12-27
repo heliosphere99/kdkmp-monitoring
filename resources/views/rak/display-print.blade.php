@@ -195,6 +195,11 @@
         </div>
     </div>
 
+    <div class="mt-6 pt-2 border-t border-slate-200 flex items-center justify-between text-[9px] text-slate-500">
+        <span>{{ kdkmp_setting('app_name', 'KDKMP Monitoring') }} v{{ kdkmp_app_version() }}</span>
+        <span>Dicetak pada {{ $printedAt }}</span>
+    </div>
+
     <script>
         window.addEventListener('load', function () {
             var imgs = Array.from(document.querySelectorAll('img')).map(function (img) {

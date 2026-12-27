@@ -319,33 +319,31 @@
                         </td>
                         <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <div class="inline-flex items-center justify-center gap-1">
-                                <template x-if="shareMap['{{ $inc->id }}'] && shareMap['{{ $inc->id }}'].is_active">
-                                    <button type="button"
-                                            @click="$dispatch('open-stb-share', shareMap['{{ $inc->id }}'])"
-                                            :title="'Link Publik Aktif • ' + (shareMap['{{ $inc->id }}'].views_count || 0) + ' kali dilihat'"
-                                            class="px-2 h-7 inline-flex items-center gap-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-[#134E5E] text-[10px] font-extrabold cursor-pointer transition">
-                                        👁️ <span x-text="shareMap['{{ $inc->id }}'].views_count || 0"></span>
-                                    </button>
-                                </template>
-                                @if(kdkmp_can('sarpras', 'can_edit'))
-                                    <button type="button"
-                                            @click="$dispatch('open-stb-share', shareMap['{{ $inc->id }}'])"
-                                            title="Bagikan Link Publik Berita Acara"
-                                            class="w-7 h-7 inline-flex items-center justify-center rounded-lg border transition cursor-pointer"
-                                            :class="(shareMap['{{ $inc->id }}'] && shareMap['{{ $inc->id }}'].is_active) ? 'bg-[#134E5E] border-[#134E5E] text-white' : 'bg-teal-50 border-teal-200 hover:bg-[#134E5E] text-[#134E5E] hover:text-white'">
-                                        🔗
-                                    </button>
-                                @endif
                                 <button type="button" @click='openDetail(@json($incPayload))' title="Detail Kejadian" class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"><x-action-icon name="detail" /></button>
                                 <a href="{{ route('sarpras.kejadian.pdf', $inc) }}" target="_blank" title="Cetak Berita Acara PDF A4" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"><x-action-icon name="pdf" /></a>
                                 @if(kdkmp_can('sarpras', 'can_edit'))
                                     <button type="button" @click='openEdit(@json($incPayload))' title="Edit Laporan" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white cursor-pointer transition"><x-action-icon name="edit" /></button>
                                 @endif
-                                @if(kdkmp_can('sarpras', 'can_delete'))
-                                    <form action="{{ route('sarpras.kejadian.destroy', $inc) }}" method="POST" data-sarpras-delete-confirm="Hapus laporan {{ $inc->kode_laporan }}?">
-                                        @csrf @method('DELETE')
-                                        <button type="submit" title="Hapus Laporan" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white cursor-pointer transition"><x-action-icon name="delete" /></button>
-                                    </form>
+                                @if(kdkmp_can('sarpras', 'can_edit') || kdkmp_can('sarpras', 'can_delete'))
+                                    <x-action-menu width="w-52">
+                                        @if(kdkmp_can('sarpras', 'can_edit'))
+                                            <button type="button" @click="$dispatch('open-stb-share', shareMap['{{ $inc->id }}'])" class="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-teal-50 text-[#134E5E] font-semibold cursor-pointer">
+                                                <span class="flex items-center gap-2"><span>🔗</span> Bagikan Link Publik</span>
+                                                <template x-if="shareMap['{{ $inc->id }}'] && shareMap['{{ $inc->id }}'].is_active">
+                                                    <span class="px-1.5 py-0.5 rounded bg-teal-100 text-[10px] font-extrabold" x-text="'👁 ' + (shareMap['{{ $inc->id }}'].views_count || 0)"></span>
+                                                </template>
+                                            </button>
+                                        @endif
+                                        @if(kdkmp_can('sarpras', 'can_delete'))
+                                            <div class="my-1 border-t border-slate-100"></div>
+                                            <form action="{{ route('sarpras.kejadian.destroy', $inc) }}" method="POST" data-sarpras-delete-confirm="Hapus laporan {{ $inc->kode_laporan }}?">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" class="w-full px-3 py-2 flex items-center gap-2 hover:bg-rose-50 text-rose-600 font-bold cursor-pointer">
+                                                    <span>🗑️</span> Hapus Laporan
+                                                </button>
+                                            </form>
+                                        @endif
+                                    </x-action-menu>
                                 @endif
                             </div>
                         </td>

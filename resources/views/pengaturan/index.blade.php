@@ -434,6 +434,7 @@
                                 <option value="qc">Hasil QC Droping</option>
                                 <option value="kejadian">Laporan Kejadian / SARPRAS</option>
                                 <option value="penerimaan_sarpras">BAST Penerimaan / Pengambilan SARPRAS</option>
+                                <option value="setoran_agrinas">Bukti Setoran Agrinas</option>
                                 <option value="retur">Retur Barang</option>
                                 <option value="umum">Umum (Semua Modul)</option>
                             </select>
@@ -681,6 +682,7 @@
                 { key: 'retur', label: 'Retur' },
                 { key: 'kejadian', label: 'Kejadian / SARPRAS' },
                 { key: 'penerimaan_sarpras', label: 'BAST SARPRAS' },
+                { key: 'setoran_agrinas', label: 'Setoran Agrinas' },
             ],
 
             varGroups: [
@@ -794,6 +796,22 @@
                     ]
                 },
                 {
+                    key: 'setoran_agrinas',
+                    shortTitle: 'Setoran Agrinas',
+                    title: 'Bukti Setoran Penjualan Agrinas & Rekonsiliasi AI',
+                    titleClass: 'text-emerald-800',
+                    btnClass: 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-[#134E5E] hover:text-white',
+                    items: [
+                        { token: '{NOMOR_SETORAN}', desc: 'Nomor dokumen setoran Agrinas', sample: 'STR-AGR-20261227-001', badgeClass: 'bg-emerald-100 text-emerald-900' },
+                        { token: '{TANGGAL_SETORAN}', desc: 'Tanggal & jam transfer setoran', sample: '27 Des 2026 15:00 WIB', badgeClass: 'bg-emerald-100 text-emerald-900' },
+                        { token: '{SHIFT_INFO}', desc: 'Informasi shift atau tanggal penjualan acuan', sample: 'kdkmp_pagi (2026-12-27 07:00 s/d 14:30)', badgeClass: 'bg-emerald-100 text-emerald-900' },
+                        { token: '{BANK_TUJUAN}', desc: 'Nama bank, nomor rekening, & atas nama Agrinas', sample: 'BRI — 012345678901 (a.n. PT. Agrinas)', badgeClass: 'bg-emerald-100 text-emerald-900' },
+                        { token: '{NOMINAL_PENJUALAN}', desc: 'Nominal setoran penjualan Agrinas (Rp)', sample: 'Rp 407.800', badgeClass: 'bg-emerald-100 text-emerald-900' },
+                        { token: '{STATUS_REKONSILIASI_AI}', desc: 'Status hasil pencocokan AI 3-arah', sample: 'COCOK (3-Arah)', badgeClass: 'bg-emerald-100 text-emerald-900' },
+                        { token: '{JUMLAH_LAMPIRAN}', desc: 'Total jumlah dokumen & lampiran terunggah', sample: '4 file', badgeClass: 'bg-emerald-100 text-emerald-900' },
+                    ]
+                },
+                {
                     key: 'barang',
                     shortTitle: 'List Barang',
                     title: 'List / Daftar Barang Lengkap',
@@ -817,6 +835,7 @@
                     qc: 'bg-indigo-100 text-indigo-800',
                     kejadian: 'bg-amber-100 text-amber-900',
                     penerimaan_sarpras: 'bg-teal-100 text-teal-900',
+                    setoran_agrinas: 'bg-emerald-100 text-emerald-900',
                     retur: 'bg-rose-100 text-rose-800',
                     umum: 'bg-sky-100 text-sky-800',
                     stb: 'bg-teal-100 text-[#134E5E]',
@@ -829,6 +848,7 @@
                     qc: 'Hasil QC',
                     kejadian: 'Kejadian',
                     penerimaan_sarpras: 'BAST SARPRAS',
+                    setoran_agrinas: 'Setoran Agrinas',
                     retur: 'Retur',
                     umum: 'Umum',
                     stb: 'STB',
@@ -2071,5 +2091,243 @@
             </div>
         </div>
     </div>
+
+@elseif($tab === 'keamanan')
+    @php
+        $ts = $turnstileStatus ?? [];
+        $tsRl = $ts['rate_limit'] ?? ['enabled' => true, 'max_user' => 5, 'max_ip' => 20, 'decay_minutes' => 1];
+        $tsEnabled = (bool) old('turnstile_enabled', ($ts['enabled'] ?? false) ? '1' : '0');
+        $tsRlEnabled = (bool) old('login_rate_limit_enabled', ($tsRl['enabled'] ?? true) ? '1' : '0');
+        $tsTheme = old('turnstile_theme', $ts['theme'] ?? 'auto');
+        if (!empty($ts['decrypt_error'])) {
+            $tsBadge = ['label' => 'ERROR DEKRIPSI KEY', 'cls' => 'bg-rose-100 text-rose-800 border-rose-300'];
+        } elseif (!empty($ts['is_active'])) {
+            $tsBadge = ['label' => 'AKTIF', 'cls' => 'bg-emerald-100 text-emerald-800 border-emerald-300'];
+        } elseif (!empty($ts['enabled'])) {
+            $tsBadge = ['label' => 'AUTO-BYPASS (Key Kosong)', 'cls' => 'bg-amber-100 text-amber-800 border-amber-300'];
+        } else {
+            $tsBadge = ['label' => 'NONAKTIF', 'cls' => 'bg-slate-100 text-slate-600 border-slate-200'];
+        }
+    @endphp
+
+    <div
+        x-data="turnstileSettingsManager({ testUrl: @js(route('pengaturan.turnstile.test')) })"
+        class="w-full space-y-5"
+    >
+        <form action="{{ route('pengaturan.turnstile.save') }}" method="POST" class="space-y-5 text-xs">
+            @csrf
+
+            <!-- Header Full-Width (Selaras dengan Tab Sistem & Lainnya) -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="text-base font-extrabold text-[#134E5E]">🛡️ Keamanan Login &amp; Anti-Bot (Cloudflare Turnstile)</h2>
+                            <span class="px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold {{ $tsBadge['cls'] }}">{{ $tsBadge['label'] }}</span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">
+                            Melindungi halaman <code>/login</code> menggunakan <strong>Honeypot</strong>, <strong>Rate Limiter Berlapis</strong>, dan verifikasi ketat <strong>Cloudflare Turnstile</strong> (<code>action=login</code> &amp; validasi <code>hostname</code>).
+                        </p>
+                    </div>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-extrabold shadow-xs cursor-pointer transition shrink-0 self-start sm:self-auto">
+                        Simpan Pengaturan Keamanan
+                    </button>
+                </div>
+
+                @if(!empty($ts['decrypt_error']))
+                    <div class="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900">
+                        <strong>Peringatan:</strong> <code>turnstile_secret_key</code> di database gagal didekripsi (kemungkinan <code>APP_KEY</code> berubah). Silakan masukkan ulang Secret Key yang valid lalu simpan.
+                    </div>
+                @endif
+
+                @if($errors->any())
+                    <div class="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900 space-y-1">
+                        @foreach($errors->all() as $err)
+                            <div>&bull; {{ $err }}</div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+
+            <!-- Grid 2 Kolom Full-Width di Desktop (Selaras dengan Tab Integrasi) -->
+            <div class="grid lg:grid-cols-2 gap-5 items-start">
+                <!-- Kolom Kiri: Cloudflare Turnstile -->
+                <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+                    <div class="pb-3 border-b border-slate-100">
+                        <h3 class="text-sm font-extrabold text-[#134E5E]">Cloudflare Turnstile Widget</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Verifikasi anti-bot ketat di sisi server dengan <em>fail-closed</em> saat koneksi timeout.</p>
+                    </div>
+
+                    <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="turnstile_enabled" value="1" @checked($tsEnabled) class="mt-0.5 rounded border-slate-400 text-[#16A34A] focus:ring-[#16A34A]">
+                        <div>
+                            <div class="font-extrabold text-slate-800">Aktifkan Cloudflare Turnstile di Halaman Login</div>
+                            <div class="text-[11px] text-slate-500">Default <strong>OFF</strong>. Hanya aktif bila toggle ON dan Site Key + Secret Key terisi lengkap (jika key kosong, otomatis <em>auto-bypass</em> agar admin tidak terkunci).</div>
+                        </div>
+                    </label>
+
+                    <div class="space-y-3.5">
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Site Key (Publik)</label>
+                            <input
+                                type="text"
+                                name="turnstile_site_key"
+                                value="{{ old('turnstile_site_key', $ts['site_key'] ?? '') }}"
+                                placeholder="0x4AAAAAAA..."
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-[#134E5E] focus:outline-none"
+                            >
+                            <div class="text-[10px] text-slate-400 mt-1">Fallback opsional: <code>env('TURNSTILE_SITE_KEY')</code>.</div>
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">
+                                Secret Key (Terenkripsi)
+                                @if(!empty($ts['has_secret_key']))
+                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">
+                                        Tersimpan ({{ ($ts['secret_source'] ?? '') === 'env' ? 'ENV' : 'DB' }})
+                                    </span>
+                                @endif
+                            </label>
+                            <div class="relative">
+                                <input
+                                    :type="showSecret ? 'text' : 'password'"
+                                    x-model="secretInput"
+                                    name="turnstile_secret_key"
+                                    autocomplete="new-password"
+                                    placeholder="{{ !empty($ts['has_secret_key']) ? 'Kosongkan untuk pertahankan Secret Key lama' : '0x4AAAAAAA...' }}"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 pr-14 font-mono text-xs focus:border-[#134E5E] focus:outline-none"
+                                >
+                                <button type="button" @click="showSecret = !showSecret"
+                                        class="absolute inset-y-0 right-0 px-3 text-[11px] font-bold text-slate-500 hover:text-[#134E5E] cursor-pointer"
+                                        x-text="showSecret ? 'Tutup' : 'Lihat'"></button>
+                            </div>
+                            <div class="text-[10px] text-slate-400 mt-1">Disimpan terenkripsi (<code>Crypt::encryptString</code>). Tidak pernah dicetak di HTML.</div>
+                        </div>
+
+                        <div class="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
+                            <div class="flex-1 min-w-0">
+                                <label class="block font-bold text-slate-700 mb-1">Theme Widget</label>
+                                <select name="turnstile_theme" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
+                                    <option value="auto" @selected($tsTheme === 'auto')>Auto (Ikuti Browser)</option>
+                                    <option value="light" @selected($tsTheme === 'light')>Light (Terang)</option>
+                                    <option value="dark" @selected($tsTheme === 'dark')>Dark (Gelap)</option>
+                                </select>
+                            </div>
+
+                            <button
+                                type="button"
+                                @click="runTest()"
+                                :disabled="testing"
+                                class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[#134E5E] text-[#134E5E] hover:bg-teal-50 disabled:opacity-50 font-bold transition cursor-pointer shrink-0"
+                            >
+                                <span x-show="!testing">🔌 Tes Koneksi Cloudflare</span>
+                                <span x-show="testing" x-cloak>Menguji koneksi...</span>
+                            </button>
+                        </div>
+
+                        <div x-show="testResult" x-cloak class="rounded-xl border px-3.5 py-2.5 text-xs font-semibold"
+                             :class="testResult?.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-rose-300 bg-rose-50 text-rose-900'">
+                            <span x-text="testResult?.message"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kolom Kanan: Rate Limiter Berlapis (Custom) & Info Darurat -->
+                <div class="space-y-5">
+                    <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
+                        <div class="pb-3 border-b border-slate-100">
+                            <h3 class="text-sm font-extrabold text-[#134E5E]">Rate Limiter Login Berlapis (Custom)</h3>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Membatasi percobaan login gagal agar kebal <em>brute-force</em> dengan rentang angka aman.</p>
+                        </div>
+
+                        <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                            <input type="checkbox" name="login_rate_limit_enabled" value="1" @checked($tsRlEnabled) class="mt-0.5 rounded border-slate-400 text-[#16A34A] focus:ring-[#16A34A]">
+                            <div>
+                                <div class="font-extrabold text-slate-800">Aktifkan Rate Limiter Login Berlapis</div>
+                                <div class="text-[11px] text-slate-500">Honeypot tersembunyi tetap aktif secara permanen meski limiter atau Turnstile sedang OFF.</div>
+                            </div>
+                        </label>
+
+                        <div class="grid sm:grid-cols-3 gap-3.5">
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Gagal / User + IP</label>
+                                <input type="number" name="login_max_attempts_user" min="3" max="50" required
+                                       value="{{ old('login_max_attempts_user', $tsRl['max_user'] ?? 5) }}"
+                                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+                                <div class="text-[10px] text-slate-400 mt-1">Min 3, maks 50 (default 5).</div>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Gagal / IP</label>
+                                <input type="number" name="login_max_attempts_ip" min="5" max="100" required
+                                       value="{{ old('login_max_attempts_ip', $tsRl['max_ip'] ?? 20) }}"
+                                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+                                <div class="text-[10px] text-slate-400 mt-1">Min 5, maks 100 (default 20).</div>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Blokir (Menit)</label>
+                                <input type="number" name="login_decay_minutes" min="1" max="60" required
+                                       value="{{ old('login_decay_minutes', $tsRl['decay_minutes'] ?? 1) }}"
+                                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+                                <div class="text-[10px] text-slate-400 mt-1">Min 1, maks 60 (default 1).</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-950 space-y-1.5">
+                        <div class="font-extrabold text-amber-900">ℹ️ Catatan Penting &amp; Pemulihan Darurat</div>
+                        <ul class="list-disc pl-5 space-y-1 text-[11.5px]">
+                            <li><strong>Wizard <code>/install</code> tidak berubah</strong> dan tidak memerlukan penambahan key baru di file <code>.env</code>.</li>
+                            <li>Jika koneksi keluar server ke Cloudflare terputus dan login tertahan (<em>fail-closed</em>), matikan lewat database:<br>
+                                <code class="inline-block mt-1 px-1.5 py-0.5 rounded bg-white border border-amber-300 text-[10.5px] break-all">UPDATE app_settings SET value = '0' WHERE `key` = 'turnstile_enabled';</code>
+                                lalu jalankan <code class="px-1.5 py-0.5 rounded bg-white border border-amber-300 text-[10.5px]">php artisan cache:clear</code>.
+                            </li>
+                            <li>Di environment <code>local</code>, dummy test key Cloudflare (<code>hostname: example.com</code>) otomatis diizinkan; di produksi wajib cocok persis dengan host domain aplikasi.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    @push('scripts')
+    <script>
+    window.turnstileSettingsManager = function (config) {
+        return {
+            testUrl: config.testUrl,
+            showSecret: false,
+            secretInput: '',
+            testing: false,
+            testResult: null,
+            async runTest() {
+                this.testing = true;
+                this.testResult = null;
+                try {
+                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                    const fd = new FormData();
+                    fd.append('_token', csrf);
+                    if (this.secretInput.trim() !== '') {
+                        fd.append('turnstile_secret_key', this.secretInput.trim());
+                    }
+                    const res = await fetch(this.testUrl, {
+                        method: 'POST',
+                        body: fd,
+                        credentials: 'same-origin',
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                    });
+                    const json = await res.json().catch(() => null);
+                    this.testResult = json || { ok: false, message: 'Respons tidak valid dari server (HTTP ' + res.status + ').' };
+                } catch (e) {
+                    this.testResult = { ok: false, message: 'Gagal menghubungi server aplikasi untuk tes koneksi.' };
+                } finally {
+                    this.testing = false;
+                }
+            }
+        };
+    };
+    </script>
+    @endpush
 @endif
 @endsection

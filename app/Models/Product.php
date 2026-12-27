@@ -159,6 +159,16 @@ class Product extends Model
         return $this->hasMany(ProductBatch::class);
     }
 
+    public function rackItems(): HasMany
+    {
+        return $this->hasMany(RackItem::class)
+            ->orderBy('rack_id')
+            ->orderBy('side')
+            ->orderBy('level_number')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
     public function getThumbnailUrlAttribute(): ?string
     {
         $photos = $this->photos ?? [];

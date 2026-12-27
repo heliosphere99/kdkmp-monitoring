@@ -307,7 +307,7 @@
                                 @endif
                             </td>
                             <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
-                                <div class="inline-flex flex-wrap items-center justify-center gap-1">
+                                <div class="inline-flex items-center justify-center gap-1">
                                     <button type="button" @click='openShiftDetail(@json($shiftDetail), "barang")' title="Detail Laporan Shift" aria-label="Detail Laporan Shift"
                                             class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-bold transition cursor-pointer">
                                         <x-action-icon name="detail" class="w-3.5 h-3.5" />
@@ -322,17 +322,18 @@
                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white text-[11px] font-bold transition">
                                         <span>🖨️ Sales/Barang</span>
                                     </a>
-                                    <a href="{{ route('penjualan.shift.print', ['shift' => $sh, 'mode' => 'konsumen']) }}" target="_blank"
-                                       title="Cetak Sales Per Day (Berdasarkan Konsumen)"
-                                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-[#16A34A] text-emerald-700 hover:text-white text-[11px] font-bold transition">
-                                        <span>👥 Sales/Konsumen</span>
-                                    </a>
-                                    @if($sisaAgrinas > 0)
-                                        <a href="{{ route('penjualan.index', ['tab' => 'setoran-agrinas', 'shift_id' => $sh->id]) }}" title="Setor Agrinas" aria-label="Setor Agrinas"
-                                           class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white transition">
-                                            <x-action-icon name="setor" />
+                                    <x-action-menu width="w-52">
+                                        <a href="{{ route('penjualan.shift.print', ['shift' => $sh, 'mode' => 'konsumen']) }}" target="_blank"
+                                           class="w-full px-3 py-2 flex items-center gap-2 hover:bg-emerald-50 text-emerald-700 font-semibold">
+                                            <span>👥</span> Cetak Sales/Konsumen
                                         </a>
-                                    @endif
+                                        @if($sisaAgrinas > 0)
+                                            <a href="{{ route('penjualan.index', ['tab' => 'setoran-agrinas', 'shift_id' => $sh->id]) }}"
+                                               class="w-full px-3 py-2 flex items-center gap-2 hover:bg-amber-50 text-amber-800 font-semibold">
+                                                <span>💰</span> Setor Agrinas
+                                            </a>
+                                        @endif
+                                    </x-action-menu>
                                 </div>
                             </td>
                         </tr>

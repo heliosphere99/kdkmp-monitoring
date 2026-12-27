@@ -23,16 +23,21 @@ use App\Services\HybridMediaService;
 use App\Services\JsonBackupRestoreService;
 use App\Services\SessionMonitorService;
 use App\Services\ShapefileParserService;
+use App\Services\TurnstileService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 class SettingsController extends Controller
 {
-    public function index(Request $request, DynamicConfigService $configService, SessionMonitorService $monitor)
+    public function index(Request $request, DynamicConfigService $configService, SessionMonitorService $monitor, TurnstileService $turnstile)
     {
         $tab = $request->query('tab', 'identitas');
+        if ($tab === 'keamanan' && ! $request->user()?->isManager()) {
+            abort(403, 'Hanya Manajer yang dapat mengakses pengaturan keamanan & anti-bot.');
+        }
         $settings = $configService->all();
+        $turnstileStatus = $turnstile->statusSummary();
 
         $waTemplates = WaTemplate::orderBy('kategori')->orderBy('nama')->get();
         $galleryPhotos = GalleryPhoto::orderBy('urutan')->orderByDesc('id')->get();
@@ -52,6 +57,7 @@ class SettingsController extends Controller
         return view('pengaturan.index', compact(
             'tab',
             'settings',
+            'turnstileStatus',
             'waTemplates',
             'galleryPhotos',
             'modules',
@@ -74,8 +80,8 @@ class SettingsController extends Controller
         $filtered = array_intersect_key($keys, array_flip($allowed));
 
         // Pertahankan kredensial sensitif jika form dikirim kosong atau berisi placeholder masker
-        foreach (['telegram_bot_token', 'smtp_password'] as $secretKey) {
-            if (array_key_exists($secretKey, $filtered) && \App\Services\SecuritySanitizer::isMaskedPlaceholder((string) $filtered[$secretKey])) {
+        foreach (['telegram_bot_token', 'smtp_password', 'turnstile_secret_key'] as $secretKey) {
+            if (array_key_exists($secretKey, $filtered) && (\App\Services\SecuritySanitizer::isMaskedPlaceholder((string) $filtered[$secretKey]) || ($secretKey === 'turnstile_secret_key' && trim((string) $filtered[$secretKey]) === ''))) {
                 unset($filtered[$secretKey]);
             }
         }
@@ -104,6 +110,66 @@ class SettingsController extends Controller
         $configService->applyRuntimeConfig();
 
         return back()->with('success', 'Pengaturan berhasil disimpan dan diterapkan secara dinamis.');
+    }
+
+    public function saveTurnstile(Request $request, DynamicConfigService $configService, TurnstileService $turnstile)
+    {
+        $validated = $request->validate([
+            'turnstile_site_key' => ['nullable', 'string', 'max:255'],
+            'turnstile_secret_key' => ['nullable', 'string', 'max:255'],
+            'turnstile_theme' => ['required', 'in:auto,light,dark'],
+            'login_max_attempts_user' => ['required', 'integer', 'min:3', 'max:50'],
+            'login_max_attempts_ip' => ['required', 'integer', 'min:5', 'max:100'],
+            'login_decay_minutes' => ['required', 'integer', 'min:1', 'max:60'],
+        ], [
+            'login_max_attempts_user.min' => 'Batas gagal per Username + IP minimal 3 kali.',
+            'login_max_attempts_user.max' => 'Batas gagal per Username + IP maksimal 50 kali.',
+            'login_max_attempts_ip.min' => 'Batas gagal per IP minimal 5 kali.',
+            'login_max_attempts_ip.max' => 'Batas gagal per IP maksimal 100 kali.',
+            'login_decay_minutes.min' => 'Durasi blokir minimal 1 menit.',
+            'login_decay_minutes.max' => 'Durasi blokir maksimal 60 menit.',
+        ]);
+
+        $enabled = $request->boolean('turnstile_enabled');
+        $rateLimitEnabled = $request->boolean('login_rate_limit_enabled');
+        $siteKey = trim((string) ($validated['turnstile_site_key'] ?? ''));
+        $rawSecret = trim((string) ($validated['turnstile_secret_key'] ?? ''));
+
+        $existingSecretInfo = $turnstile->getSecretKeyInfo();
+        $willUpdateSecret = $rawSecret !== '' && ! \App\Services\SecuritySanitizer::isMaskedPlaceholder($rawSecret);
+        $effectiveSecret = $willUpdateSecret ? $rawSecret : $existingSecretInfo['value'];
+        $effectiveSite = $siteKey !== '' ? $siteKey : trim((string) env('TURNSTILE_SITE_KEY', ''));
+
+        if ($enabled && ($effectiveSite === '' || $effectiveSecret === '')) {
+            return back()
+                ->withInput($request->except('turnstile_secret_key'))
+                ->withErrors(['turnstile_enabled' => 'Tidak dapat mengaktifkan Cloudflare Turnstile apabila Site Key atau Secret Key masih kosong.']);
+        }
+
+        $configService->setMany([
+            'turnstile_enabled' => $enabled ? '1' : '0',
+            'turnstile_site_key' => $siteKey,
+            'turnstile_theme' => $validated['turnstile_theme'],
+            'login_rate_limit_enabled' => $rateLimitEnabled ? '1' : '0',
+            'login_max_attempts_user' => (string) $validated['login_max_attempts_user'],
+            'login_max_attempts_ip' => (string) $validated['login_max_attempts_ip'],
+            'login_decay_minutes' => (string) $validated['login_decay_minutes'],
+        ], 'security');
+
+        if ($willUpdateSecret) {
+            $turnstile->saveSecretKey($rawSecret);
+        }
+
+        return redirect()->route('pengaturan.index', ['tab' => 'keamanan'])
+            ->with('success', 'Pengaturan keamanan & Cloudflare Turnstile berhasil disimpan.');
+    }
+
+    public function testTurnstile(Request $request, TurnstileService $turnstile)
+    {
+        $overrideSecret = trim((string) $request->input('turnstile_secret_key', ''));
+        $result = $turnstile->testConnection($overrideSecret !== '' ? $overrideSecret : null);
+
+        return response()->json($result, $result['ok'] ? 200 : 422);
     }
 
     public function saveStoreSchedules(Request $request)
@@ -308,7 +374,7 @@ class SettingsController extends Controller
         $data = $request->validate([
             'kode' => 'required|string|alpha_dash|max:60|unique:wa_templates,kode',
             'nama' => 'required|string|max:120',
-            'kategori' => 'required|in:stb,qc,kejadian,penerimaan_sarpras,penjualan,retur,umum',
+            'kategori' => 'required|in:stb,qc,kejadian,penerimaan_sarpras,setoran_agrinas,penjualan,retur,umum',
             'isi_template' => 'required|string',
         ]);
         $template = WaTemplate::create(array_merge($data, ['is_active' => true]));
@@ -329,7 +395,7 @@ class SettingsController extends Controller
     {
         $data = $request->validate([
             'nama' => 'required|string|max:120',
-            'kategori' => 'required|in:stb,qc,kejadian,penerimaan_sarpras,penjualan,retur,umum',
+            'kategori' => 'required|in:stb,qc,kejadian,penerimaan_sarpras,setoran_agrinas,penjualan,retur,umum',
             'isi_template' => 'required|string',
         ]);
         $waTemplate->update($data);

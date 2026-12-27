@@ -407,12 +407,16 @@ class OrphanSafeAndSecurityHardeningTest extends TestCase
         $this->assertStringContainsString('env|log|sql', $htaccess);
         $this->assertStringContainsString('RewriteRule (^|/)\\. - [F,L]', $htaccess);
 
-        // 4. Verifikasi rate limit (throttle:15,1) aktif di POST /login
-        for ($i = 0; $i < 15; $i++) {
-            $this->post('/login', ['email' => 'nobody@example.com', 'password' => 'wrong'])
-                ->assertStatus(302);
+        // 4. Verifikasi rate limiter berlapis dinamis (default 5x/menit per Username+IP) aktif di POST /login
+        auth()->logout();
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/login', ['login' => 'nobody@example.com', 'password' => 'wrong'])
+                ->assertStatus(302)
+                ->assertSessionHas('error', 'Email/Username atau kata sandi salah.');
         }
-        $this->post('/login', ['email' => 'nobody@example.com', 'password' => 'wrong'])
-            ->assertStatus(429);
+        $this->post('/login', ['login' => 'nobody@example.com', 'password' => 'wrong'])
+            ->assertStatus(302)
+            ->assertSessionHas('error');
+        $this->assertStringContainsString('Terlalu banyak percobaan', (string) session('error'));
     }
 }

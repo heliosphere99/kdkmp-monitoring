@@ -421,7 +421,7 @@
     }"
     class="space-y-4"
 >
-    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5">
+    <div data-kdkmp-ajax-root class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
             <div>
                 <h1 class="text-lg font-extrabold text-slate-800">Penjualan Harian &amp; Penyaluran Pupuk e-RDKK</h1>
@@ -452,19 +452,22 @@
             </div>
         </div>
 
-        <!-- Search & DateRangePicker Filter (Default Hari Ini) -->
-        <form method="GET" action="{{ route('penjualan.index') }}" class="flex flex-wrap items-end gap-3 mb-4 pb-4 border-b border-slate-100">
+        <!-- Search & DateRangePicker Filter (Live AJAX Tanpa Refresh, Default Hari Ini) -->
+        @php
+            $trxResetDate = now(kdkmp_setting('timezone', 'Asia/Jakarta'))->toDateString();
+        @endphp
+        <form method="GET" action="{{ route('penjualan.index') }}" data-kdkmp-ajax-filter class="flex flex-wrap items-end gap-3 mb-4 pb-4 border-b border-slate-100">
             <input type="hidden" name="tab" value="penjualan">
             <div class="flex-1 min-w-[200px]">
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Pencarian</label>
                 <input type="text" name="q" value="{{ request('q') }}" placeholder="Cari No. Nota atau Nama Konsumen..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs">
             </div>
 
-            <x-daterangepicker :start-date="$startDate" :end-date="$endDate" label="Periode Transaksi (Default Hari Ini)" />
+            <x-daterangepicker :start-date="$startDate" :end-date="$endDate" label="Periode Transaksi (Default Hari Ini)" :ajax="true" />
 
             <div>
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Segmen</label>
-                <select name="status_konsumen" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                <select name="status_konsumen" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                     <option value="">Semua Segmen</option>
                     <option value="anggota" @selected(($statusKonsumen ?? request('status_konsumen')) === 'anggota')>Anggota</option>
                     <option value="petani" @selected(($statusKonsumen ?? request('status_konsumen')) === 'petani')>Petani</option>
@@ -473,7 +476,7 @@
             </div>
             <div>
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Wilayah</label>
-                <select name="asal_wilayah" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                <select name="asal_wilayah" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                     <option value="">Semua Wilayah</option>
                     <option value="Warga Desa" @selected(($asalWilayah ?? request('asal_wilayah')) === 'Warga Desa')>Warga Desa</option>
                     <option value="Luar Desa" @selected(($asalWilayah ?? request('asal_wilayah')) === 'Luar Desa')>Luar Desa</option>
@@ -482,7 +485,7 @@
             </div>
             <div>
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Segmen Barang</label>
-                <select name="segmen_barang" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                <select name="segmen_barang" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                     <option value="">Semua Barang</option>
                     @foreach(\App\Models\Product::SEGMENTS as $segK => $segL)
                         <option value="{{ $segK }}" @selected(request('segmen_barang') === $segK)>{{ $segL }}</option>
@@ -491,7 +494,7 @@
             </div>
             <div>
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Tipe Bayar</label>
-                <select name="tipe_pembayaran" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                <select name="tipe_pembayaran" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                     <option value="">Semua Tipe</option>
                     <option value="tunai" @selected(request('tipe_pembayaran') === 'tunai')>Tunai</option>
                     <option value="non_tunai" @selected(request('tipe_pembayaran') === 'non_tunai')>Non-Tunai</option>
@@ -499,7 +502,7 @@
             </div>
             <div>
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Metode Bayar</label>
-                <select name="payment_method_id" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                <select name="payment_method_id" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                     <option value="">Semua Metode</option>
                     @foreach($paymentMethods as $pm)
                         <option value="{{ $pm->id }}" @selected((string) request('payment_method_id') === (string) $pm->id)>{{ $pm->nama }}</option>
@@ -508,14 +511,29 @@
             </div>
             <div>
                 <label class="block text-[11px] font-bold text-slate-600 mb-1">Jenis</label>
-                <select name="pupuk" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                <select name="pupuk" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
                     <option value="">Semua Transaksi</option>
                     <option value="1" @selected(request('pupuk') === '1')>Pupuk e-RDKK</option>
                 </select>
             </div>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold cursor-pointer">Filter</button>
+            <div class="flex items-center gap-1.5">
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold cursor-pointer transition">Filter</button>
+                <a href="{{ route('penjualan.index', ['tab' => 'penjualan', 'start_date' => $trxResetDate, 'end_date' => $trxResetDate]) }}"
+                   data-kdkmp-ajax-reset
+                   data-reset-start="{{ $trxResetDate }}"
+                   data-reset-end="{{ $trxResetDate }}"
+                   class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 transition">Reset</a>
+            </div>
         </form>
 
+        <div class="relative">
+            <div data-kdkmp-ajax-spinner class="hidden absolute inset-0 z-20 items-start justify-center pt-14 rounded-xl bg-white/65 backdrop-blur-[1px]">
+                <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#134E5E]">
+                    <span class="w-3.5 h-3.5 rounded-full border-2 border-[#134E5E] border-t-transparent animate-spin"></span>
+                    Memuat data...
+                </div>
+            </div>
+            <div data-kdkmp-ajax-swap="table">
         <div class="overflow-x-auto rounded-xl border border-slate-200">
             <table class="w-full text-xs simkop-table">
                 <thead>
@@ -689,24 +707,14 @@
                                 </span>
                             </td>
                             <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
-                                <div class="inline-flex items-center gap-1">
+                                <div class="inline-flex items-center justify-center gap-1">
                                     <button type="button" @click='openDetail(@json($salePayload))' title="Detail Transaksi" aria-label="Detail Transaksi"
                                             class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer">
                                         <x-action-icon name="detail" />
                                     </button>
-                                    <button type="button" @click='$dispatch("open-sale-proof-modal", @json($saleProofPayload))'
-                                            title="{{ count($proofFilesList) > 0 ? 'Lihat / Kelola Bukti Aplikasi Luar (' . count($proofFilesList) . '/5)' : 'Upload Bukti Aplikasi Luar (iPubers / Pertamina / Lainnya)' }}"
-                                            aria-label="Bukti Arsip Telegram"
-                                            class="w-7 h-7 inline-flex items-center justify-center rounded-lg {{ count($proofFilesList) > 0 ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200' }} transition cursor-pointer">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13"/></svg>
-                                    </button>
                                     <a href="{{ route('penjualan.struk', $s) }}" target="_blank" title="Cetak Struk Penjualan" aria-label="Cetak Struk Penjualan"
                                        class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
                                         <x-action-icon name="pdf" />
-                                    </a>
-                                    <a href="{{ $directWaUrl }}" target="_blank" rel="noopener" title="Kirim Struk ke WhatsApp (wa.me)" aria-label="Kirim Struk ke WhatsApp"
-                                       class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-[#16A34A] text-emerald-700 hover:text-white transition">
-                                        <x-action-icon name="wa" />
                                     </a>
                                     @if(kdkmp_can('penjualan', 'can_edit'))
                                         <button type="button" @click='openEditSale(@json($salePayload))' title="Edit / Koreksi Penjualan" aria-label="Edit / Koreksi Penjualan"
@@ -714,15 +722,28 @@
                                             <x-action-icon name="edit" />
                                         </button>
                                     @endif
-                                    @if(kdkmp_can('penjualan', 'can_delete'))
-                                        <form action="{{ route('penjualan.destroy', $s) }}" method="POST" class="inline" data-confirm="Hapus transaksi {{ $s->no_nota }} dan kembalikan stok jual?">
-                                            @csrf @method('DELETE')
-                                            <button type="submit" title="Hapus Transaksi" aria-label="Hapus Transaksi"
-                                                    class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer">
-                                                <x-action-icon name="delete" />
-                                            </button>
-                                        </form>
-                                    @endif
+                                    <x-action-menu width="w-56">
+                                        <button type="button" @click='$dispatch("open-sale-proof-modal", @json($saleProofPayload))'
+                                                class="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-amber-50 text-amber-800 font-semibold cursor-pointer">
+                                            <span class="flex items-center gap-2"><span>📎</span> Bukti Aplikasi Luar</span>
+                                            @if(count($proofFilesList) > 0)
+                                                <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">{{ count($proofFilesList) }}/5</span>
+                                            @endif
+                                        </button>
+                                        <a href="{{ $directWaUrl }}" target="_blank" rel="noopener"
+                                           class="w-full px-3 py-2 flex items-center gap-2 hover:bg-emerald-50 text-emerald-700 font-semibold">
+                                            <span>💬</span> Kirim Struk WA
+                                        </a>
+                                        @if(kdkmp_can('penjualan', 'can_delete'))
+                                            <div class="my-1 border-t border-slate-100"></div>
+                                            <form action="{{ route('penjualan.destroy', $s) }}" method="POST" data-confirm="Hapus transaksi {{ $s->no_nota }} dan kembalikan stok jual?">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" class="w-full px-3 py-2 flex items-center gap-2 hover:bg-rose-50 text-rose-600 font-semibold cursor-pointer">
+                                                    <span>🗑️</span> Hapus Transaksi
+                                                </button>
+                                            </form>
+                                        @endif
+                                    </x-action-menu>
                                 </div>
                             </td>
                         </tr>
@@ -733,6 +754,8 @@
             </table>
         </div>
         {{ $sales->links('vendor.pagination.simkopdes') }}
+            </div>
+        </div>
     </div>
 
     <!-- Modal Detail Transaksi Penjualan & Pupuk e-RDKK -->

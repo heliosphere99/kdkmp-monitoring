@@ -6,27 +6,40 @@ use App\Models\User;
 use App\Models\UserSession;
 use App\Services\DynamicConfigService;
 use App\Services\SessionMonitorService;
+use App\Services\TurnstileService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Throwable;
 
 class AuthController extends Controller
 {
-    public function showLogin()
+    public function showLogin(TurnstileService $turnstile)
     {
         if (Auth::check()) {
             return redirect()->route('dashboard');
         }
 
-        return view('auth.login');
+        return view('auth.login', [
+            'turnstileActive' => $turnstile->isActive(),
+            'turnstileSiteKey' => $turnstile->getSiteKey(),
+            'turnstileTheme' => $turnstile->getTheme(),
+        ]);
     }
 
-    public function login(Request $request, SessionMonitorService $monitor)
+    public function login(Request $request, SessionMonitorService $monitor, TurnstileService $turnstile)
     {
+        // Lapis 1: Honeypot anti-bot (tolak sebelum memanggil Cloudflare / mengecek password)
+        if (trim((string) $request->input('website_url_hp', '')) !== '') {
+            return back()
+                ->withInput($request->only('login', 'remember'))
+                ->with('error', 'Permintaan masuk tidak dapat diproses. Silakan coba kembali.');
+        }
+
         $credentials = $request->validate([
             'login' => 'required|string|max:120',
             'password' => 'required|string',
@@ -35,10 +48,53 @@ class AuthController extends Controller
             'password.required' => 'Kata sandi wajib diisi.',
         ]);
 
+        $ip = (string) ($request->ip() ?: '0.0.0.0');
+        $loginKeyRaw = mb_strtolower(trim($credentials['login']));
+
+        // Lapis 2: Rate Limiter berlapis dinamis (Username+IP & IP)
+        $rl = $turnstile->rateLimitConfig();
+        $accountKey = 'login-fail:acc:'.sha1($loginKeyRaw.'|'.$ip);
+        $ipKey = 'login-fail:ip:'.sha1($ip);
+        $decaySeconds = $rl['decay_minutes'] * 60;
+
+        if ($rl['enabled']) {
+            if (RateLimiter::tooManyAttempts($ipKey, $rl['max_ip'])) {
+                $wait = RateLimiter::availableIn($ipKey);
+
+                return back()
+                    ->withInput($request->only('login', 'remember'))
+                    ->with('error', "Terlalu banyak percobaan masuk dari jaringan ini. Silakan coba lagi dalam {$wait} detik.");
+            }
+
+            if (RateLimiter::tooManyAttempts($accountKey, $rl['max_user'])) {
+                $wait = RateLimiter::availableIn($accountKey);
+
+                return back()
+                    ->withInput($request->only('login', 'remember'))
+                    ->with('error', "Terlalu banyak percobaan masuk gagal. Silakan tunggu {$wait} detik sebelum mencoba kembali.");
+            }
+        }
+
+        // Lapis 3: Cloudflare Turnstile ketat (auto-bypass jika OFF atau key kosong)
+        if ($turnstile->isActive()) {
+            $token = (string) $request->input('cf-turnstile-response', '');
+            $verify = $turnstile->verifyToken($token, $ip, $request->getHost());
+            if (! $verify['ok']) {
+                return back()
+                    ->withInput($request->only('login', 'remember'))
+                    ->with('error', $verify['message']);
+            }
+        }
+
         $loginField = filter_var($credentials['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
         $user = User::where($loginField, $credentials['login'])->first();
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            if ($rl['enabled']) {
+                RateLimiter::hit($accountKey, $decaySeconds);
+                RateLimiter::hit($ipKey, $decaySeconds);
+            }
+
             return back()
                 ->withInput($request->only('login', 'remember'))
                 ->with('error', 'Email/Username atau kata sandi salah.');
@@ -49,6 +105,8 @@ class AuthController extends Controller
                 ->withInput($request->only('login'))
                 ->with('error', 'Akun Anda berstatus non-aktif. Hubungi Manajer Gerai.');
         }
+
+        RateLimiter::clear($accountKey);
 
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
@@ -145,7 +203,10 @@ class AuthController extends Controller
             return back()->with('error', 'Pengguna tidak ditemukan.');
         }
 
-        $user->update(['password' => Hash::make($request->password)]);
+        $user->forceFill([
+            'password' => Hash::make($request->password),
+            'remember_token' => Str::random(60),
+        ])->save();
         DB::table('password_reset_tokens')->where('email', $request->email)->delete();
 
         return redirect()->route('login')->with('success', 'Kata sandi berhasil diperbarui. Silakan masuk.');

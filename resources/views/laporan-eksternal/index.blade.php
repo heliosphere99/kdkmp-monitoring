@@ -195,7 +195,7 @@
                             @endif
                         </td>
                         <td class="px-3.5 py-3 text-center whitespace-nowrap">
-                            <div class="inline-flex items-center justify-center gap-1.5">
+                            <div class="inline-flex items-center justify-center gap-1">
                                 <a
                                     href="{{ $rep->url }}"
                                     target="_blank"
@@ -227,23 +227,22 @@
                                     </button>
                                 @endif
                                 @if(kdkmp_can('laporan_eksternal', 'can_delete'))
-                                    <form
-                                        action="{{ route('laporan-eksternal.destroy', $rep) }}"
-                                        method="POST"
-                                        onsubmit="return confirm('Hapus link laporan eksternal ini?')"
-                                        class="inline"
-                                    >
-                                        @csrf
-                                        @method('DELETE')
-                                        <button
-                                            type="submit"
-                                            title="Hapus Laporan Eksternal"
-                                            aria-label="Hapus"
-                                            class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"
+                                    <x-action-menu width="w-48">
+                                        <form
+                                            action="{{ route('laporan-eksternal.destroy', $rep) }}"
+                                            method="POST"
+                                            onsubmit="return confirm('Hapus link laporan eksternal ini?')"
                                         >
-                                            <x-action-icon name="delete" />
-                                        </button>
-                                    </form>
+                                            @csrf
+                                            @method('DELETE')
+                                            <button
+                                                type="submit"
+                                                class="w-full px-3 py-2 flex items-center gap-2 hover:bg-rose-50 text-rose-600 font-semibold cursor-pointer"
+                                            >
+                                                <span>🗑️</span> Hapus Laporan
+                                            </button>
+                                        </form>
+                                    </x-action-menu>
                                 @endif
                             </div>
                         </td>

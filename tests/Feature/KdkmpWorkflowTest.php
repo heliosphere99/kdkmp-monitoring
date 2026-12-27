@@ -1933,22 +1933,27 @@ class KdkmpWorkflowTest extends TestCase
 
         $this->get(route('rak.display.index'))
             ->assertOk()
-            ->assertSee('Pilih Rak untuk Melihat Denah')
+            ->assertViewHas('rackItems', fn ($items) => $items->count() === 0)
+            ->assertSee('Pilih rak terlebih dahulu untuk melihat dan menata susunan barang di rak display.')
             ->assertSee('Tambah Rak')
-            ->assertSee('Progres SO')
+            ->assertDontSee('Progres SO')
+            ->assertDontSee('Cek Fisik SO')
             ->assertSee('productPaginationPages()')
             ->assertSee('toggleCurrentPageProducts()');
 
-        // Uji filter Select2 + Kartu Info Rak + FEFO + Stok + Kemasan
+        // Uji filter Select2 + Kartu Info Rak + FEFO + Stok + Kemasan (tanpa kolom Cek Fisik SO)
         $this->get(route('rak.display.index', ['rack_id' => $gondola->id, 'side' => 'B', 'level_number' => 2]))
             ->assertOk()
             ->assertViewHas('rackItems', fn ($items) => $items->count() === 1 && $items->first()->product_id === $productA->id)
+            ->assertSee('Posisi')
             ->assertSee('SUSU UHT KOTAK 1L')
             ->assertSee('899123450001')
             ->assertSee('1 Dus = 12 Kotak')
             ->assertSee('19.500')
             ->assertSee('BCH-RAK-EXP')
-            ->assertSee('Lorong tengah deretan kedua dari pintu masuk');
+            ->assertSee('Lorong tengah deretan kedua dari pintu masuk')
+            ->assertDontSee('Cek Fisik SO')
+            ->assertDontSee('Progres SO');
 
         // 4. Uji Print A4 Frontend (logo kop dari Pengaturan, nama Manajer dari SDM, window.print, 3 kolom kosong pulpen) & Excel Export (.xlsx)
         \App\Models\Employee::create([
@@ -1997,8 +2002,8 @@ class KdkmpWorkflowTest extends TestCase
             ->assertOk()
             ->assertViewHas('productLocationsMap', fn ($map) => count($map[$productA->id] ?? []) === 2)
             ->assertSee('2 lokasi rak')
-            ->assertSee('Selisih Total:')
-            ->assertSee('otherLocationsTotal(');
+            ->assertDontSee('Selisih Total:')
+            ->assertDontSee('otherLocationsTotal(');
 
         $this->get(route('rak.display.print'))
             ->assertOk()
@@ -2023,6 +2028,93 @@ class KdkmpWorkflowTest extends TestCase
         }
         @unlink($tmpXlsx);
         $this->assertTrue($foundSumFormula, 'Formula SUM lintas lokasi untuk Total Fisik Display tidak ditemukan di Excel.');
+
+        // 4c. Uji Tab Stock Opname (?tab=stock-opname): tampilkan semua produk aktif termasuk "Belum disusun di rak"
+        $unarrangedProd = \App\Models\Product::create([
+            'sku' => 'SKU-SO-UNARR-01',
+            'barcode' => '089912345009999',
+            'nama' => 'Kecap Manis Botol Belum Rak',
+            'sumber_barang' => 'UMKM',
+            'kategori' => 'Sembako',
+            'unit_id' => $unit->id,
+            'harga_jual' => 12500,
+            'stok_gudang' => 15,
+            'stok_jual' => 8,
+            'is_active' => true,
+        ]);
+
+        $soHtmlResp = $this->get(route('rak.display.index', ['tab' => 'stock-opname']))
+            ->assertOk()
+            ->assertSee('Stock Opname Semua Produk Aktif')
+            ->assertSee('x-data="rackStockOpname()"', false)
+            ->assertSee('SUSU UHT KOTAK 1L')
+            ->assertSee('KECAP MANIS BOTOL BELUM RAK')
+            ->assertSee('Belum disusun di rak')
+            ->assertSee('Gudang: 15');
+
+        // Pastikan TIDAK ada kode JS bocor ke luar tag <script>
+        $soDomOnly = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $soHtmlResp->getContent());
+        $this->assertStringNotContainsString('window.showToast', (string) $soDomOnly);
+        $this->assertStringNotContainsString('class="space-y-4" >', (string) $soDomOnly);
+
+        $this->get(route('rak.display.index', ['tab' => 'stock-opname', 'rack_status' => 'unarranged']))
+            ->assertOk()
+            ->assertSee('KECAP MANIS BOTOL BELUM RAK')
+            ->assertDontSee('SUSU UHT KOTAK 1L');
+
+        // Simpan penyesuaian SO pada produk yang belum disusun di rak (JSON AJAX) -> update stok_jual + log stock_movements
+        $this->postJson(route('rak.display.opname.store', $unarrangedProd), [
+            'stok_fisik' => 11,
+            'catatan' => 'Hasil hitung fisik pagi',
+        ])
+            ->assertOk()
+            ->assertJson([
+                'ok' => true,
+                'product_id' => $unarrangedProd->id,
+                'stok_jual' => 11,
+            ]);
+
+        $unarrangedProd->refresh();
+        $this->assertEquals(11.0, (float) $unarrangedProd->stok_jual);
+        $this->assertEquals(15.0, (float) $unarrangedProd->stok_gudang);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $unarrangedProd->id,
+            'movement_type' => 'stock_opname_rak',
+            'direction' => 'in',
+            'qty_before_jual' => 8,
+            'qty_after_jual' => 11,
+            'description' => 'Hasil hitung fisik pagi',
+        ]);
+
+        // Export PDF A4 Tab Stock Opname (mengikuti filter + Belum disusun di rak + app_version)
+        $this->get(route('rak.display.opname.print', ['rack_status' => 'unarranged']))
+            ->assertOk()
+            ->assertSee('KERTAS KERJA STOCK OPNAME', false)
+            ->assertSee('KECAP MANIS BOTOL BELUM RAK')
+            ->assertSee('Belum disusun di rak')
+            ->assertSee('v'.kdkmp_app_version())
+            ->assertDontSee('SUSU UHT KOTAK 1L');
+
+        // Export XLSX Tab Stock Opname (TYPE_STRING kode barang + formula selisih otomatis)
+        $soExcelResp = $this->get(route('rak.display.opname.excel', ['rack_status' => 'unarranged']));
+        $soExcelResp->assertOk();
+        $tmpSoXlsx = tempnam(sys_get_temp_dir(), 'so_all_').'.xlsx';
+        ob_start();
+        $soExcelResp->sendContent();
+        file_put_contents($tmpSoXlsx, ob_get_clean());
+        $soSheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmpSoXlsx)->getActiveSheet();
+        $foundUnarrRow = null;
+        for ($rr = 5; $rr <= $soSheet->getHighestRow(); $rr++) {
+            if ((string) $soSheet->getCell("C{$rr}")->getValue() === '089912345009999') {
+                $foundUnarrRow = $rr;
+                break;
+            }
+        }
+        $this->assertNotNull($foundUnarrRow, 'Baris produk belum disusun di rak tidak ditemukan di Excel SO.');
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $soSheet->getCell("C{$foundUnarrRow}")->getDataType());
+        $this->assertStringContainsString("H{$foundUnarrRow}-G{$foundUnarrRow}", (string) $soSheet->getCell("I{$foundUnarrRow}")->getValue());
+        $this->assertSame('Belum disusun di rak', (string) $soSheet->getCell("B{$foundUnarrRow}")->getValue());
+        @unlink($tmpSoXlsx);
 
         // 5. Hak Akses Kasir (hanya View & Export, dilarang Create/Edit/Delete rak)
         $this->actingAs($kasir);
@@ -2966,22 +3058,42 @@ class KdkmpWorkflowTest extends TestCase
             ], 200),
         ]);
 
-        // 1. Pengunjung publik tanpa login mengakses Home (/)
+        // 1. Pengunjung publik tanpa login mengakses Home (/) — riwayat terlihat, namun wajib login untuk mengisi
         $this->get(route('home'))
             ->assertOk()
             ->assertSee('Buku Tamu &amp; Kunjungan Operasional', false)
-            ->assertSee('+ Isi Buku Tamu')
+            ->assertSee('Buku Tamu Digital &bull; Wajib Login', false)
+            ->assertSee('Login untuk Isi Buku Tamu')
+            ->assertSee('Silakan login terlebih dahulu untuk mengisi Buku Tamu.')
+            ->assertDontSee('+ Isi Buku Tamu')
+            ->assertDontSee(route('buku-tamu.store'), false)
             ->assertDontSee('Cetak / Export Rekap A4')
             ->assertDontSee('Edit Kunjungan');
 
-        // 2. Honeypot anti-spam bot ditolak (422)
+        // 2. Tamu anonim ditolak saat mencoba POST langsung ke /buku-tamu (wajib login)
+        $this->post(route('buku-tamu.store'), [
+            'guest_name' => 'Tamu Tanpa Login',
+            'purpose' => 'Coba bypass login',
+        ])->assertRedirect(route('login'));
+        $this->assertDatabaseMissing('guest_books', ['guest_name' => 'Tamu Tanpa Login']);
+
+        // 3. Login sebagai Manajer sebelum mengisi Buku Tamu
+        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_guestbook']);
+        $this->actingAs($manager);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('+ Isi Buku Tamu')
+            ->assertSee('Cetak / Export Rekap A4');
+
+        // Honeypot anti-spam bot tetap ditolak (422)
         $this->post(route('buku-tamu.store'), [
             'website_hp' => 'http://spam-bot.invalid',
             'guest_name' => 'Bot Spam',
             'purpose' => 'Spam link',
         ])->assertStatus(422);
 
-        // 3. Pengunjung publik mengisi buku tamu + lampiran foto canvas (tanpa login)
+        // Pengisian buku tamu + lampiran foto canvas oleh pengguna login
         $tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
         $this->post(route('buku-tamu.store'), [
             'visit_date' => '2026-12-07',
@@ -2997,7 +3109,7 @@ class KdkmpWorkflowTest extends TestCase
             ->assertSessionHas('success');
 
         $guest = \App\Models\GuestBook::where('guest_name', 'Kapten Inf. Santoso')->firstOrFail();
-        $this->assertNull($guest->created_by);
+        $this->assertEquals($manager->id, $guest->created_by);
         $this->assertEquals(45200, $guest->total_photo_size);
         $this->assertEquals('tg-gb-full-001', $guest->photos[0]['file_id'] ?? null);
         $this->assertEquals(8811, $guest->photos[0]['message_id'] ?? null);
@@ -3008,7 +3120,8 @@ class KdkmpWorkflowTest extends TestCase
                 && str_contains((string) $req->body(), 'Kapten Inf. Santoso');
         });
 
-        // 4. Proxy foto buku tamu dapat diakses publik (tanpa login) & tampil di tabel Home dengan filter pencarian
+        // 4. Logout — riwayat & proxy foto tetap dapat dilihat, namun aksi Edit/Hapus/Cetak/Tambah ditolak (redirect ke login)
+        auth()->logout();
         $this->get(route('home', ['q' => 'Kodim']))
             ->assertOk()
             ->assertSee('Kapten Inf. Santoso')
@@ -3024,7 +3137,6 @@ class KdkmpWorkflowTest extends TestCase
         $this->get(route('buku-tamu.print'))->assertRedirect(route('login'));
 
         // 6. Pengguna login (Manajer) bisa melihat tombol Edit/Hapus/Cetak A4, edit, cetak, dan hapus (termasuk deleteMessage Telegram)
-        $manager = User::factory()->create(['role_jabatan' => 'Manajer', 'username' => 'mgr_guestbook']);
         $this->actingAs($manager);
 
         $this->get(route('home'))
@@ -5918,7 +6030,16 @@ TXT;
             ->assertSee('Edit / Koreksi Penjualan')
             ->assertSee('Orphan-Safe Bulk Delete')
             ->assertSee('Integrasi Google Gemini AI')
+            ->assertSee('Cara Daftar Akun, Dapatkan API Key &amp; Setting Cloudflare Turnstile', false)
+            ->assertSee('https://dash.cloudflare.com/sign-up', false)
+            ->assertSee('turnstile_enabled')
+            ->assertSee('app_settings')
             ->assertSee('SARPRAS, Utilitas, BBM Kendaraan &amp; Verval Kemenkop', false)
+            ->assertSee('Peta Alur &amp; Relasi Antar-Modul', false)
+            ->assertSee('agrinas_bank_accounts')
+            ->assertSee('/bukti-setoran-agrinas/{token}')
+            ->assertSee('Buku Tamu Wajib Login')
+            ->assertSee('stok_jual &gt; 0 OR stok_gudang &gt; 0', false)
             ->assertSee('Checklist Harian Anti-Selisih')
             ->assertSee('1440 × 480 px')
             ->assertSee('1280 × 720 px')
@@ -5932,7 +6053,14 @@ TXT;
             ->assertSee('BUKU PANDUAN &amp; SOP PENGGUNAAN APLIKASI', false)
             ->assertSee($expectedVersion)
             ->assertSee('Integrasi Google Gemini AI')
+            ->assertSee('Cara Daftar Akun, Dapatkan API Key &amp; Setting Cloudflare Turnstile', false)
+            ->assertSee('https://dash.cloudflare.com/sign-up', false)
+            ->assertSee('turnstile_enabled')
+            ->assertSee('app_settings')
             ->assertSee('SARPRAS, Utilitas, BBM Kendaraan &amp; Verval Kemenkop', false)
+            ->assertSee('Peta Alur &amp; Relasi Antar-Modul', false)
+            ->assertSee('agrinas_bank_accounts')
+            ->assertSee('Buku Tamu Wajib Login')
             ->assertSee('Standar Ukuran &amp; Rasio Foto Portal Publik', false)
             ->assertSee('1440 × 480 px')
             ->assertSee('Rp 45.000')
@@ -6477,12 +6605,29 @@ TXT;
             'sku' => 'PRD-PUB-02',
             'nama' => 'Gula Pasir 1 Kg',
             'sumber_barang' => 'AGRINAS',
-            'kategori' => 'Sembako',
+            'kategori' => 'Kategori Kosong',
             'is_subsidi' => false,
             'unit_id' => $unitPcs->id,
             'harga_jual' => 17500,
             'stok_gudang' => 0,
             'stok_jual' => 0,
+            'stok_kritis' => 5,
+            'photos' => [],
+            'is_active' => true,
+        ]);
+
+        // Produk Non-Subsidi dengan stok_jual minus (-5) tetapi stok_gudang masih > 0 (3)
+        // Wajib tetap tampil dan tidak keliru berlabel "Habis" (badge pakai max(0, stok_jual) + max(0, stok_gudang))
+        \App\Models\Product::create([
+            'sku' => 'PRD-PUB-03',
+            'nama' => 'Minyak Goreng 1 Liter',
+            'sumber_barang' => 'AGRINAS',
+            'kategori' => 'Sembako',
+            'is_subsidi' => false,
+            'unit_id' => $unitPcs->id,
+            'harga_jual' => 16000,
+            'stok_gudang' => 3,
+            'stok_jual' => -5,
             'stok_kritis' => 5,
             'photos' => [],
             'is_active' => true,
@@ -6509,9 +6654,12 @@ TXT;
         $homeResp->assertOk()
             ->assertSee('Banner Promo Sembako')
             ->assertSee('Beras SPHP 5 Kg')
+            ->assertSee('Minyak Goreng 1 Liter')
+            ->assertDontSee('Gula Pasir 1 Kg')
             ->assertSee('test_beras_portal.jpg')
             ->assertSee('>Subsidi<', false)
             ->assertSee('>Non-Subsidi<', false)
+            ->assertDontSee('>Habis<', false)
             ->assertSee('Panduan SHU Anggota 2026')
             ->assertSee('Pak Slamet')
             ->assertDontSee('Buku Tamu')
@@ -6536,28 +6684,33 @@ TXT;
 
         $this->get('/portal/media/karyawan/'.$empHidden->id)->assertStatus(404);
 
-        // Halaman Stok Publik menampilkan Tersedia + tag Subsidi/Non-Subsidi + foto barang jika ada (tanpa angka stok eksak)
+        // Halaman Stok Publik hanya menampilkan barang tersedia (stok_jual > 0 OR stok_gudang > 0) + tag Subsidi/Non-Subsidi + foto (tanpa angka stok eksak)
         $this->get('/stok')
             ->assertOk()
             ->assertSee('Beras SPHP 5 Kg')
+            ->assertSee('Minyak Goreng 1 Liter')
             ->assertSee('test_beras_portal.jpg')
-            ->assertSee('Gula Pasir 1 Kg')
+            ->assertDontSee('Gula Pasir 1 Kg')
+            ->assertDontSee('Kategori Kosong')
             ->assertSee('>Subsidi<', false)
             ->assertSee('>Non-Subsidi<', false)
             ->assertSee('Tersedia')
-            ->assertSee('Habis')
+            ->assertSee('Stok Menipis')
+            ->assertDontSee('>Habis<', false)
             ->assertDontSee('>58<', false)
             ->assertDontSee('47 + 11');
 
         $this->get('/stok?subsidi=subsidi')
             ->assertOk()
             ->assertSee('Beras SPHP 5 Kg')
+            ->assertDontSee('Minyak Goreng 1 Liter')
             ->assertDontSee('Gula Pasir 1 Kg');
 
         $this->get('/stok?subsidi=non_subsidi')
             ->assertOk()
-            ->assertSee('Gula Pasir 1 Kg')
-            ->assertDontSee('Beras SPHP 5 Kg');
+            ->assertSee('Minyak Goreng 1 Liter')
+            ->assertDontSee('Beras SPHP 5 Kg')
+            ->assertDontSee('Gula Pasir 1 Kg');
 
         // Halaman Infografis & Lightbox Zoom
         $this->get('/infografis')
@@ -6569,8 +6722,9 @@ TXT;
             ->assertSee('@click.stop', false)
             ->assertSee('Perbesar', false);
 
-        // Buku Tamu: guest redirect ke /login dan menu tidak muncul; setelah login baru muncul
+        // Buku Tamu: guest redirect ke /login (GET maupun POST) dan menu tidak muncul; setelah login baru muncul
         $this->get('/buku-tamu')->assertRedirect(route('login'));
+        $this->post(route('buku-tamu.store'), ['guest_name' => 'Anon', 'purpose' => 'Test'])->assertRedirect(route('login'));
         $this->actingAs($manager)->get('/')->assertOk()->assertSee('Buku Tamu');
         $this->actingAs($manager)->get('/buku-tamu')->assertOk()->assertSee('Buku Tamu');
 

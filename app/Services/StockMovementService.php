@@ -893,6 +893,11 @@ class StockMovementService
                 [$dirLabel, $viaLabel, $qtyPrefix] = match ($mv->movement_type) {
                     'transfer_etalase' => ['INTERNAL', 'Transfer Gudang → Etalase POS', '⇄ '],
                     'stok_awal_master' => ['MASUK', 'Stok Awal Master Produk', '+'],
+                    'stock_opname_rak' => match ($mv->direction) {
+                        'in' => ['MASUK', 'Stock Opname Rak / Display (+)', '+'],
+                        'out' => ['KELUAR', 'Stock Opname Rak / Display (-)', '-'],
+                        default => ['INTERNAL', 'Stock Opname Rak / Display (Cocok)', '⇄ '],
+                    },
                     default => match ($mv->direction) {
                         'in' => ['MASUK', 'Koreksi Stok Masuk (Master Produk)', '+'],
                         'out' => ['KELUAR', 'Koreksi Stok Keluar (Master Produk)', '-'],

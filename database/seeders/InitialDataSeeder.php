@@ -196,6 +196,15 @@ class InitialDataSeeder extends Seeder
             ]
         );
         WaTemplate::firstOrCreate(
+            ['kode' => 'setoran-agrinas-link-publik'],
+            [
+                'nama' => 'Bagikan Link Publik Bukti Setoran Agrinas',
+                'kategori' => 'setoran_agrinas',
+                'isi_template' => "*BUKTI SETORAN PENJUALAN AGRINAS*\n{NAMA_KDKMP}\n\nNo. Setoran: *{NOMOR_SETORAN}*\nTanggal Setoran: {TANGGAL_SETORAN}\nAcuan Shift / Hari: {SHIFT_INFO}\nRekening Tujuan: {BANK_TUJUAN}\nNominal Penjualan: *{NOMINAL_PENJUALAN}*\nStatus Rekonsiliasi AI: {STATUS_REKONSILIASI_AI}\nLampiran Dokumen: {JUMLAH_LAMPIRAN}\n\nSilakan buka bukti lengkap (Struk Close Shift, SS Transfer & PDF A4) melalui tautan resmi berikut:\n{LINK_PUBLIK}\n\n⏳ {MASA_BERLAKU_LINK}\n— Dikirim melalui {APLIKASI_BRANDING}",
+                'is_active' => true,
+            ]
+        );
+        WaTemplate::firstOrCreate(
             ['kode' => 'stb-babinsa'],
             [
                 'nama' => 'Laporan Droping ke Babinsa / Pendamping',

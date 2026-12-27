@@ -965,6 +965,7 @@ window.showGeminiQuotaExhaustedModal = function (exhaustedUntilIso, customMessag
                 window.history.replaceState(null, '', urlString);
             }
             syncExportLinks(root, urlString);
+            window.dispatchEvent(new CustomEvent('kdkmp-ajax-swapped', { detail: { url: urlString, root } }));
 
             if (scrollTop) {
                 const tbl = root.querySelector('[data-kdkmp-ajax-swap="table"]');
@@ -997,7 +998,7 @@ window.showGeminiQuotaExhaustedModal = function (exhaustedUntilIso, customMessag
 
     document.addEventListener('change', (e) => {
         const el = e.target;
-        if (!el || el.tagName !== 'SELECT') return;
+        if (!el || (el.tagName !== 'SELECT' && !(el.tagName === 'INPUT' && el.type === 'date'))) return;
         const form = el.closest('form[data-kdkmp-ajax-filter]');
         if (!form) return;
         submitFilter(form);
@@ -1077,8 +1078,16 @@ window.showGeminiQuotaExhaustedModal = function (exhaustedUntilIso, customMessag
             if (form && root) {
                 e.preventDefault();
                 clearTimeout(searchTimer);
-                form.querySelectorAll('input[name="q"]').forEach((i) => { i.value = ''; });
-                form.querySelectorAll('select').forEach((s) => { s.value = ''; });
+                form.querySelectorAll('input[name="q"], input[type="date"]').forEach((i) => { i.value = ''; });
+                form.querySelectorAll('select').forEach((s) => {
+                    if (s.dataset.defaultValue !== undefined) {
+                        s.value = s.dataset.defaultValue;
+                    } else if (Array.from(s.options).some((opt) => opt.value === '')) {
+                        s.value = '';
+                    } else if (s.options.length > 0) {
+                        s.selectedIndex = 0;
+                    }
+                });
                 window.dispatchEvent(new CustomEvent('kdkmp-daterange-set', {
                     detail: { form, start: resetLink.dataset.resetStart || '', end: resetLink.dataset.resetEnd || '' },
                 }));
@@ -1087,11 +1096,12 @@ window.showGeminiQuotaExhaustedModal = function (exhaustedUntilIso, customMessag
             }
         }
 
-        const pageLink = e.target.closest('[data-kdkmp-ajax-root] [data-kdkmp-ajax-swap="table"] nav a[href]');
-        if (pageLink) {
-            const root = pageLink.closest('[data-kdkmp-ajax-root]');
+        const pageOrSortLink = e.target.closest('[data-kdkmp-ajax-root] [data-kdkmp-ajax-swap] nav a[href], [data-kdkmp-ajax-root] [data-kdkmp-ajax-swap] a[href*="sort="]');
+        if (pageOrSortLink) {
+            const root = pageOrSortLink.closest('[data-kdkmp-ajax-root]');
+            const isPager = Boolean(pageOrSortLink.closest('nav'));
             e.preventDefault();
-            fetchAndSwap(root, pageLink.href, { pushUrl: true, scrollTop: true });
+            fetchAndSwap(root, pageOrSortLink.href, { pushUrl: true, scrollTop: isPager });
         }
     });
 })();

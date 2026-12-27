@@ -19,6 +19,8 @@ class GuideController extends Controller
             'geraiName' => $geraiName,
             'kabupatenKota' => $kabupatenKota,
             'sections' => $this->guideSections($geraiName),
+            'turnstileGuide' => $this->cloudflareTurnstileGuide(),
+            'moduleRelations' => $this->moduleRelations(),
             'rolePlaybooks' => $this->rolePlaybooks(),
             'dailyChecklist' => $this->dailyAntiDiscrepancyChecklist(),
             'troubleshooting' => $this->troubleshootingItems(),
@@ -43,6 +45,8 @@ class GuideController extends Controller
             'printedDateOnly' => format_tanggal_id_lengkap($nowTz),
             'printedBy' => $request->user()?->name ?? '-',
             'sections' => $this->guideSections($geraiName),
+            'turnstileGuide' => $this->cloudflareTurnstileGuide(),
+            'moduleRelations' => $this->moduleRelations(),
             'rolePlaybooks' => $this->rolePlaybooks(),
             'dailyChecklist' => $this->dailyAntiDiscrepancyChecklist(),
             'troubleshooting' => $this->troubleshootingItems(),
@@ -152,8 +156,8 @@ class GuideController extends Controller
                         'detail' => 'Pada tab Stok di QC & Gudang, lakukan Transfer ke Etalase POS agar saldo Stok Jual bertambah sesuai barang yang dipajang. Pengurangan stok saat penjualan kini bersifat matematis murni (boleh minus sementara bila nota backdate diinput sebelum STB) agar saldo akhir tetap akurat setelah STB masuk, disertai notifikasi info ringan serta tombol Koreksi Stok (ikon timbangan).',
                     ],
                     [
-                        'judul' => 'Langkah 4: Batch Kedaluwarsa (Manual), Rak Display & Riwayat Barang',
-                        'detail' => 'Penyesuaian sisa stok batch kedaluwarsa (qty_sisa) dilakukan secara manual di tab Kedaluwarsa karena penentuan barang dengan tanggal ED mana yang terjual di kasir hanya diketahui secara fisik di rak. Susunan rak dipantau di Manajemen Rak & Display, sedangkan seluruh jejak masuk/keluar tercatat di /riwayat-barang.',
+                        'judul' => 'Langkah 4: Batch Kedaluwarsa (Manual), Rak Display & Stock Opname (/rak/display 2 Tab)',
+                        'detail' => 'Penyesuaian sisa stok batch kedaluwarsa (qty_sisa) dilakukan secara manual di tab Kedaluwarsa. Halaman /rak/display kini memiliki 2 tab: (1) Display (?tab=display) untuk menata susunan barang di rak, denah, multi-lokasi, serta Export PDF A4/XLSX kertas kerja rak; dan (2) Stock Opname (?tab=stock-opname) yang menampilkan SELURUH produk aktif (termasuk barang berlabel "Belum disusun di rak") dengan acuan Stok Sistem = stok_jual (disertai info Gudang), input Stok Fisik + Selisih otomatis, simpan langsung ke products.stok_jual & log permanen stock_movements (tampil di /riwayat-barang), serta Export PDF A4 & XLSX berformula otomatis.',
                     ],
                     [
                         'judul' => 'Langkah 5: Pengalihan Retur ke Stok Jual (/qc-gudang?tab=retur) & Batal Alih',
@@ -164,10 +168,10 @@ class GuideController extends Controller
             [
                 'id' => 'penjualan-agrinas',
                 'no' => '4',
-                'title' => 'Alur Penjualan Harian: Input / Scan Struk AI -> Arsip Bukti -> Setoran Agrinas Harian',
+                'title' => 'Alur Penjualan Harian & Setoran Agrinas (Rekonsiliasi AI 3-Arah)',
                 'badge' => 'ANTI SELISIH KAS',
                 'badge_color' => 'amber',
-                'summary' => 'Pencatatan penjualan langsung terhubung ke Rekap Penjualan harian tanpa wajib Buka/Tutup Shift, mendukung nota backdate, Scan Struk AI, & rekonsiliasi Setoran Agrinas per tanggal transaksi.',
+                'summary' => 'Pencatatan penjualan langsung tanpa wajib Shift, didukung Scan Struk AI, Master Rekening Agrinas (snapshot), upload 2 dokumen utama (maks. 15 MB) + lampiran bebas, AI Rekonsiliasi 3-arah (1 shift = 1 struk), Link Publik, PDF A4, & Template WA.',
                 'route_name' => 'penjualan.index',
                 'route_label' => 'Buka Penjualan & Agrinas',
                 'steps' => [
@@ -181,15 +185,19 @@ class GuideController extends Controller
                     ],
                     [
                         'judul' => '3. Arsip Bukti Aplikasi Luar ke Telegram Cloud (iPubers / Pertamina / QRIS)',
-                        'detail' => 'Lampirkan hingga 5 file (Foto otomatis dikompres <= 2 MB atau PDF maks. 5 MB) saat input nota POS atau susulan lewat tab Riwayat Konsumen (ikon klip/plus/mata). Gunakan filter "Belum Ada Bukti" untuk memastikan seluruh transaksi subsidi punya bukti sah.',
+                        'detail' => 'Lampirkan hingga 5 file pada transaksi penjualan (Foto otomatis dikompres <= 2 MB atau PDF maks. 5 MB) saat input nota POS atau susulan lewat menu aksi ⋮ -> Bukti Aplikasi Luar. Gunakan filter "Belum Ada Bukti" untuk memastikan seluruh transaksi subsidi punya bukti sah.',
                     ],
                     [
                         'judul' => '4. Grafik Analisis Penjualan & Koreksi Nota Bila Ada Selisih',
-                        'detail' => 'Di tab Riwayat Konsumen tersedia 3 mode grafik tren omzet (Agrinas vs UMKM, Warga Desa vs Luar Desa, dan Subsidi vs Non-Subsidi+UMKM). Di tab Penjualan Barang tersedia Top 7 berdasarkan Omzet, Qty, dan Frekuensi Nota. Bila ditemukan selisih input, koreksi nota lewat tombol Edit / Koreksi Penjualan (ikon pensil) atau hapus nota bila ganda.',
+                        'detail' => 'Di tab Riwayat Konsumen tersedia 3 mode grafik tren omzet (Agrinas vs UMKM, Warga Desa vs Luar Desa, dan Subsidi vs Non-Subsidi+UMKM). Di tab Penjualan Barang tersedia Top 7 berdasarkan Omzet, Qty, dan Frekuensi Nota. Bila ditemukan selisih input, koreksi nota lewat tombol Edit / Koreksi Penjualan (ikon pensil) atau hapus nota bila ganda (via menu ⋮).',
                     ],
                     [
-                        'judul' => '5. Setoran Transfer ke Rekening PT. Agrinas Per Tanggal Penjualan & Laporan WA',
-                        'detail' => 'Buka tab Bukti Transfer Rekening Agrinas dan pilih Tanggal Penjualan (DATE(tanggal_transaksi)) langsung dari data penjualan (tidak lagi bergantung pada Tutup Shift). Sistem menghitung otomatis Omzet Agrinas Tunai (Wajib Setor), Non-Tunai, Sudah Disetor, & Kurang Setor hari itu, lalu kirim laporan lengkap via tombol Kirim Laporan WA.',
+                        'judul' => '5. Master Rekening Agrinas & Upload 2 Dokumen Utama (Maks. 15 MB) + Lampiran Bebas',
+                        'detail' => 'Di /penjualan?tab=setoran-agrinas, kelola rekening tujuan resmi lewat tombol "🏦 Kelola Rekening" (CRUD AJAX tabel agrinas_bank_accounts dengan fitur Default & Aktif/Nonaktif). Saat mencatat setoran, sistem menyimpan snapshot bank, nomor rekening (teks murni agar angka 0 di depan terjaga), dan atas nama ke transaksi agrinas_transfers. Unggah 2 dokumen utama terpisah (1. struk_close_shift & 2. bukti_transfer — PDF/JPG/PNG/WEBP maks. 15 MB/file via multipart/form-data) serta lampiran pelengkap bebas (extra_attachments[], tanpa batas 5 foto, maks. 15 MB/file).',
+                    ],
+                    [
+                        'judul' => '6. AI Rekonsiliasi 3-Arah (1 Shift = 1 Struk), Validasi Wajib, Link Publik, PDF A4 & WA',
+                        'detail' => 'Klik tombol Analisis AI untuk membandingkan 3 arah (Struk Close Shift vs SS Bukti Transfer vs Penjualan DB). Aturan wajib: 1 shift = 1 struk, target kanal modular default "tunai" (agrinas_reconcile_channels), dan DILARANG memakai "Total Kas" (karena sudah termasuk Saldo awal). Jika terdeteksi Selisih != 0 muncul peringatan keras (hard warning). Petugas wajib mencentang checkbox validasi user sebelum menyimpan. Setelah tersimpan, akses PDF A4 Bukti Setoran, Link Publik UUID (/bukti-setoran-agrinas/{token}), dan Kirim WA (template kategori setoran_agrinas di /pengaturan?tab=wa) dari tombol aksi & menu ⋮.',
                     ],
                 ],
             ],
@@ -236,8 +244,8 @@ class GuideController extends Controller
                         'detail' => 'Menyajikan laporan Keuangan & SHU, Peringkat Konsumen, Sebaran Barang Subsidi (termasuk grafik harian/bulanan & verifikasi Warga Desa per RT/RW), Pupuk e-RDKK, Stok & Expired, serta Rekap SDM, lengkap dengan Preview Cetak A4 dan Export Excel.',
                     ],
                     [
-                        'judul' => 'Kontrol Keamanan, Audit Log, Backup SQL & Reset Data Manajer',
-                        'detail' => 'Manajer mengatur Matriks Hak Akses (dengan centang/hapus per kolom, termasuk modul SARPRAS & Utilitas), memantau Log Aktivitas & status Online/IP/ISP seluruh user + cetak PDF, rotasi 10 Backup SQL ke Telegram, Update App via ZIP (mengatur versi aplikasi dinamis), serta Reset Data Safety Lock (Kartu 1 Fresh menghapus transaksi & master termasuk aset/akun utilitas sambil mempertahankan kategori SARPRAS; Kartu 2 Reset Transaksi hanya menghapus log kejadian/utilitas/BBM tanpa menghapus master aset & akun utilitas). Seluruh pesan error sistem disanitasi oleh SecuritySanitizer, input rahasia termasker, dan rute sensitif dilindungi rate limiter & public/.htaccess.',
+                        'judul' => 'Kontrol Keamanan, Audit Log, Backup SQL/JSON, Storage Diagnostic & Reset Data Manajer',
+                        'detail' => 'Manajer mengatur Matriks Hak Akses (dengan centang/hapus per kolom, termasuk modul SARPRAS & Utilitas), memantau Log Aktivitas & status Online/IP/ISP seluruh user + cetak PDF, rotasi 10 Backup SQL ke Telegram, Backup/Restore JSON (JsonBackupRestoreService mencakup agrinas_bank_accounts & agrinas_transfers), Storage Diagnostic (memindai struk_close_shift_doc, bukti_transfer_doc, & extra_attachments), Update App via ZIP, serta Reset Data Safety Lock (Kartu 1 Fresh menghapus transaksi & master termasuk agrinas_bank_accounts, aset & akun utilitas sambil mempertahankan kategori SARPRAS; Kartu 2 Reset Transaksi hanya menghapus transaksi/log termasuk agrinas_transfers tanpa menghapus master rekening Agrinas, aset, & akun utilitas). Seluruh pesan error disanitasi oleh SecuritySanitizer, input rahasia termasker, dan rute sensitif dilindungi rate limiter & public/.htaccess.',
                     ],
                 ],
             ],
@@ -260,12 +268,12 @@ class GuideController extends Controller
                         'detail' => 'Banner Beranda (1440x480 px, rasio 3:1) disimpan di public/uploads/banners/; Sampul Artikel (1280x720 px, 16:9), Infografis/Promo (1200x900 px / 4:3, mendukung zoom modal), Foto Testimoni & Struktur (400x400 px / 1:1), serta Pusat Unduhan (maks. 10 MB) disimpan di Telegram Cloud. Gunakan tombol Draft/Published untuk menerbitkan atau menarik konten seketika.',
                     ],
                     [
-                        'judul' => 'Katalog Stok Publik (/stok), Tag Subsidi, Saklar On/Off & Urutan SDM (/tentang)',
-                        'detail' => 'Halaman /stok menampilkan foto barang (bila ada), harga jual, tag Subsidi / Non-Subsidi, dan badge ketersediaan saja (Tersedia, Stok Menipis, Habis dari gabungan stok jual + gudang) tanpa angka stok eksak; menu /stok dapat dimatikan sewaktu-waktu lewat saklar di /master maupun Portal & Beranda. Halaman /tentang membaca polygon GeoJSON, menjaga kerahasiaan NIB/NPWP, dan menampilkan Pengawas, Pengurus, serta Karyawan SDM sesuai urutan tampil yang diatur di /portal/tentang-struktur.',
+                        'judul' => 'Katalog Stok Publik (/stok), Filter Barang Tersedia, Tag Subsidi & Urutan SDM (/tentang)',
+                        'detail' => 'Halaman /stok, dropdown kategori, serta pratinjau stok di Beranda Portal (/) HANYA menampilkan barang aktif yang masih tersedia (stok_jual > 0 OR stok_gudang > 0); produk kosong (0/minus/NULL) otomatis disembunyikan tanpa memengaruhi tampilan inventaris internal admin. Badge ketersediaan (Tersedia / Stok Menipis) dihitung aman menggunakan max(stok_jual, 0) + max(stok_gudang, 0) sehingga barang dengan stok_jual minus tetapi stok_gudang > 0 tidak keliru berlabel Habis, tanpa membocorkan angka stok eksak. Menu /stok dapat dimatikan lewat saklar di /master maupun Portal & Beranda. Halaman /tentang membaca polygon GeoJSON, menjaga kerahasiaan NIB/NPWP, dan menampilkan Pengawas, Pengurus, serta Karyawan SDM sesuai urutan di /portal/tentang-struktur.',
                     ],
                     [
-                        'judul' => 'Buku Tamu (Login) & Kritik Saran Anti-DDoS 5 Lapis',
-                        'detail' => 'Saat Portal Publik ON, menu Buku Tamu (/buku-tamu) hanya muncul setelah pengguna login. Form Kritik & Saran untuk masyarakat di Beranda dilindungi Rate Limiter (maks. 2/10 menit & 5/hari per IP), Honeypot, Time-Trap >= 3 detik, Captcha Matematika Session, serta sanitasi input; pesan baru tampil di sub-menu Kritik & Saran Masuk lengkap dengan badge belum dibaca.',
+                        'judul' => 'Buku Tamu Wajib Login (Public ON & OFF) & Kritik Saran Anti-DDoS 5 Lapis',
+                        'detail' => 'Pengisian & submit Buku Tamu (POST /buku-tamu) WAJIB LOGIN (middleware auth + throttle:10,1) baik ketika Portal Publik ON maupun OFF. Saat Public OFF, riwayat kunjungan di / tetap dapat dilihat umum namun tombol "+ Isi Buku Tamu" dan modal form diganti tautan "Login untuk Isi Buku Tamu". Saat Public ON, menu & halaman /buku-tamu hanya tampil setelah login. Form Kritik & Saran di Beranda dilindungi Rate Limiter (maks. 2/10 menit & 5/hari per IP), Honeypot, Time-Trap >= 3 detik, Captcha Matematika Session, serta sanitasi input; pesan masuk tampil di sub-menu Kritik & Saran Masuk.',
                     ],
                 ],
             ],
@@ -290,6 +298,10 @@ class GuideController extends Controller
                     [
                         'judul' => 'Scan Foto Struk Penjualan & Scan KTP/KK + Auto-Cross Check Wilayah Desa',
                         'detail' => 'Pada form Penjualan tersedia tombol "🧾 Isi Otomatis dari Foto Struk (AI)", dan pada Konsumen, Quick Customer POS, Antrean Scan, UMKM, serta SDM tersedia Scan KTP/KK AI yang membandingkan otomatis kelurahan/desa & kecamatan KTP terhadap identitas gerai di Pengaturan untuk memilih status Warga Desa vs Luar Desa. Seluruh foto sementara (temp_ai) otomatis dihapus permanen dari disk server setelah dibaca AI.',
+                    ],
+                    [
+                        'judul' => 'AI Rekonsiliasi 3-Arah Setoran Agrinas (PDF / Gambar Maks. 15 MB)',
+                        'detail' => 'GeminiAiService kini mendukung dokumen application/pdf (inlineData) maupun gambar terkompresi untuk membaca Struk Close Shift & SS Bukti Transfer di /penjualan?tab=setoran-agrinas. Aturan inti: 1 shift = 1 struk, target kanal modular default "tunai" (bukan Total Kas karena sudah termasuk Saldo awal), dan menampilkan peringatan keras bila terjadi selisih nominal atau rekening sebelum petugas mencentang validasi.',
                     ],
                 ],
             ],
@@ -320,10 +332,170 @@ class GuideController extends Controller
                         'detail' => 'Arsip serah terima fisik multi-barang khusus aset yang sudah terdaftar di Tab 1 — tidak mengubah qty maupun kondisi di Buku Induk Aset. Filter tanggal default menampilkan bulan berjalan (pilih Semua Waktu bila ingin seluruh riwayat). Fitur utama: info gerai read-only, hari otomatis dari tanggal + jam WIB, pilihan Penerimaan (Droping Masuk) / Pengambilan, nomor WA kurir & penerima tersimpan sebagai teks murni (angka 0 di depan terjaga), pemilihan barang via Select2 dengan anti-duplikat (kendaraan multi-plat dibedakan per plat), upload maks. 5 foto ke Telegram Cloud, serta status QC "Belum di-QC" yang dapat diperbarui ke "Sudah di-QC" langsung lewat tombol "Update QC" pada form Edit yang sama (wajib menentukan kondisi akhir tiap barang + tanggal/jam WIB & pemeriksa). Tersedia cetak PDF A4, Link Publik UUID (/bukti-penerimaan-sarpras/{token}), dan Share WA dengan template kategori BAST SARPRAS (termasuk variabel {STATUS_QC}, {NO_BAST}, {DAFTAR_BARANG}, {LINK_PUBLIK}).',
                     ],
                     [
-                        'judul' => 'Standar UI/UX Tabel Modern: DateRangePicker Seragam, Live Search & AJAX Tanpa Reload',
-                        'detail' => 'Seluruh tab /sarpras, /surat, /log-aktivitas, /analisis-tiktok, dan /pengaturan?tab=wa memakai DateRangePicker seragam (Hari Ini, 7 Hari Terakhir, Bulan Ini, Bulan Lalu, Semua Waktu), Live Search debounce dengan overlay indikator "Memuat data..." (AbortController anti-tabrakan ketikan), serta tambah/edit/hapus modal AJAX tanpa me-reset nomor halaman atau filter aktif.',
+                        'judul' => 'Standar UI/UX Tabel Modern: DateRangePicker, Live Search, AJAX & Menu Aksi Ringkas (⋮)',
+                        'detail' => 'Seluruh tab /sarpras, /surat, /log-aktivitas, /analisis-tiktok, dan /pengaturan?tab=wa memakai DateRangePicker seragam (Hari Ini, 7 Hari Terakhir, Bulan Ini, Bulan Lalu, Semua Waktu), Live Search debounce dengan overlay indikator "Memuat data...", serta modal AJAX tanpa me-reset nomor halaman atau filter aktif. Selain itu, seluruh tabel dengan lebih dari 3 aksi kini diseragamkan menampilkan maksimal 3 tombol utama dan menempatkan aksi sekunder (Link Publik, WA, Bukti Luar, Riwayat, Hapus, dll.) di dalam menu 3 titik (⋮) agar kolom aksi tetap rapi di Desktop & Mobile.',
                     ],
                 ],
+            ],
+        ];
+    }
+
+    /**
+     * Panduan langkah demi langkah akun Cloudflare & Turnstile (masing-masing manajer).
+     *
+     * @return array<string, mixed>
+     */
+    private function cloudflareTurnstileGuide(): array
+    {
+        return [
+            'id' => 'cloudflare-turnstile',
+            'title' => 'Cara Daftar Akun, Dapatkan API Key & Setting Cloudflare Turnstile',
+            'badge' => 'KEAMANAN & ANTI-BOT',
+            'summary' => 'Panduan langkah demi langkah bagi masing-masing Manajer untuk membuat akun Cloudflare gratis sendiri, mengambil Site Key & Secret Key, lalu mengaktifkan perlindungan login Cloudflare Turnstile di aplikasi.',
+            'groups' => [
+                [
+                    'no' => '1',
+                    'judul' => 'Persiapan Akun (Masing-masing Manajer)',
+                    'tipe' => 'steps',
+                    'items' => [
+                        [
+                            'label' => 'Daftar Akun Gratis',
+                            'text' => 'Buka halaman pendaftaran resmi Cloudflare dan daftar akun gratis menggunakan email masing-masing manajer (tidak perlu membeli domain baru atau memindahkan DNS/hosting ke Cloudflare).',
+                            'link_url' => 'https://dash.cloudflare.com/sign-up',
+                            'link_label' => 'https://dash.cloudflare.com/sign-up',
+                        ],
+                        [
+                            'label' => 'Verifikasi & Login',
+                            'text' => 'Verifikasi email yang dikirim Cloudflare, lalu login ke dashboard Cloudflare.',
+                        ],
+                    ],
+                ],
+                [
+                    'no' => '2',
+                    'judul' => 'Membuat Widget & Mendapatkan API Key (Site Key & Secret Key)',
+                    'tipe' => 'steps',
+                    'items' => [
+                        [
+                            'label' => 'Menu Turnstile',
+                            'text' => 'Di menu samping kiri dashboard Cloudflare, pilih Turnstile -> klik Add widget / Add site.',
+                        ],
+                        [
+                            'label' => 'Widget Name',
+                            'text' => 'Isi Widget name sesuai identitas gerai (mis. Login KDKMP - Nama Gerai).',
+                        ],
+                        [
+                            'label' => 'Hostname Management / Domains',
+                            'text' => 'Tambahkan domain aplikasi (mis. ny-slawi.my.id — tambahkan localhost jika ingin mencoba di komputer lokal).',
+                        ],
+                        [
+                            'label' => 'Widget Mode: Managed',
+                            'text' => 'Pilih Managed (direkomendasikan: otomatis lolos "Success!" untuk browser normal dan hanya memunculkan centang manual bila trafik mencurigakan).',
+                        ],
+                        [
+                            'label' => 'Salin Dua Kunci',
+                            'text' => 'Klik Create, lalu salin dua kunci yang muncul: Site Key (publik) dan Secret Key (rahasia).',
+                        ],
+                    ],
+                ],
+                [
+                    'no' => '3',
+                    'judul' => 'Memasang & Mengaktifkan di Aplikasi (/pengaturan?tab=keamanan)',
+                    'tipe' => 'steps',
+                    'items' => [
+                        [
+                            'label' => 'Buka Tab Keamanan',
+                            'text' => 'Login ke aplikasi sebagai Manajer, buka menu Pengaturan -> tab Keamanan & Anti-Bot (/pengaturan?tab=keamanan).',
+                        ],
+                        [
+                            'label' => 'Tempel Kunci API',
+                            'text' => 'Tempel Site Key dan Secret Key (disimpan terenkripsi; jika dikosongkan saat edit berikutnya, key lama tetap dipertahankan).',
+                        ],
+                        [
+                            'label' => 'Pilih Theme Widget',
+                            'text' => 'Pilih tampilan widget sesuai kebutuhan: Auto / Light / Dark.',
+                        ],
+                        [
+                            'label' => 'Rate Limiter Kustom',
+                            'text' => 'Sesuaikan Rate Limiter kustom bila diperlukan (default: 5 kali per Username + IP, 20 kali per IP, reset 1 menit).',
+                        ],
+                        [
+                            'label' => 'Tes Koneksi',
+                            'text' => 'Klik Tes Koneksi untuk memastikan server hosting dapat terhubung ke endpoint siteverify Cloudflare.',
+                        ],
+                        [
+                            'label' => 'Aktifkan & Simpan',
+                            'text' => 'Aktifkan toggle "Aktifkan Cloudflare Turnstile di Halaman Login" (ON) -> klik Simpan.',
+                        ],
+                    ],
+                ],
+                [
+                    'no' => '4',
+                    'judul' => 'Catatan Penting & Troubleshooting',
+                    'tipe' => 'notes',
+                    'items' => [
+                        [
+                            'label' => 'Toggle OFF (default)',
+                            'text' => 'Login berjalan normal seperti biasa tanpa memanggil API Cloudflare; wizard /install dan .env tidak perlu diubah.',
+                        ],
+                        [
+                            'label' => 'Kenapa langsung Success! tanpa klik centang?',
+                            'text' => 'Normal pada mode Managed untuk browser tepercaya; centang manual baru muncul pada trafik mencurigakan (VPN/proxy/Incognito).',
+                        ],
+                        [
+                            'label' => 'Hubungan dengan "Ingat saya di perangkat ini"',
+                            'text' => 'Selama user mencentang Ingat saya dan tidak logout, browser otomatis login kembali tanpa perlu melewati Turnstile berulang kali.',
+                        ],
+                        [
+                            'label' => 'Jika toggle ON tetapi key kosong',
+                            'text' => 'Sistem otomatis auto-bypass agar manajer tidak terkunci.',
+                        ],
+                        [
+                            'label' => 'Jalur darurat saat server timeout ke Cloudflare',
+                            'text' => 'Ubah nilai turnstile_enabled menjadi \'0\' pada tabel app_settings (lalu bersihkan cache bila perlu).',
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Peta alur relasi antar-modul agar pengguna memahami keterkaitan data & aturan terbaru.
+     *
+     * @return array<int, array<string, string>>
+     */
+    private function moduleRelations(): array
+    {
+        return [
+            [
+                'alur' => 'Penjualan -> Setoran Agrinas -> Rekonsiliasi AI -> Link Publik / WA / PDF A4',
+                'komponen' => '/penjualan?tab=setoran-agrinas, agrinas_bank_accounts, agrinas_transfers, GeminiAiService, /pengaturan?tab=wa',
+                'keterangan' => 'Rekening tujuan diambil dari CRUD Rekening Agrinas (snapshot disimpan di transaksi). 2 dokumen utama (struk_close_shift & bukti_transfer, maks. 15 MB) + lampiran bebas dianalisis AI 3-arah (1 shift = 1 struk, default tunai, tanpa Total Kas). Setelah validasi user, terbit PDF A4, Link Publik /bukti-setoran-agrinas/{token}, & pesan WA kategori setoran_agrinas.',
+            ],
+            [
+                'alur' => 'Backup, Reset Data & Diagnostik Penyimpanan Setoran Agrinas',
+                'komponen' => 'DataResetService, JsonBackupRestoreService, StorageDiagnosticService',
+                'keterangan' => 'Reset Fresh menghapus agrinas_bank_accounts & agrinas_transfers; Reset Transaksi hanya menghapus agrinas_transfers (master rekening tetap aman). Backup/Restore JSON & Storage Diagnostic ikut mencakup dokumen struk_close_shift_doc, bukti_transfer_doc, dan extra_attachments.',
+            ],
+            [
+                'alur' => 'Produk / Stok -> Portal Publik (/stok & Beranda /)',
+                'komponen' => 'products (stok_jual, stok_gudang), PublicPortalController, /stok',
+                'keterangan' => 'Halaman /stok, dropdown kategori, dan pratinjau stok di Beranda Portal hanya menampilkan barang aktif yang masih tersedia (stok_jual > 0 OR stok_gudang > 0). Badge status memakai max(stok_jual, 0) + max(stok_gudang, 0) tanpa angka stok eksak. Inventaris internal admin tidak berubah.',
+            ],
+            [
+                'alur' => 'Autentikasi (auth) -> Buku Tamu (Public ON & Public OFF)',
+                'komponen' => 'routes/web.php, GET /, GET /buku-tamu, POST /buku-tamu',
+                'keterangan' => 'Pengisian & pengiriman Buku Tamu (POST /buku-tamu) selalu wajib login baik saat Public ON maupun OFF (dilengkapi throttle:10,1). Saat Public OFF riwayat kunjungan di / tetap terlihat umum namun tombol & modal isi diganti tautan login; saat Public ON halaman /buku-tamu hanya dibuka setelah login.',
+            ],
+            [
+                'alur' => 'STB -> QC Droping -> Stok Gudang / Etalase -> Retur & Ex-Retur QC',
+                'komponen' => '/stb, /qc-gudang, /bukti-stb/{token}, /bukti-qc/{token}',
+                'keterangan' => 'Barang baik dari QC menambah Stok Gudang & Batch Kedaluwarsa; barang rusak masuk antrean Retur. Barang retur yang dialihkan ke stok jual membuat batch Ex-Retur QC dengan HPP snapshot (non-destruktif) dan bisa Batal Alih selama belum terjual di POS.',
+            ],
+            [
+                'alur' => 'SARPRAS & Utilitas <-> Operasional & Laporan Keuangan',
+                'komponen' => '/sarpras (5 Tab), /operasional, /laporan, /bukti-kejadian/{token}, /bukti-penerimaan-sarpras/{token}',
+                'keterangan' => 'Log Utilitas & BBM berdana Kas Sendiri otomatis membuat/memperbarui baris terkunci "Auto: Utilitas" / "Auto: BBM" di /operasional; Voucher / Bantuan dicatat Rp 0 tanpa memotong saldo kas. BAST SARPRAS (Tab 5) murni arsip tanpa mengubah qty aset.',
             ],
         ];
     }
@@ -405,7 +577,7 @@ class GuideController extends Controller
                 'tugas' => [
                     'Cocokkan harga jual produk di Master Produk dengan aplikasi POS utama sebelum mencatat transaksi penjualan.',
                     'Catat transaksi langsung di menu Penjualan (manual atau via "Isi Otomatis dari Foto Struk (AI)"), isi No. Invoice Agrinas (jika ada), konsumen, & metode bayar. Untuk struk lama (backdate), sesuaikan Tanggal & Jam Transaksi serta edit Harga Satuan bila berbeda dari harga master hari ini.',
-                    'Lampirkan bukti iPubers / Pertamina / QRIS, koreksi selisih lewat Edit / Koreksi Penjualan, & kirim laporan harian via tombol Kirim Laporan WA.',
+                    'Lampirkan bukti iPubers / Pertamina / QRIS lewat menu ⋮ -> Bukti Aplikasi Luar, koreksi selisih lewat Edit / Koreksi Penjualan, & kirim laporan harian via tombol Kirim Laporan WA.',
                 ],
             ],
             [
@@ -440,7 +612,7 @@ class GuideController extends Controller
                 'role' => 'Manajer',
                 'fokus' => 'Pengawasan menyeluruh, verifikasi setoran Agrinas harian, Gemini AI, SARPRAS Verval, keamanan & backup data',
                 'tugas' => [
-                    'Jaga sinkronisasi harga Master Produk, verifikasi Setoran Transfer Agrinas per tanggal penjualan (DATE), & pantau Grafik Bauran Retail vs Subsidi.',
+                    'Jaga sinkronisasi harga Master Produk, kelola Rekening Agrinas (snapshot), verifikasi Setoran Agrinas 3-arah (1 shift = 1 struk, 2 dokumen maks. 15 MB + lampiran bebas, validasi wajib user) beserta Link Publik /bukti-setoran-agrinas/{token}, & pantau Grafik Bauran Retail vs Subsidi.',
                     'Kelola Template Verval Kemenkop 70 Sub-Item di /sarpras?tab=aset, konfigurasi & kuota Gemini AI (/pengaturan/gemini-ai), Template Pesan WA (/pengaturan?tab=wa), Matriks Hak Akses, serta Hapus Massal Aman (Orphan-Safe Bulk Delete).',
                     'Pantau Log Aktivitas & Audit Sesi User (status online, IP, ISP, & cetak PDF ber-Kop), serta pastikan Telegram Cloud aktif untuk arsip foto, link publik STB/QC/Kejadian, & rotasi 10 Backup SQL.',
                 ],
@@ -476,8 +648,8 @@ class GuideController extends Controller
             ],
             [
                 'waktu' => 'Setoran Agrinas Harian',
-                'cek' => 'Buka tab Bukti Transfer Rekening Agrinas, pilih Tanggal Penjualan (DATE) terkait, cek saldo Omzet Tunai Agrinas wajib setor vs Sudah Disetor, lalu unggah bukti transfer bank.',
-                'target' => 'Saldo wajib setor klop',
+                'cek' => 'Buka /penjualan?tab=setoran-agrinas, pastikan Rekening Agrinas aktif, unggah 2 dokumen utama (struk_close_shift & bukti_transfer maks. 15 MB) + lampiran pelengkap bebas, jalankan Analisis AI 3-arah (1 shift = 1 struk, default tunai, bukan Total Kas), centang validasi wajib user, simpan, lalu bagikan Link Publik / PDF A4 / WA.',
+                'target' => 'Selisih Rp 0 & tervalidasi',
             ],
         ];
     }
@@ -527,6 +699,14 @@ class GuideController extends Controller
             [
                 'masalah' => 'Status Berita Acara SARPRAS (?tab=penerimaan) gagal diubah menjadi "Sudah di-QC"',
                 'solusi' => 'Pastikan seluruh baris barang pada Berita Acara sudah diubah kondisi akhirnya (tidak boleh tersisa "Belum di-QC") serta Tanggal/Jam QC dan Nama Pemeriksa QC telah terisi.',
+            ],
+            [
+                'masalah' => 'Tombol Simpan Setoran Agrinas tidak aktif atau muncul peringatan keras (hard warning)',
+                'solusi' => 'Pastikan Rekening Agrinas sudah dipilih, analisis AI tidak sedang berjalan, tidak ada selisih nominal yang belum diselesaikan (Selisih != 0), dan checkbox validasi wajib user sudah dicentang. Ingat aturan 1 shift = 1 struk dan sistem tidak pernah memakai "Total Kas" (sudah termasuk Saldo awal).',
+            ],
+            [
+                'masalah' => 'Barang kosong tidak muncul di /stok atau pengunjung belum login tidak bisa mengisi Buku Tamu',
+                'solusi' => 'Kedua hal tersebut adalah aturan keamanan & tampilan terbaru: halaman publik /stok, dropdown kategori, dan pratinjau Beranda Portal hanya menampilkan barang aktif dengan stok_jual > 0 atau stok_gudang > 0 (inventaris internal admin tetap lengkap). Sementara itu, pengisian Buku Tamu (POST /buku-tamu) wajib login baik saat Public ON maupun Public OFF.',
             ],
             [
                 'masalah' => 'Tombol Scan AI tidak aktif atau muncul peringatan kuota harian Gemini habis',

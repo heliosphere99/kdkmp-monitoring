@@ -374,36 +374,33 @@
                         </td>
                         <td class="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <div class="inline-flex items-center justify-center gap-1">
-                                <template x-if="shareMap['{{ $s->id }}'] && shareMap['{{ $s->id }}'].is_active">
-                                    <button type="button"
-                                            @click="$dispatch('open-stb-share', shareMap['{{ $s->id }}'])"
-                                            :title="'Link Publik Aktif • ' + (shareMap['{{ $s->id }}'].views_count || 0) + ' kali dilihat'"
-                                            class="px-2 h-7 inline-flex items-center gap-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-[#134E5E] text-[10px] font-extrabold transition cursor-pointer">
-                                        👁️ <span x-text="shareMap['{{ $s->id }}'].views_count || 0"></span>
-                                    </button>
-                                </template>
-                                @if(kdkmp_can('stb', 'can_edit'))
-                                    <button type="button"
-                                            @click="$dispatch('open-stb-share', shareMap['{{ $s->id }}'])"
-                                            title="Bagikan Link Publik STB"
-                                            aria-label="Bagikan Link Publik STB"
-                                            class="w-7 h-7 inline-flex items-center justify-center rounded-lg border transition cursor-pointer"
-                                            :class="(shareMap['{{ $s->id }}'] && shareMap['{{ $s->id }}'].is_active) ? 'bg-[#134E5E] border-[#134E5E] text-white' : 'bg-teal-50 border-teal-200 hover:bg-[#134E5E] text-[#134E5E] hover:text-white'">
-                                        🔗
-                                    </button>
-                                @endif
                                 <button type="button" @click='openDetail(@json($stbDetail))' title="Detail STB" aria-label="Detail STB" class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition cursor-pointer"><x-action-icon name="detail" /></button>
-                                <button type="button" @click='openWaModal(@json($waPayload))' title="Kirim Resume WA" aria-label="Kirim Resume WA" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white transition cursor-pointer"><x-action-icon name="wa" /></button>
                                 <a href="{{ route('stb.pdf', $s) }}" target="_blank" title="Cetak PDF A4" aria-label="Cetak PDF A4" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"><x-action-icon name="pdf" /></a>
                                 @if(kdkmp_can('stb', 'can_edit'))
                                     <a href="{{ route('stb.edit', $s) }}" title="Edit STB" aria-label="Edit STB" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#134E5E]/10 hover:bg-[#134E5E] text-[#134E5E] hover:text-white transition"><x-action-icon name="edit" /></a>
                                 @endif
-                                @if($s->qc_status !== 'completed')
-                                    <form action="{{ route('stb.destroy', $s) }}" method="POST" data-confirm="Hapus STB {{ $s->no_stb }}?">
-                                        @csrf @method('DELETE')
-                                        <button type="submit" title="Hapus STB" aria-label="Hapus STB" class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition cursor-pointer"><x-action-icon name="delete" /></button>
-                                    </form>
-                                @endif
+                                <x-action-menu width="w-52">
+                                    @if(kdkmp_can('stb', 'can_edit'))
+                                        <button type="button" @click="$dispatch('open-stb-share', shareMap['{{ $s->id }}'])" class="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-teal-50 text-[#134E5E] font-semibold cursor-pointer">
+                                            <span class="flex items-center gap-2"><span>🔗</span> Bagikan Link Publik</span>
+                                            <template x-if="shareMap['{{ $s->id }}'] && shareMap['{{ $s->id }}'].is_active">
+                                                <span class="px-1.5 py-0.5 rounded bg-teal-100 text-[10px] font-extrabold" x-text="'👁 ' + (shareMap['{{ $s->id }}'].views_count || 0)"></span>
+                                            </template>
+                                        </button>
+                                    @endif
+                                    <button type="button" @click='openWaModal(@json($waPayload))' class="w-full px-3 py-2 flex items-center gap-2 hover:bg-emerald-50 text-emerald-700 font-semibold cursor-pointer">
+                                        <span>💬</span> Kirim Resume WA
+                                    </button>
+                                    @if($s->qc_status !== 'completed')
+                                        <div class="my-1 border-t border-slate-100"></div>
+                                        <form action="{{ route('stb.destroy', $s) }}" method="POST" data-confirm="Hapus STB {{ $s->no_stb }}?">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="w-full px-3 py-2 flex items-center gap-2 hover:bg-rose-50 text-rose-600 font-bold cursor-pointer">
+                                                <span>🗑️</span> Hapus STB
+                                            </button>
+                                        </form>
+                                    @endif
+                                </x-action-menu>
                             </div>
                         </td>
                     </tr>

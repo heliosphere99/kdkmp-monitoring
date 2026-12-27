@@ -634,6 +634,111 @@ class GeminiAiService
     }
 
     /**
+     * Analisis satu atau beberapa dokumen (PDF maupun gambar) menggunakan Gemini inlineData.
+     *
+     * @param  array<int, \Illuminate\Http\UploadedFile>  $files
+     * @return array<string, mixed>
+     */
+    public function analyzeDocumentsWithJsonPrompt(array $files, string $prompt, ?User $actor = null, array $options = []): array
+    {
+        $tempPaths = [];
+        $parts = [['text' => $prompt]];
+
+        try {
+            foreach ($files as $file) {
+                if (! $file instanceof \Illuminate\Http\UploadedFile) {
+                    continue;
+                }
+
+                $real = $file->getRealPath();
+                if (! $real || ! is_file($real)) {
+                    continue;
+                }
+
+                $rawBinary = @file_get_contents($real) ?: null;
+                if (! is_string($rawBinary) || $rawBinary === '') {
+                    continue;
+                }
+
+                $ext = strtolower((string) ($file->getClientOriginalExtension() ?: ''));
+                $mime = strtolower((string) ($file->getMimeType() ?: ''));
+                $isPdf = $ext === 'pdf' || $mime === 'application/pdf';
+
+                if ($isPdf) {
+                    if (strlen($rawBinary) > 15 * 1024 * 1024) {
+                        throw new RuntimeException('Ukuran file PDF melebihi batas 15 MB untuk pemindaian AI.');
+                    }
+                    $parts[] = [
+                        'inlineData' => [
+                            'mimeType' => 'application/pdf',
+                            'data' => base64_encode($rawBinary),
+                        ],
+                    ];
+                } else {
+                    $compressed = $this->mediaService->compressImageToMaxBytes($rawBinary, 1048576, 1600);
+                    $tmpDir = storage_path('app/temp_ai');
+                    if (! is_dir($tmpDir)) {
+                        @mkdir($tmpDir, 0775, true);
+                    }
+                    if (! is_dir($tmpDir) || ! is_writable($tmpDir)) {
+                        $tmpDir = rtrim((string) sys_get_temp_dir(), DIRECTORY_SEPARATOR);
+                    }
+                    $tmpPath = ($tmpDir !== '' && is_dir($tmpDir) && is_writable($tmpDir))
+                        ? $tmpDir.DIRECTORY_SEPARATOR.'kdkmp_doc_'.Str::uuid()->toString().'.jpg'
+                        : null;
+
+                    if ($tmpPath && @file_put_contents($tmpPath, $compressed) !== false) {
+                        $tempPaths[] = $tmpPath;
+                        $payloadBytes = @file_get_contents($tmpPath) ?: $compressed;
+                    } else {
+                        $payloadBytes = $compressed;
+                    }
+
+                    $parts[] = [
+                        'inlineData' => [
+                            'mimeType' => 'image/jpeg',
+                            'data' => base64_encode($payloadBytes),
+                        ],
+                    ];
+                }
+            }
+
+            if (count($parts) <= 1) {
+                throw new RuntimeException('Tidak ada dokumen PDF atau gambar valid yang dapat diproses AI.');
+            }
+
+            $res = $this->generateContent([['parts' => $parts]], array_merge([
+                'actor' => $actor,
+                'generationConfig' => [
+                    'temperature' => 0.1,
+                    'maxOutputTokens' => (int) ($options['maxOutputTokens'] ?? 4096),
+                    'responseMimeType' => 'application/json',
+                ],
+            ], $options));
+
+            $decoded = $this->decodeJsonSafely((string) ($res['text'] ?? ''));
+            if (! is_array($decoded)) {
+                throw new RuntimeException('Respons AI tidak menghasilkan format JSON yang valid. Pastikan file jelas dan tidak terpotong.');
+            }
+
+            return [
+                'ok' => true,
+                'model' => $res['model'],
+                'latency_ms' => $res['latency_ms'],
+                'data' => $decoded,
+                'raw_text' => $res['text'],
+                'usage' => $res['usage'] ?? [],
+                'documents_processed' => count($parts) - 1,
+                'temp_files_cleaned' => count($tempPaths),
+            ];
+        } finally {
+            foreach ($tempPaths as $tmp) {
+                $this->deleteTempFile($tmp);
+            }
+        }
+    }
+
+    /**
      * Uji coba koneksi Gemini API sekaligus verifikasi pembacaan identitas KDKMP & User Aktif dari DB.
      *
      * @return array<string, mixed>

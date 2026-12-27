@@ -26,7 +26,7 @@
         </div>
         <ul class="list-disc pl-4 space-y-0.5">
             <li><strong>Harga Produk Harian:</strong> Sebelum input penjualan, pastikan harga jual &amp; beli di <em>Master Produk</em> sama persis dengan harga aplikasi POS utama / aplikasi eksternal (iPubers, Pertamina) pada hari transaksi tersebut.</li>
-            <li><strong>Qty, Tanggal &amp; Kanal Bayar:</strong> Wajib sama dengan nota POS utama pada tanggal yang sama agar rekap omzet harian dan wajib setor harian PT. Agrinas (per tanggal transaksi) cocok Rp 0 selisih.</li>
+            <li><strong>Qty, Tanggal &amp; Kanal Bayar:</strong> Wajib sama dengan nota POS utama pada tanggal yang sama agar rekap omzet harian dan rekonsiliasi 3-arah Setoran Agrinas (1 shift = 1 struk, kanal default tunai, tanpa Total Kas) cocok Rp 0 selisih.</li>
             <li><strong>Koreksi Selisih:</strong> Gunakan tombol <em>Edit / Koreksi Penjualan</em> (ikon pensil di tab Penjualan) atau ubah langsung Harga Satuan saat input manual / Scan Struk AI (tanpa menimpa harga master).</li>
         </ul>
     </div>
@@ -51,7 +51,61 @@
                     @endforeach
                 </div>
             </div>
+
+            @if($sec['id'] === 'kecerdasan-buatan-ai' && !empty($turnstileGuide))
+                <div class="border border-amber-400 bg-amber-50/40 rounded-xl p-3 break-inside-avoid">
+                    <div class="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-amber-200">
+                        <div class="text-[11px] font-extrabold text-[#134E5E] uppercase">
+                            {{ $turnstileGuide['title'] }}
+                        </div>
+                        <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[8.5px] font-bold uppercase">{{ $turnstileGuide['badge'] }}</span>
+                    </div>
+                    <p class="text-[9.5px] text-slate-600 mb-2">{{ $turnstileGuide['summary'] }}</p>
+                    <div class="space-y-2 text-[9.5px]">
+                        @foreach($turnstileGuide['groups'] as $grp)
+                            <div class="break-inside-avoid">
+                                <div class="font-extrabold text-slate-900 mb-0.5">{{ $grp['no'] }}. {{ $grp['judul'] }}</div>
+                                <ul class="list-disc pl-4 space-y-0.5 text-slate-700">
+                                    @foreach($grp['items'] as $it)
+                                        <li>
+                                            <strong>{{ $it['label'] }}:</strong> {{ $it['text'] }}
+                                            @if(!empty($it['link_url']))
+                                                <span class="font-mono text-[9px] text-[#134E5E]">({{ $it['link_label'] ?? $it['link_url'] }})</span>
+                                            @endif
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
         @endforeach
+    </div>
+
+    {{-- Peta Alur & Relasi Antar-Modul --}}
+    <div class="mt-4 break-inside-avoid">
+        <div class="text-[11px] font-extrabold text-[#134E5E] uppercase mb-1.5">
+            Peta Alur &amp; Relasi Antar-Modul
+        </div>
+        <table class="w-full border-collapse text-[9.5px]">
+            <thead>
+                <tr class="bg-[#134E5E] text-white">
+                    <th class="border border-slate-300 px-2 py-1 text-left w-48">Alur Relasi</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left w-40">Modul / Service Terkait</th>
+                    <th class="border border-slate-300 px-2 py-1 text-left">Ringkasan Keterkaitan &amp; Aturan</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(($moduleRelations ?? []) as $idx => $rel)
+                    <tr class="{{ $idx % 2 === 1 ? 'bg-slate-50/70' : '' }}">
+                        <td class="border border-slate-300 px-2 py-1 font-bold text-[#134E5E] align-top">{{ $rel['alur'] }}</td>
+                        <td class="border border-slate-300 px-2 py-1 font-mono text-[8.5px] text-slate-600 align-top">{{ $rel['komponen'] }}</td>
+                        <td class="border border-slate-300 px-2 py-1 text-slate-700 align-top">{{ $rel['keterangan'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
     </div>
 
     {{-- Checklist Harian Anti-Selisih --}}

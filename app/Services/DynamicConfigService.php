@@ -15,7 +15,8 @@ class DynamicConfigService
     {
         return [
             'app_name' => 'KDKMP Monitoring',
-            'app_version' => '1.10.0',
+            'app_version' => '1.11.0',
+            'agrinas_reconcile_channels' => 'tunai',
             'gerai_name' => 'KDKMP Desa Lawatan',
             'badan_hukum' => 'AHU-0000000.AH.01.26.TAHUN 2025',
             'alamat_gerai' => 'Jl. Raya Lawatan, RT 01 / RW 01',
@@ -106,6 +107,14 @@ class DynamicConfigService
             'ai_daily_request_limit' => '1000',
             'gemini_models_cache' => '[]',
             'ai_usage_logs' => '{}',
+            'turnstile_enabled' => '0',
+            'turnstile_site_key' => '',
+            'turnstile_secret_key' => '',
+            'turnstile_theme' => 'auto',
+            'login_rate_limit_enabled' => '1',
+            'login_max_attempts_user' => '5',
+            'login_max_attempts_ip' => '20',
+            'login_decay_minutes' => '1',
         ];
     }
 

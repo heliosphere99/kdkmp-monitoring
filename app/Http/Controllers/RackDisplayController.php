@@ -3,16 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Exports\RackDisplayExport;
+use App\Exports\StockOpnameExport;
 use App\Http\Requests\StoreRackItemRequest;
 use App\Models\Employee;
 use App\Models\Product;
 use App\Models\Rack;
 use App\Models\RackItem;
+use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\ActivityLogger;
 use App\Services\DynamicConfigService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class RackDisplayController extends Controller
 {
@@ -29,18 +35,47 @@ class RackDisplayController extends Controller
     {
         $this->ensureModuleEnabled();
 
+        $activeTab = $request->query('tab', 'display') === 'stock-opname' ? 'stock-opname' : 'display';
+
         $perPage = (int) $request->input('per_page', 10);
         if (! in_array($perPage, [10, 25, 50, 100], true)) {
             $perPage = 10;
         }
 
         $filters = $this->extractFilters($request);
-        $rackItems = $this->buildFilteredQuery($filters)
+        $selectedRack = $filters['rack_id']
+            ? Rack::withCount('items')->find($filters['rack_id'])
+            : null;
+
+        // Tab Display wajib memilih rak terlebih dahulu agar halaman ringan & fokus
+        if ($selectedRack) {
+            $rackItems = $this->buildFilteredQuery($filters)
+                ->paginate($perPage)
+                ->withQueryString();
+            $fefoMap = $this->buildFefoMap($rackItems->getCollection());
+            $productLocationsMap = $this->buildProductLocationsMap($rackItems->getCollection());
+        } else {
+            $rackItems = new LengthAwarePaginator([], 0, $perPage, 1, [
+                'path' => $request->url(),
+                'query' => $request->query(),
+            ]);
+            $fefoMap = [];
+            $productLocationsMap = [];
+        }
+
+        // Data khusus Tab Stock Opname (semua produk aktif, termasuk yang belum disusun di rak)
+        $opnameFilters = $this->extractOpnameFilters($request);
+        $opnameProducts = $this->buildStockOpnameQuery($opnameFilters)
             ->paginate($perPage)
             ->withQueryString();
-
-        $fefoMap = $this->buildFefoMap($rackItems->getCollection());
-        $productLocationsMap = $this->buildProductLocationsMap($rackItems->getCollection());
+        $opnameCategories = Product::categoryNames(false);
+        $opnameBaseActive = Product::query()->where('is_active', true);
+        $opnameStats = [
+            'total_products' => (clone $opnameBaseActive)->count(),
+            'arranged_count' => (clone $opnameBaseActive)->whereHas('rackItems')->count(),
+            'unarranged_count' => (clone $opnameBaseActive)->whereDoesntHave('rackItems')->count(),
+            'zero_or_minus_count' => (clone $opnameBaseActive)->where('stok_jual', '<=', 0)->count(),
+        ];
 
         $racksForFilter = Rack::query()
             ->withCount('items')
@@ -66,10 +101,6 @@ class RackDisplayController extends Controller
             ])
             ->values();
 
-        $selectedRack = $filters['rack_id']
-            ? Rack::withCount('items')->find($filters['rack_id'])
-            : null;
-
         // Denah rak (planogram): jumlah barang per Sisi x Tingkat untuk rak terpilih
         $rackGrid = [];
         if ($selectedRack) {
@@ -83,16 +114,27 @@ class RackDisplayController extends Controller
             }
         }
 
-        // Statistik ringkas sesuai filter aktif (semua halaman)
-        $statsItems = $this->buildFilteredQuery($filters)->get();
-        $statsFefo = $this->buildFefoMap($statsItems);
-        $stats = [
-            'total_items' => $statsItems->count(),
-            'total_products' => $statsItems->pluck('product_id')->unique()->count(),
-            'expired' => collect($statsFefo)->filter(fn ($f) => $f && $f['status'] === 'kadaluwarsa')->count(),
-            'near_expiry' => collect($statsFefo)->filter(fn ($f) => $f && $f['status'] === 'mendekati')->count(),
-            'empty_stock' => $statsItems->filter(fn ($i) => (float) ($i->product?->stok_jual ?? 0) <= 0)->count(),
-        ];
+        // Statistik ringkas: hitung detail hanya bila rak sudah dipilih
+        if ($selectedRack) {
+            $statsItems = $this->buildFilteredQuery($filters)->get();
+            $statsFefo = $this->buildFefoMap($statsItems);
+            $stats = [
+                'total_items' => $statsItems->count(),
+                'total_products' => $statsItems->pluck('product_id')->unique()->count(),
+                'expired' => collect($statsFefo)->filter(fn ($f) => $f && $f['status'] === 'kadaluwarsa')->count(),
+                'near_expiry' => collect($statsFefo)->filter(fn ($f) => $f && $f['status'] === 'mendekati')->count(),
+                'empty_stock' => $statsItems->filter(fn ($i) => (float) ($i->product?->stok_jual ?? 0) <= 0)->count(),
+            ];
+        } else {
+            $totalPlaced = (int) $racksForFilter->sum('items_count');
+            $stats = [
+                'total_items' => $totalPlaced,
+                'total_products' => 0,
+                'expired' => 0,
+                'near_expiry' => 0,
+                'empty_stock' => 0,
+            ];
+        }
 
         $nextRackCode = Rack::generateNextCode();
         $totalRacks = Rack::count();
@@ -117,10 +159,15 @@ class RackDisplayController extends Controller
             ->values();
 
         return view('rak.display', compact(
+            'activeTab',
             'rackItems',
             'fefoMap',
             'productLocationsMap',
             'filters',
+            'opnameFilters',
+            'opnameProducts',
+            'opnameCategories',
+            'opnameStats',
             'perPage',
             'racksForFilter',
             'selectedRack',
@@ -269,6 +316,206 @@ class RackDisplayController extends Controller
         $filename = 'SO-Rak-Display-'.now((string) kdkmp_setting('timezone', 'Asia/Jakarta'))->format('Ymd-His').'.xlsx';
 
         return (new RackDisplayExport($rows, $summaryText, $printedAt))->download($filename);
+    }
+
+    public function saveStockOpname(Request $request, Product $product)
+    {
+        $this->ensureModuleEnabled();
+
+        $validated = $request->validate([
+            'stok_fisik' => ['required', 'numeric', 'min:0'],
+            'catatan' => ['nullable', 'string', 'max:300'],
+        ], [
+            'stok_fisik.required' => 'Stok fisik wajib diisi.',
+            'stok_fisik.numeric' => 'Stok fisik harus berupa angka.',
+            'stok_fisik.min' => 'Stok fisik tidak boleh negatif.',
+        ]);
+
+        $tz = (string) kdkmp_setting('timezone', 'Asia/Jakarta');
+        $oldJual = (float) $product->stok_jual;
+        $oldGudang = (float) $product->stok_gudang;
+        $newJual = (float) $validated['stok_fisik'];
+        $delta = round($newJual - $oldJual, 2);
+        $note = trim((string) ($validated['catatan'] ?? ''));
+        if ($note === '') {
+            $note = 'Penyesuaian Stock Opname Rak / Display';
+        }
+        $nowTz = now($tz);
+        $refNo = 'SO-'.$nowTz->format('Ymd-His');
+
+        DB::transaction(function () use ($request, $product, $oldJual, $oldGudang, $newJual, $delta, $note, $nowTz, $refNo) {
+            $product->update([
+                'stok_jual' => $newJual,
+            ]);
+
+            $direction = $delta > 0.0001 ? 'in' : ($delta < -0.0001 ? 'out' : 'internal');
+
+            StockMovement::recordSafe([
+                'product_id' => $product->id,
+                'movement_type' => 'stock_opname_rak',
+                'direction' => $direction,
+                'location' => 'stock_opname_rak',
+                'qty' => abs($delta),
+                'qty_before_gudang' => $oldGudang,
+                'qty_after_gudang' => $oldGudang,
+                'qty_before_jual' => $oldJual,
+                'qty_after_jual' => $newJual,
+                'reference_number' => $refNo,
+                'description' => $note,
+                'occurred_at' => $nowTz,
+                'created_by' => $request->user()?->id,
+            ]);
+        });
+
+        ActivityLogger::log(
+            'STOCK_OPNAME',
+            'Rak & Display',
+            "Stock Opname {$product->nama} (SKU: {$product->sku}) — Stok Jual: {$oldJual} → {$newJual} | Selisih: {$delta} | Catatan: {$note}",
+            $request->user(),
+            $request
+        );
+
+        $fmtNew = number_format($newJual, fmod($newJual, 1) !== 0.0 ? 2 : 0, ',', '.');
+        $fmtOld = number_format($oldJual, fmod($oldJual, 1) !== 0.0 ? 2 : 0, ',', '.');
+        $msg = "Stock Opname {$product->nama} disimpan: {$fmtOld} → {$fmtNew} (tercatat di Riwayat Barang).";
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $msg,
+                'product_id' => $product->id,
+                'stok_jual' => $newJual,
+                'stok_jual_fmt' => $fmtNew,
+                'selisih' => $delta,
+                'reference_number' => $refNo,
+            ]);
+        }
+
+        return back()->with('success', $msg);
+    }
+
+    public function printStockOpnameA4(Request $request, DynamicConfigService $configService)
+    {
+        $this->ensureModuleEnabled();
+
+        $filters = $this->extractOpnameFilters($request);
+        $allProducts = $this->buildStockOpnameQuery($filters)->get();
+        $filterInfo = $this->resolveOpnameFilterInfo($filters);
+        $printedAt = now((string) kdkmp_setting('timezone', 'Asia/Jakarta'))->format('d/m/Y H:i').' WIB';
+        $managerName = $this->resolveManagerName();
+
+        return view('rak.stock-opname-print', array_merge($configService->kopSuratWebData(), compact(
+            'allProducts',
+            'filterInfo',
+            'printedAt',
+            'filters',
+            'managerName'
+        )));
+    }
+
+    public function exportStockOpnameExcel(Request $request)
+    {
+        $this->ensureModuleEnabled();
+
+        $filters = $this->extractOpnameFilters($request);
+        $allProducts = $this->buildStockOpnameQuery($filters)->get();
+        $filterInfo = $this->resolveOpnameFilterInfo($filters);
+        $printedAt = now((string) kdkmp_setting('timezone', 'Asia/Jakarta'))->format('d/m/Y H:i').' WIB';
+
+        $summaryParts = [
+            $filterInfo['rack_status'],
+            $filterInfo['rack'],
+            $filterInfo['kategori'],
+        ];
+        if ($filterInfo['q'] !== '-') {
+            $summaryParts[] = 'Cari: '.$filterInfo['q'];
+        }
+        $summaryText = implode(' • ', $summaryParts);
+        $filename = 'Stock-Opname-Semua-Produk-'.now((string) kdkmp_setting('timezone', 'Asia/Jakarta'))->format('Ymd-His').'.xlsx';
+
+        return (new StockOpnameExport($allProducts, $summaryText, $printedAt))->download($filename);
+    }
+
+    protected function extractOpnameFilters(Request $request): array
+    {
+        $rackStatus = (string) $request->input('rack_status', '');
+        if (! in_array($rackStatus, ['arranged', 'unarranged'], true)) {
+            $rackStatus = '';
+        }
+
+        return [
+            'q' => trim((string) $request->input('q', '')),
+            'rack_status' => $rackStatus,
+            'rack_id' => $request->filled('rack_id') ? (int) $request->input('rack_id') : null,
+            'kategori' => trim((string) $request->input('kategori', '')),
+        ];
+    }
+
+    protected function buildStockOpnameQuery(array $filters): Builder
+    {
+        $hasCatTable = Schema::hasTable('product_categories');
+        $query = Product::query()
+            ->with($hasCatTable ? ['unit', 'category', 'rackItems.rack'] : ['unit', 'rackItems.rack'])
+            ->where('is_active', true);
+
+        if ($filters['rack_status'] === 'arranged') {
+            $query->whereHas('rackItems');
+        } elseif ($filters['rack_status'] === 'unarranged') {
+            $query->whereDoesntHave('rackItems');
+        }
+
+        if (! empty($filters['rack_id'])) {
+            $query->whereHas('rackItems', fn ($q) => $q->where('rack_id', $filters['rack_id']));
+        }
+
+        if ($filters['kategori'] !== '') {
+            $cat = $filters['kategori'];
+            $query->where(function ($sub) use ($cat, $hasCatTable) {
+                $sub->where('kategori', $cat);
+                if ($hasCatTable) {
+                    $sub->orWhereHas('category', fn ($cq) => $cq->where('nama', $cat));
+                }
+            });
+        }
+
+        if ($filters['q'] !== '') {
+            $q = $filters['q'];
+            $query->where(function ($sub) use ($q) {
+                $sub->where('nama', 'like', "%{$q}%")
+                    ->orWhere('sku', 'like', "%{$q}%")
+                    ->orWhere('barcode', 'like', "%{$q}%")
+                    ->orWhereHas('rackItems.rack', function ($r) use ($q) {
+                        $r->where('name', 'like', "%{$q}%")
+                            ->orWhere('code', 'like', "%{$q}%");
+                    });
+            });
+        }
+
+        return $query->orderBy('nama');
+    }
+
+    protected function resolveOpnameFilterInfo(array $filters): array
+    {
+        $rackStatusLabel = match ($filters['rack_status']) {
+            'arranged' => 'Sudah disusun di rak',
+            'unarranged' => 'Belum disusun di rak',
+            default => 'Semua status rak',
+        };
+
+        $rackLabel = 'Semua Rak';
+        if (! empty($filters['rack_id'])) {
+            $rack = Rack::find($filters['rack_id']);
+            if ($rack) {
+                $rackLabel = $rack->code.' — '.$rack->name;
+            }
+        }
+
+        return [
+            'rack_status' => $rackStatusLabel,
+            'rack' => $rackLabel,
+            'kategori' => $filters['kategori'] !== '' ? $filters['kategori'] : 'Semua Kategori',
+            'q' => $filters['q'] !== '' ? $filters['q'] : '-',
+        ];
     }
 
     protected function extractFilters(Request $request): array
