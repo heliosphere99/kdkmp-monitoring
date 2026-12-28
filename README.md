@@ -28,13 +28,51 @@ Aplikasi manajemen dan monitoring operasional terpadu untuk **Koperasi Desa/Kelu
 
 ---
 
-## Persyaratan Server
+## Persyaratan Server (cPanel / Shared Hosting)
 
-- **PHP 8.2+**
-- **Ekstensi PHP Wajib:** `pdo_mysql`, `mbstring`, `openssl`, `tokenizer`, `xml`, `ctype`, `json`, `bcmath`, `fileinfo`, `gd`, `zip`
-- **Database:** MySQL 5.7+ / MariaDB 10.3+ (atau SQLite untuk uji lokal)
-- **Web Server:** Apache / LiteSpeed (`mod_rewrite` aktif)
-- **SSL (HTTPS):** Direkomendasikan agar fitur GPS Absensi dan kamera bekerja penuh di browser
+### 1. Lingkungan Utama
+- **PHP:** `8.2` atau `8.3` *(pada cPanel + CloudLinux, atur **MultiPHP Manager** ke **`inherit`** agar mengikuti **Select PHP Version**).*
+- **Database:** MySQL `8.0+` atau MariaDB `10.4+` (dengan hak akses penuh ke database aplikasi).
+- **Web Server:** Apache / LiteSpeed dengan `mod_rewrite` aktif (untuk routing Laravel via `.htaccess`).
+- **SSL/HTTPS:** Aktif (AutoSSL / Let's Encrypt) agar cookie sesi & CSRF aman, serta fitur GPS Absensi dan kamera bekerja penuh di browser.
+
+### 2. Ekstensi PHP Wajib
+Aktifkan melalui cPanel → **Select PHP Version** → tab **Extensions**:
+
+| Ekstensi | Fungsi di `kdkmp-monitoring` |
+|---|---|
+| `fileinfo` | **Wajib** — deteksi MIME type & upload file (`Storage::disk('public')`, foto profil, dokumen) |
+| `zip` (`ZipArchive`) | **Wajib** — ekstraksi paket pada **In-App Updater** (`/pengaturan/update-app`) |
+| `pdo_mysql` | **Wajib** — koneksi MySQL & dump backup DB pure PHP PDO |
+| `curl` | **Wajib** — integrasi **Telegram Bot API** (proxy media, unduhan dokumen, backup DB) & API eksternal |
+| `openssl` | **Wajib** — enkripsi AES-256-CBC (`nik_encrypted`, `kk_encrypted`, `APP_KEY`) & koneksi HTTPS |
+| `mbstring` | **Wajib** — pengolahan string UTF-8 di Laravel |
+| `bcmath` | **Wajib** — kalkulasi desimal akurat (harga, kuota, transaksi) |
+| `ctype`, `json`, `tokenizer`, `xml`, `dom` | **Wajib** — kebutuhan inti framework Laravel 11/12 & ekspor PDF/Excel |
+| `gd` *(disarankan)* | Pemrosesan gambar/avatar & rendering grafik/PDF |
+
+### 3. Pengaturan `php.ini` (Tab **Options** di Select PHP Version)
+- `upload_max_filesize`: minimal `64M` *(paket In-App Updater maks. `50M`)*
+- `post_max_size`: minimal `64M` *(wajib ≥ `upload_max_filesize`)*
+- `memory_limit`: minimal `256M` *(disarankan `512M` saat ekstrak update atau ekspor PDF/Excel)*
+- `max_execution_time`: minimal `120`
+- `max_input_time`: minimal `120`
+
+### 4. Izin Folder (CHMOD `755` / Writable)
+Pastikan user PHP/web server memiliki izin tulis pada folder berikut:
+- `storage/` (termasuk `storage/logs/`, `storage/framework/`, `storage/app/portal_media_cache/`, `storage/app/update_logs/`, dan `storage/app/temp_update/`)
+- `bootstrap/cache/`
+- `public/uploads/` *(jika menggunakan upload langsung)*
+
+### Troubleshooting: Error 500 `Class "finfo" not found` saat Upload Foto/File
+- **Gejala:** Upload foto profil atau file gagal dengan error `500` dan di `storage/logs/laravel.log` muncul `Class "finfo" not found` (`FinfoMimeTypeDetector.php`).
+- **Penyebab:** Pada cPanel dengan CloudLinux, domain di **MultiPHP Manager** terkunci ke **`ea-php82`** (EasyApache), sehingga ekstensi `fileinfo` yang sudah dicentang di **Select PHP Version** (`alt-php`) tidak terbaca oleh website.
+- **Solusi:**
+  1. Buka cPanel → **MultiPHP Manager**.
+  2. Centang domain (contoh: `ny-slawi.my.id`), ubah **PHP Version** dari `ea-php82` menjadi **`inherit`**, lalu klik **Apply**.
+  3. Buka **Select PHP Version** → tab **Extensions**, pastikan **`fileinfo`** (dan ekstensi wajib di atas) tercentang pada versi PHP yang sama (`8.2`).
+  4. Refresh aplikasi dan uji ulang upload file.
+- **Catatan:** Selama posisi di `inherit`, pengaturan ekstensi PHP dan batas `upload_max_filesize` / `memory_limit` cukup diatur dari menu **Select PHP Version**.
 
 ---
 
