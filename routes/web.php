@@ -30,6 +30,7 @@ use App\Http\Controllers\PublicPortalController;
 use App\Http\Controllers\PublicSarprasHandoverController;
 use App\Http\Controllers\PublicSarprasIncidentController;
 use App\Http\Controllers\PublicStbShareController;
+use App\Http\Controllers\PublicUmkmRegistrationController;
 use App\Http\Controllers\QcGudangController;
 use App\Http\Controllers\RackController;
 use App\Http\Controllers\RackDisplayController;
@@ -84,6 +85,16 @@ Route::get('/download/telegram/{fileId}', [PublicPortalController::class, 'downl
     ->name('portal.download.telegram');
 
 // Link Publik Aman Berbasis Token UUID untuk Laporan Penerimaan STB & Hasil QC Droping
+// Formulir Pendaftaran Mandiri UMKM Bertoken (tanpa Turnstile: token + masa aktif + throttle terpisah + honeypot)
+Route::get('/daftar-umkm/{token}', [PublicUmkmRegistrationController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]+')
+    ->middleware('throttle:60,1,umkm-public-view')
+    ->name('umkm.public.form');
+Route::post('/daftar-umkm/{token}', [PublicUmkmRegistrationController::class, 'store'])
+    ->where('token', '[A-Za-z0-9]+')
+    ->middleware('throttle:6,1,umkm-public-submit')
+    ->name('umkm.public.store');
+
 Route::middleware('throttle:60,1')->group(function () {
     Route::get('/bukti-stb/{token}', [PublicStbShareController::class, 'showStb'])
         ->where('token', '[A-Za-z0-9-]+')
@@ -466,6 +477,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/export', [UmkmController::class, 'exportExcel'])->middleware('module:umkm,can_export')->name('export');
         Route::get('/template', [UmkmController::class, 'templateExcel'])->name('template');
         Route::get('/pdf', [UmkmController::class, 'exportPdf'])->middleware('module:umkm,can_export')->name('pdf');
+        Route::get('/blangko-pdf', [UmkmController::class, 'blangkoPdf'])->name('blangko.pdf');
+        Route::post('/invite-links', [UmkmController::class, 'storeInviteLink'])->middleware('module:umkm,can_create')->name('invite.store');
+        Route::post('/invite-links/{link}/revoke', [UmkmController::class, 'revokeInviteLink'])->middleware('module:umkm,can_edit')->name('invite.revoke');
         Route::post('/import/preview', [UmkmController::class, 'previewImport'])->middleware('module:umkm,can_create')->name('import.preview');
         Route::post('/import/commit', [UmkmController::class, 'commitImport'])->middleware('module:umkm,can_create')->name('import.commit');
         Route::get('/import/log/{filename}', [UmkmController::class, 'downloadImportLog'])->name('import.log');
@@ -476,6 +490,8 @@ Route::middleware('auth')->group(function () {
 
         Route::post('/', [UmkmController::class, 'store'])->middleware('module:umkm,can_create')->name('store');
         Route::post('/{umkm}/sync-supplier', [UmkmController::class, 'syncToSupplier'])->middleware('module:umkm,can_create')->name('sync-supplier');
+        Route::get('/{umkm}/cetak-pdf', [UmkmController::class, 'cetakPdf'])->name('cetak.pdf');
+        Route::post('/{umkm}/verify', [UmkmController::class, 'verifySubmission'])->middleware('module:umkm,can_edit')->name('verify');
         Route::put('/{umkm}', [UmkmController::class, 'update'])->middleware('module:umkm,can_edit')->name('update');
         Route::delete('/{umkm}/foto/{photoId}', [UmkmController::class, 'destroyPhoto'])->middleware('module:umkm,can_edit')->name('foto.destroy');
         Route::delete('/{umkm}', [UmkmController::class, 'destroy'])->middleware('module:umkm,can_delete')->name('destroy');

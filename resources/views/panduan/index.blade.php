@@ -90,7 +90,7 @@
                 <input
                     type="text"
                     x-model="q"
-                    placeholder="Ketik kata kunci: cek subsidi, kuota lpg, sphp, update log, progress bar, cache telegram, cloudflare, turnstile, setoran agrinas, buku tamu wajib login, filter stok, sarpras..."
+                    placeholder="Ketik kata kunci: ukuran foto, resolusi foto, format gambar, batas upload, blangko umkm, daftar umkm, ping, cek subsidi, update log, cloudflare..."
                     class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs focus:border-[#134E5E] focus:outline-none"
                 >
             </div>
@@ -352,39 +352,51 @@
         </div>
     </section>
 
-    <!-- Standar Ukuran & Rasio Foto Portal Publik -->
+    <!-- Standar Ukuran, Format & Resolusi Foto Semua Modul -->
     <section id="ukuran-foto-publik" class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-3 scroll-mt-24">
         <div>
-            <h2 class="text-base sm:text-lg font-extrabold text-[#134E5E]">🖼️ Panduan Ukuran &amp; Rasio Foto Portal Publik (Agar Rapi &amp; Enak Dipandang)</h2>
-            <p class="text-xs text-slate-500">Gunakan rekomendasi dimensi (px) dan rasio berikut sebelum mengunggah gambar agar tampilan beranda publik, katalog stok, artikel, dan profil terlihat proporsional tanpa terpotong.</p>
+            <h2 class="text-base sm:text-lg font-extrabold text-[#134E5E]">🖼️ Lampiran Standar Ukuran, Format &amp; Resolusi Foto Semua Modul</h2>
+            <p class="text-xs text-slate-500">Acuan jumlah maksimal, batas ukuran file, format, serta rekomendasi resolusi agar tampilan web &amp; cetak PDF A4 tetap tajam sekaligus ringan dikirim ke Telegram Cloud.</p>
         </div>
 
         <div class="overflow-x-auto">
             <table class="w-full text-xs border-collapse">
                 <thead>
                     <tr class="bg-teal-50/70 text-[#134E5E] border-y border-teal-200">
-                        <th class="px-3.5 py-2.5 text-left">Slot Gambar</th>
-                        <th class="px-3.5 py-2.5 text-left">Rekomendasi Ukuran (px)</th>
-                        <th class="px-3.5 py-2.5 text-left">Rasio &amp; Orientasi</th>
-                        <th class="px-3.5 py-2.5 text-left">Penyimpanan &amp; Batas</th>
-                        <th class="px-3.5 py-2.5 text-left">Tips Komposisi</th>
+                        <th class="px-3 py-2.5 text-left">Modul / Menu</th>
+                        <th class="px-3 py-2.5 text-left">Jumlah Maks.</th>
+                        <th class="px-3 py-2.5 text-left">Batas Ukuran File</th>
+                        <th class="px-3 py-2.5 text-left">Format Diizinkan</th>
+                        <th class="px-3 py-2.5 text-left">Rekomendasi Resolusi / Rasio</th>
+                        <th class="px-3 py-2.5 text-left">Tips</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     @foreach(($photoSpecs ?? []) as $ps)
-                        <tr x-show="matches(@js($ps['slot'] . ' ' . $ps['menu'] . ' ' . $ps['ukuran'] . ' ' . $ps['rasio'] . ' ' . $ps['tips']))">
-                            <td class="px-3.5 py-2.5">
+                        <tr x-show="matches(@js($ps['slot'] . ' ' . $ps['menu'] . ' ' . ($ps['maks'] ?? '') . ' ' . ($ps['batas'] ?? '') . ' ' . ($ps['format'] ?? '') . ' ' . $ps['ukuran'] . ' ' . $ps['rasio'] . ' ' . $ps['tips']))">
+                            <td class="px-3 py-2.5">
                                 <div class="font-bold text-slate-900">{{ $ps['slot'] }}</div>
                                 <div class="text-[10px] font-mono text-slate-400">{{ $ps['menu'] }}</div>
                             </td>
-                            <td class="px-3.5 py-2.5 font-mono font-bold text-[#134E5E]">{{ $ps['ukuran'] }}</td>
-                            <td class="px-3.5 py-2.5"><span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[11px] font-bold">{{ $ps['rasio'] }}</span></td>
-                            <td class="px-3.5 py-2.5 text-[11px] text-slate-600">{{ $ps['lokasi'] }}</td>
-                            <td class="px-3.5 py-2.5 text-slate-700 leading-relaxed">{{ $ps['tips'] }}</td>
+                            <td class="px-3 py-2.5 font-semibold text-slate-800 whitespace-nowrap">{{ $ps['maks'] ?? '-' }}</td>
+                            <td class="px-3 py-2.5 text-[11px] font-semibold text-slate-700">{{ $ps['batas'] ?? ($ps['lokasi'] ?? '-') }}</td>
+                            <td class="px-3 py-2.5 font-mono text-[10.5px] text-slate-600">{{ $ps['format'] ?? 'JPG/JPEG, PNG, WEBP' }}</td>
+                            <td class="px-3 py-2.5">
+                                <div class="font-mono font-bold text-[#134E5E]">{{ $ps['ukuran'] }}</div>
+                                <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[10px] font-bold">{{ $ps['rasio'] }}</span>
+                            </td>
+                            <td class="px-3 py-2.5 text-[11px] text-slate-600 leading-relaxed">
+                                <div>{{ $ps['tips'] }}</div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">Simpan: {{ $ps['lokasi'] ?? '-' }}</div>
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>
             </table>
+        </div>
+
+        <div class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-[11px] text-amber-950">
+            <strong>Tips Upload &amp; Cetak:</strong> Gunakan pencahayaan cukup, hindari screenshot buram atau teks terpotong, dan sesuaikan resolusi/ukuran file agar proses unggah ke <strong>Telegram Cloud</strong> lebih cepat serta aman di shared hosting.
         </div>
     </section>
 

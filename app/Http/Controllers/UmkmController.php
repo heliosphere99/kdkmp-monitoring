@@ -7,6 +7,7 @@ use App\Models\Supplier;
 use App\Models\Umkm;
 use App\Models\UmkmChallenge;
 use App\Models\UmkmClassification;
+use App\Models\UmkmInviteLink;
 use App\Models\UmkmPartnershipType;
 use App\Models\User;
 use App\Services\ActivityLogger;
@@ -40,21 +41,27 @@ class UmkmController extends Controller
         $activePartnerships = $partnershipTypes->where('is_active', true)->values();
         $activeChallenges = $challenges->where('is_active', true)->values();
 
-        $filters = $request->only(['q', 'classification_id', 'partnership_type_id', 'nib_status', 'halal_status']);
+        $filters = $request->only(['q', 'classification_id', 'partnership_type_id', 'nib_status', 'halal_status', 'verification_status']);
 
         $umkms = Umkm::query()
-            ->with(['classification', 'partnershipType', 'challenge', 'customer', 'creator', 'supplier'])
+            ->with(['classification', 'partnershipType', 'challenge', 'customer', 'creator', 'verifier', 'supplier'])
             ->applyFilters($filters)
+            ->orderByRaw("CASE WHEN verification_status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();
 
+        $pendingCount = Umkm::where('verification_status', 'pending')->count();
+        $inviteLinks = UmkmInviteLink::with('creator')->latest('id')->limit(20)->get();
+
         $stats = [
-            'total' => Umkm::count(),
-            'nib_punya' => Umkm::where('nib_status', 'punya')->count(),
-            'halal_punya' => Umkm::where('halal_status', 'punya')->count(),
-            'mitra_aktif' => Umkm::whereNotNull('partnership_type_id')
+            'total' => Umkm::where('verification_status', '!=', 'rejected')->count(),
+            'pending' => $pendingCount,
+            'nib_punya' => Umkm::where('verification_status', 'approved')->where('nib_status', 'punya')->count(),
+            'halal_punya' => Umkm::where('verification_status', 'approved')->where('halal_status', 'punya')->count(),
+            'mitra_aktif' => Umkm::where('verification_status', 'approved')
+                ->whereNotNull('partnership_type_id')
                 ->whereHas('partnershipType', fn ($q) => $q->where('name', 'not like', '%Belum Bermitra%'))
                 ->count(),
         ];
@@ -97,7 +104,9 @@ class UmkmController extends Controller
             'activePartnerships',
             'activeChallenges',
             'customersQuickPick',
-            'perPage'
+            'perPage',
+            'pendingCount',
+            'inviteLinks'
         ));
     }
 
@@ -105,19 +114,44 @@ class UmkmController extends Controller
     {
         $validated = $this->validateUmkm($request);
         $attrs = $this->extractUmkmAttributes($validated, $request->user()->id);
+        $attrs['photos'] = [];
+        $attrs['total_photo_size'] = 0;
+
+        // Simpan data UMKM terlebih dahulu agar kendala SSL/timeout Telegram tidak menghilangkan data utama
+        $umkm = Umkm::create($attrs);
 
         $uploadedPhotos = $this->collectUploadedPhotos($request);
+        $photosPayload = [];
+        $totalPhotoSize = 0;
+        $failedPhotosCount = 0;
+
         if (! empty($uploadedPhotos)) {
             $caption = $this->buildTelegramCaption($attrs);
-            $res = $media->processUmkmPhotoUploads([], $uploadedPhotos, $caption, 5);
-            $attrs['photos'] = $res['photos'];
-            $attrs['total_photo_size'] = $res['total_size'];
-        } else {
-            $attrs['photos'] = [];
-            $attrs['total_photo_size'] = 0;
-        }
+            foreach ($uploadedPhotos as $singleFile) {
+                try {
+                    $res = $media->processUmkmPhotoUploads($photosPayload, [$singleFile], $caption, 5);
+                    $photosPayload = (array) ($res['photos'] ?? $photosPayload);
+                    $totalPhotoSize = (int) ($res['total_size'] ?? $totalPhotoSize);
+                } catch (Throwable $pe) {
+                    $failedPhotosCount++;
+                    \Illuminate\Support\Facades\Log::warning('Foto UMKM gagal diunggah ke Telegram saat tambah data', [
+                        'umkm_id' => $umkm->id,
+                        'error' => \App\Services\SecuritySanitizer::maskSensitive($pe->getMessage()),
+                    ]);
+                }
+            }
 
-        $umkm = Umkm::create($attrs);
+            $updateFields = [
+                'photos' => $photosPayload,
+                'total_photo_size' => $totalPhotoSize,
+            ];
+            if ($failedPhotosCount > 0) {
+                $warnNote = "[Lampiran Foto] {$failedPhotosCount} foto mengalami kendala koneksi Telegram saat disimpan dan perlu diunggah ulang/diverifikasi.";
+                $existingNote = trim((string) ($umkm->notes ?? ''));
+                $updateFields['notes'] = $existingNote !== '' ? $existingNote."\n".$warnNote : $warnNote;
+            }
+            $umkm->update($updateFields);
+        }
 
         ActivityLogger::log(
             'TAMBAH_UMKM',
@@ -126,7 +160,14 @@ class UmkmController extends Controller
             $request->user()
         );
 
-        return redirect()->route('umkm.index')->with('success', "Data UMKM \"{$umkm->business_name}\" berhasil disimpan.");
+        $redirect = redirect()->route('umkm.index')
+            ->with('success', "Data UMKM \"{$umkm->business_name}\" berhasil disimpan.");
+
+        if ($failedPhotosCount > 0) {
+            return $redirect->with('warning', "Data UMKM tersimpan, namun {$failedPhotosCount} foto mengalami kendala koneksi Telegram. Silakan periksa atau unggah ulang melalui menu Edit.");
+        }
+
+        return $redirect;
     }
 
     public function update(Request $request, Umkm $umkm, HybridMediaService $media)
@@ -650,5 +691,130 @@ class UmkmController extends Controller
             $region,
             $clsName
         );
+    }
+
+    public function blangkoPdf(DynamicConfigService $configService)
+    {
+        $kopData = $configService->kopSuratWebData();
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $nowTz = now($tz);
+        $classifications = UmkmClassification::where('is_active', true)->orderBy('name')->get();
+        $kabupatenKota = $kopData['identitas']['kabupaten_kota'] ?? (trim((string) $configService->get('gerai_kabupaten_nama', '')) ?: 'Indonesia');
+
+        return view('umkm.blangko-pdf', [
+            'identitas' => $kopData['identitas'] ?? [],
+            'logos' => $kopData['logos'] ?? [],
+            'layout' => $kopData['layout'] ?? [],
+            'classifications' => $classifications,
+            'kabupatenKota' => $kabupatenKota,
+            'printedDateOnly' => format_tanggal_id_lengkap($nowTz),
+            'printedAt' => format_tanggal_id($nowTz, true),
+        ]);
+    }
+
+    public function cetakPdf(Umkm $umkm, DynamicConfigService $configService)
+    {
+        $umkm->load(['classification', 'partnershipType', 'challenge', 'verifier', 'creator', 'supplier']);
+
+        $kopData = $configService->kopSuratWebData();
+        $tz = (string) $configService->get('timezone', 'Asia/Jakarta');
+        $nowTz = now($tz);
+
+        $photos = collect((array) ($umkm->photos ?? []))
+            ->filter(fn ($p) => is_array($p) && ! empty($p['file_id']))
+            ->take(5)
+            ->values()
+            ->map(fn ($p, $idx) => [
+                'no' => $idx + 1,
+                'url' => route('umkm.foto', ['fileId' => $p['file_id']]),
+                'original_name' => (string) ($p['original_name'] ?? ('Foto '.($idx + 1))),
+                'size_kb' => (int) round(((int) ($p['file_size'] ?? 0)) / 1024),
+            ])
+            ->all();
+
+        $signerName = $umkm->verifier?->name
+            ?? $umkm->creator?->name
+            ?? User::where('role_jabatan', 'Manajer')->where('is_active', true)->orderBy('id')->value('name')
+            ?? 'Manajer / Petugas KDKMP';
+
+        return view('umkm.cetak-pdf', [
+            'umkm' => $umkm,
+            'photos' => $photos,
+            'identitas' => $kopData['identitas'] ?? [],
+            'logos' => $kopData['logos'] ?? [],
+            'layout' => $kopData['layout'] ?? [],
+            'signerName' => $signerName,
+            'printedAt' => format_tanggal_id($nowTz, true),
+            'printedPlaceDate' => kdkmp_tempat_tanggal_cetak($nowTz),
+        ]);
+    }
+
+    public function storeInviteLink(Request $request)
+    {
+        $validated = $request->validate([
+            'label' => ['nullable', 'string', 'max:120'],
+            'duration_days' => ['required', 'integer', 'in:3,7,14'],
+            'max_submissions' => ['nullable', 'integer', 'min:1', 'max:1000'],
+        ], [
+            'duration_days.in' => 'Masa aktif link harus 3, 7, atau 14 hari.',
+            'max_submissions.min' => 'Batas kiriman minimal 1.',
+        ]);
+
+        $days = (int) $validated['duration_days'];
+        $link = UmkmInviteLink::create([
+            'token' => Str::random(32),
+            'label' => ! empty($validated['label']) ? trim((string) $validated['label']) : null,
+            'duration_days' => $days,
+            'expires_at' => now()->addDays($days),
+            'max_submissions' => ! empty($validated['max_submissions']) ? (int) $validated['max_submissions'] : null,
+            'submissions_count' => 0,
+            'is_active' => true,
+            'created_by' => $request->user()->id,
+        ]);
+
+        ActivityLogger::log('BUAT_LINK_UMKM', 'UMKM', "Membuat link pendaftaran publik UMKM ({$days} hari)".($link->label ? " — {$link->label}" : ''), $request->user(), $request);
+
+        return redirect()
+            ->route('umkm.index', ['tab' => 'data'])
+            ->with('success', "Link pendaftaran UMKM berhasil dibuat (aktif {$days} hari).")
+            ->with('created_umkm_link', $link->public_url)
+            ->with('open_invite_modal', true);
+    }
+
+    public function revokeInviteLink(Request $request, UmkmInviteLink $link)
+    {
+        $link->update([
+            'is_active' => false,
+            'revoked_at' => now(),
+        ]);
+
+        ActivityLogger::log('CABUT_LINK_UMKM', 'UMKM', 'Menonaktifkan link pendaftaran publik UMKM'.($link->label ? " — {$link->label}" : ''), $request->user(), $request);
+
+        return redirect()
+            ->route('umkm.index', ['tab' => 'data'])
+            ->with('success', 'Link pendaftaran publik UMKM berhasil dinonaktifkan.')
+            ->with('open_invite_modal', true);
+    }
+
+    public function verifySubmission(Request $request, Umkm $umkm)
+    {
+        $validated = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+        ]);
+
+        $decision = $validated['decision'];
+        $umkm->update([
+            'verification_status' => $decision,
+            'is_active' => $decision === 'approved',
+            'verified_by' => $request->user()->id,
+            'verified_at' => now(),
+        ]);
+
+        $label = $decision === 'approved' ? 'disetujui' : 'ditolak';
+        ActivityLogger::log('VERIFIKASI_UMKM', 'UMKM', "Pendaftaran UMKM {$umkm->business_name} {$label}", $request->user(), $request);
+
+        return redirect()
+            ->route('umkm.index', ['tab' => 'data'])
+            ->with('success', "Pendaftaran UMKM \"{$umkm->business_name}\" berhasil {$label}.");
     }
 }

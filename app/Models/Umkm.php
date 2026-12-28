@@ -15,6 +15,12 @@ class Umkm extends Model
         'belum' => 'Belum',
     ];
 
+    public const VERIFICATION_STATUSES = [
+        'pending' => 'Menunggu Verifikasi',
+        'approved' => 'Disetujui',
+        'rejected' => 'Ditolak',
+    ];
+
     protected $fillable = [
         'customer_id',
         'business_name',
@@ -48,6 +54,10 @@ class Umkm extends Model
         'photos',
         'total_photo_size',
         'is_active',
+        'verification_status',
+        'submitted_via_token',
+        'verified_by',
+        'verified_at',
         'notes',
         'created_by',
     ];
@@ -57,6 +67,7 @@ class Umkm extends Model
         return [
             'has_npwp' => 'boolean',
             'is_active' => 'boolean',
+            'verified_at' => 'datetime',
             'photos' => 'array',
             'total_photo_size' => 'integer',
             'established_year' => 'integer',
@@ -87,6 +98,16 @@ class Umkm extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function verifier(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    public function getVerificationLabelAttribute(): string
+    {
+        return self::VERIFICATION_STATUSES[$this->verification_status ?? 'approved'] ?? 'Disetujui';
     }
 
     public function supplier(): HasOne
@@ -180,6 +201,11 @@ class Umkm extends Model
         $halalStatus = trim((string) ($filters['halal_status'] ?? ''));
         if ($halalStatus !== '' && in_array($halalStatus, array_keys(self::LEGAL_STATUSES), true)) {
             $query->where('halal_status', $halalStatus);
+        }
+
+        $verificationStatus = trim((string) ($filters['verification_status'] ?? ''));
+        if ($verificationStatus !== '' && in_array($verificationStatus, array_keys(self::VERIFICATION_STATUSES), true)) {
+            $query->where('verification_status', $verificationStatus);
         }
 
         return $query;

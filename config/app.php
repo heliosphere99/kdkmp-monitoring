@@ -14,7 +14,7 @@ return [
     */
 
     'name' => env('APP_NAME', 'Laravel'),
-    'version' => env('APP_VERSION', '1.12.0'),
+    'version' => env('APP_VERSION', '1.13.0'),
     'agrinas_reconcile_channels' => ['tunai'],
 
     /*

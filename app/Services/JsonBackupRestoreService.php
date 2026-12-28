@@ -30,6 +30,8 @@ class JsonBackupRestoreService
         'racks',
         'rack_items',
         'customers',
+        'umkms',
+        'umkm_invite_links',
         'stbs',
         'stb_items',
         'product_batches',

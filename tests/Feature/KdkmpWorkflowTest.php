@@ -2728,7 +2728,7 @@ class KdkmpWorkflowTest extends TestCase
         $zip = new \ZipArchive;
         $this->assertTrue($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
         $zip->addFromString('kdkmp-monitoring-main/update.json', json_encode([
-            'version' => '1.12.0',
+            'version' => '1.14.0',
             'changelog' => 'Rilis modul Update App otomatis',
             'delete_files' => [
                 'app/Services/ObsoleteHelper.php',
@@ -2736,8 +2736,8 @@ class KdkmpWorkflowTest extends TestCase
                 'public/installed.lock', // Harus diabaikan oleh Protected Paths
             ],
         ]));
-        $zip->addFromString('kdkmp-monitoring-main/app/Services/NewFeatureService.php', '<?php // new feature v1.12.0');
-        $zip->addFromString('kdkmp-monitoring-main/resources/views/release-note.blade.php', '<div>v1.12.0</div>');
+        $zip->addFromString('kdkmp-monitoring-main/app/Services/NewFeatureService.php', '<?php // new feature v1.14.0');
+        $zip->addFromString('kdkmp-monitoring-main/resources/views/release-note.blade.php', '<div>v1.14.0</div>');
         // Sisipkan file sensitif ke dalam ZIP untuk menguji proteksi anti-timpa
         $zip->addFromString('kdkmp-monitoring-main/.env', 'APP_KEY=HIJACKED');
         $zip->addFromString('kdkmp-monitoring-main/.htaccess', '# HIJACKED');
@@ -2750,7 +2750,7 @@ class KdkmpWorkflowTest extends TestCase
         $downgradeZipPath = storage_path('app/test_downgrade_1_0_0.zip');
 
         try {
-            $badUpload = new \Illuminate\Http\UploadedFile($zipPath, 'kdkmp-monitoring-v1.12.0.zip', 'application/zip', null, true);
+            $badUpload = new \Illuminate\Http\UploadedFile($zipPath, 'kdkmp-monitoring-v1.14.0.zip', 'application/zip', null, true);
 
             // 4. Konfirmasi password Manajer wajib benar
             $this->post(route('pengaturan.update-app.store'), [
@@ -2759,7 +2759,7 @@ class KdkmpWorkflowTest extends TestCase
             ])->assertSessionHasErrors('password');
 
             // 5. Jalankan pembaruan dengan password Manajer yang benar
-            $validUpload = new \Illuminate\Http\UploadedFile($zipPath, 'kdkmp-monitoring-v1.12.0.zip', 'application/zip', null, true);
+            $validUpload = new \Illuminate\Http\UploadedFile($zipPath, 'kdkmp-monitoring-v1.14.0.zip', 'application/zip', null, true);
             $this->post(route('pengaturan.update-app.store'), [
                 'update_zip' => $validUpload,
                 'changelog' => 'Peningkatan performa & fitur update ZIP',
@@ -2789,9 +2789,9 @@ class KdkmpWorkflowTest extends TestCase
             // Pastikan maintenance mode sudah mati kembali
             $this->assertFalse(app()->isDownForMaintenance());
 
-            // Pastikan riwayat app_updates & AuditLog tercatat serta versi berubah ke 1.12.0
+            // Pastikan riwayat app_updates & AuditLog tercatat serta versi berubah ke 1.14.0
             $updRecord = \App\Models\AppUpdate::latest('id')->firstOrFail();
-            $this->assertEquals('1.12.0', $updRecord->version);
+            $this->assertEquals('1.14.0', $updRecord->version);
             $this->assertEquals('success', $updRecord->status);
             $this->assertEquals(2, $updRecord->files_updated_count);
             $this->assertEquals($manager->id, $updRecord->updated_by);
@@ -2805,22 +2805,22 @@ class KdkmpWorkflowTest extends TestCase
 
             $this->get(route('pengaturan.update-app.index'))
                 ->assertOk()
-                ->assertSee('v1.12.0')
+                ->assertSee('v1.14.0')
                 ->assertSee('readonly', false)
                 ->assertSee('Lihat Detail Perubahan')
                 ->assertSee('Detail Riwayat Pembaruan Aplikasi')
                 ->assertSee('Peningkatan performa')
                 ->assertSee('2 file');
 
-            // 6. Hotfix ZIP TANPA update.json yang hanya berisi 1 folder app/Services/* (versi sama 1.12.0)
+            // 6. Hotfix ZIP TANPA update.json yang hanya berisi 1 folder app/Services/* (versi sama 1.14.0)
             //    Wajib tetap tersalin ke app/Services/* (BUKAN ke Services/*) dan diizinkan (>=)
             $hz = new \ZipArchive;
             $this->assertTrue($hz->open($hotfixZipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
-            $hz->addFromString('app/Services/HotfixOnlyService.php', '<?php // hotfix v1.12.0');
+            $hz->addFromString('app/Services/HotfixOnlyService.php', '<?php // hotfix v1.14.0');
             $hz->addFromString('app/Services/AnotherHotfixService.php', '<?php // hotfix 2');
             $hz->close();
 
-            $hotfixUpload = new \Illuminate\Http\UploadedFile($hotfixZipPath, 'kdkmp-hotfix-v1.12.0.zip', 'application/zip', null, true);
+            $hotfixUpload = new \Illuminate\Http\UploadedFile($hotfixZipPath, 'kdkmp-hotfix-v1.14.0.zip', 'application/zip', null, true);
             $this->post(route('pengaturan.update-app.store'), [
                 'update_zip' => $hotfixUpload,
                 'password' => 'rahasiaManajer123',
@@ -2846,7 +2846,7 @@ class KdkmpWorkflowTest extends TestCase
                 ->assertSessionHas('error');
 
             $this->assertFileDoesNotExist($sandboxTarget.'/app/Services/ShouldNotCopy.php');
-            $this->assertSame('1.12.0', app(\App\Services\DynamicConfigService::class)->get('app_version'));
+            $this->assertSame('1.14.0', app(\App\Services\DynamicConfigService::class)->get('app_version'));
         } finally {
             config()->set('app.updater_target_path', null);
             @unlink($zipPath);
@@ -6103,8 +6103,10 @@ TXT;
             ->assertSee('Peta Alur &amp; Relasi Antar-Modul', false)
             ->assertSee('agrinas_bank_accounts')
             ->assertSee('Buku Tamu Wajib Login')
-            ->assertSee('Standar Ukuran &amp; Rasio Foto Portal Publik', false)
+            ->assertSee('Lampiran Standar Ukuran, Format &amp; Resolusi Foto Semua Modul', false)
             ->assertSee('1440 × 480 px')
+            ->assertSee('512 × 512 px')
+            ->assertSee('/daftar-umkm/{token}')
             ->assertSee('Rp 45.000')
             ->assertSee('Rp 47.000')
             ->assertSee('Kabupaten Pemalang')

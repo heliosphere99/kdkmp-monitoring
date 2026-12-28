@@ -205,7 +205,9 @@ class HybridMediaService
             $endpoint = $asDocument ? 'sendDocument' : 'sendPhoto';
             $field = $asDocument ? 'document' : 'photo';
 
-            $response = Http::timeout(60)
+            $response = Http::connectTimeout(15)
+                ->timeout(60)
+                ->withOptions($this->telegramCurlOptions())
                 ->attach($field, $this->prepareAttachPayload($payload), basename($absFilePath))
                 ->post("https://api.telegram.org/bot{$token}/{$endpoint}", [
                     'chat_id' => $chatId,
@@ -335,16 +337,22 @@ class HybridMediaService
         }
 
         try {
-            $meta = Http::timeout(8)->get("https://api.telegram.org/bot{$token}/getFile", [
-                'file_id' => $telegramFileId,
-            ]);
+            $meta = Http::connectTimeout(15)
+                ->timeout(20)
+                ->withOptions($this->telegramCurlOptions())
+                ->get("https://api.telegram.org/bot{$token}/getFile", [
+                    'file_id' => $telegramFileId,
+                ]);
 
             $filePath = $meta->json('result.file_path');
             if (! $filePath) {
                 return false;
             }
 
-            $binary = Http::timeout(15)->get("https://api.telegram.org/file/bot{$token}/{$filePath}");
+            $binary = Http::connectTimeout(15)
+                ->timeout(30)
+                ->withOptions($this->telegramCurlOptions())
+                ->get("https://api.telegram.org/file/bot{$token}/{$filePath}");
             if (! $binary->successful()) {
                 return false;
             }
@@ -474,7 +482,9 @@ class HybridMediaService
             throw new RuntimeException('Gagal membaca file sementara PDF untuk diunggah ke Telegram.');
         }
 
-        $response = Http::timeout(25)
+        $response = Http::connectTimeout(15)
+            ->timeout(45)
+            ->withOptions($this->telegramCurlOptions())
             ->attach('document', $this->prepareAttachPayload($binary), $originalName)
             ->post("https://api.telegram.org/bot{$token}/sendDocument", [
                 'chat_id' => $chatId,
@@ -719,16 +729,50 @@ class HybridMediaService
         $fallbackSize = strlen($binary);
         $endpoint = $asDocument ? 'sendDocument' : 'sendPhoto';
         $field = $asDocument ? 'document' : 'photo';
+        $url = "https://api.telegram.org/bot{$token}/{$endpoint}";
+        $formData = [
+            'chat_id' => $chatId,
+            'caption' => Str::limit($caption ?: 'Media KDKMP Desa Lawatan', 950),
+        ];
 
-        $response = Http::timeout(45)
-            ->attach($field, $this->prepareAttachPayload($binary), $filename)
-            ->post("https://api.telegram.org/bot{$token}/{$endpoint}", [
-                'chat_id' => $chatId,
-                'caption' => Str::limit($caption ?: 'Media KDKMP Desa Lawatan', 950),
-            ]);
+        $attempts = 0;
+        while (true) {
+            $attempts++;
+            try {
+                $response = Http::connectTimeout(15)
+                    ->timeout(45)
+                    ->withOptions($this->telegramCurlOptions())
+                    ->attach($field, $this->prepareAttachPayload($binary), $filename)
+                    ->post($url, $formData);
+                break;
+            } catch (ConnectionException $e) {
+                $errMsg = $e->getMessage();
+                $safeMsg = SecuritySanitizer::maskSensitive($errMsg, [$token]);
+                $isTimeout = stripos($errMsg, 'cURL error 28') !== false
+                    || stripos($errMsg, 'timed out') !== false
+                    || stripos($errMsg, 'timeout') !== false;
+                $isSsl35 = stripos($errMsg, 'cURL error 35') !== false
+                    || stripos($errMsg, 'SSL protocol error') !== false;
+
+                \Illuminate\Support\Facades\Log::warning("Gagal koneksi saat upload Telegram {$endpoint}", [
+                    'attempt' => $attempts,
+                    'is_timeout' => $isTimeout,
+                    'is_ssl_error_35' => $isSsl35,
+                    'error' => $safeMsg,
+                ]);
+
+                // Retry maksimal 1x hanya untuk timeout (cURL 28), BUKAN cURL 35 agar mencegah duplikasi foto di Telegram
+                if ($isTimeout && ! $isSsl35 && $attempts < 2) {
+                    usleep(300000);
+                    continue;
+                }
+
+                throw new ConnectionException('Koneksi ke Telegram gagal: '.$safeMsg, $e->getCode(), $e);
+            }
+        }
 
         if (! $response->successful() || ! ($response->json('ok') ?? false)) {
-            $desc = $response->json('description') ?: ('HTTP '.$response->status());
+            $desc = SecuritySanitizer::maskSensitive((string) ($response->json('description') ?: ('HTTP '.$response->status())), [$token]);
             throw new RuntimeException('Gagal mengunggah berkas ke Telegram: '.$desc);
         }
 
@@ -1067,7 +1111,7 @@ class HybridMediaService
             throw new RuntimeException('Konfigurasi Telegram atau ID file tidak valid.');
         }
 
-        $httpOpts = ['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]];
+        $httpOpts = $this->telegramCurlOptions();
         $pathCacheKey = 'tg_file_path:'.sha1($telegramFileId);
         $cachedPath = Cache::get($pathCacheKey);
         $filePath = is_string($cachedPath) && trim($cachedPath) !== '' ? trim($cachedPath) : '';
@@ -1133,7 +1177,7 @@ class HybridMediaService
             throw new RuntimeException('Konfigurasi Telegram atau ID file tidak valid.');
         }
 
-        $httpOpts = ['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]];
+        $httpOpts = $this->telegramCurlOptions();
         $pathCacheKey = 'tg_file_path:'.sha1($telegramFileId);
         $cachedPath = Cache::get($pathCacheKey);
         $filePath = is_string($cachedPath) && trim($cachedPath) !== '' ? trim($cachedPath) : '';
@@ -1211,6 +1255,23 @@ class HybridMediaService
         }
 
         return $filePath;
+    }
+
+    /**
+     * Opsi cURL eksplisit agar koneksi ke api.telegram.org stabil di XAMPP & shared hosting cPanel
+     * (hindari IPv6 macet, negosiasi HTTP/2 bermasalah, dan cURL error 35 TLS 1.3).
+     *
+     * @return array{curl: array<int, int>}
+     */
+    private function telegramCurlOptions(): array
+    {
+        return [
+            'curl' => [
+                CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+                CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
+                CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
+            ],
+        ];
     }
 
     /**

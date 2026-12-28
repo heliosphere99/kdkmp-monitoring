@@ -133,37 +133,44 @@
         </table>
     </div>
 
-    {{-- Standar Ukuran & Rasio Foto Portal Publik --}}
-    <div class="mt-4 break-inside-avoid">
+    {{-- Lampiran Standar Ukuran, Format & Resolusi Foto Semua Modul --}}
+    <div class="mt-4">
         <div class="text-[11px] font-extrabold text-[#134E5E] uppercase mb-1.5">
-            Standar Ukuran &amp; Rasio Foto Portal Publik (px)
+            Lampiran Standar Ukuran, Format &amp; Resolusi Foto Semua Modul
         </div>
-        <table class="w-full border-collapse text-[9.5px]">
+        <table class="w-full border-collapse text-[8.5px]">
             <thead>
                 <tr class="bg-[#134E5E] text-white">
-                    <th class="border border-slate-300 px-2 py-1 text-left w-36">Slot Gambar</th>
-                    <th class="border border-slate-300 px-2 py-1 text-left w-28">Ukuran (px)</th>
-                    <th class="border border-slate-300 px-2 py-1 text-left w-28">Rasio</th>
-                    <th class="border border-slate-300 px-2 py-1 text-left">Penyimpanan &amp; Tips Komposisi</th>
+                    <th class="border border-slate-300 px-1.5 py-1 text-left w-[24%]">Modul / Menu</th>
+                    <th class="border border-slate-300 px-1.5 py-1 text-left w-[14%]">Jml. Maks.</th>
+                    <th class="border border-slate-300 px-1.5 py-1 text-left w-[16%]">Batas Ukuran</th>
+                    <th class="border border-slate-300 px-1.5 py-1 text-left w-[15%]">Format</th>
+                    <th class="border border-slate-300 px-1.5 py-1 text-left w-[17%]">Resolusi / Rasio</th>
+                    <th class="border border-slate-300 px-1.5 py-1 text-left">Penyimpanan</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach(($photoSpecs ?? []) as $idx => $ps)
-                    <tr class="{{ $idx % 2 === 1 ? 'bg-slate-50/70' : '' }}">
-                        <td class="border border-slate-300 px-2 py-1 font-bold text-slate-900 align-top">
+                    <tr class="{{ $idx % 2 === 1 ? 'bg-slate-50/70' : '' }}" style="break-inside: avoid;">
+                        <td class="border border-slate-300 px-1.5 py-1 font-bold text-slate-900 align-top">
                             {{ $ps['slot'] }}
-                            <div class="text-[8.5px] font-mono font-normal text-slate-500">{{ $ps['menu'] }}</div>
+                            <div class="text-[7.5px] font-mono font-normal text-slate-500">{{ $ps['menu'] }}</div>
                         </td>
-                        <td class="border border-slate-300 px-2 py-1 font-mono font-bold text-[#134E5E] align-top">{{ $ps['ukuran'] }}</td>
-                        <td class="border border-slate-300 px-2 py-1 align-top">{{ $ps['rasio'] }}</td>
-                        <td class="border border-slate-300 px-2 py-1 text-slate-700 align-top">
-                            <div class="font-semibold">{{ $ps['lokasi'] }}</div>
-                            <div>{{ $ps['tips'] }}</div>
+                        <td class="border border-slate-300 px-1.5 py-1 align-top">{{ $ps['maks'] ?? '-' }}</td>
+                        <td class="border border-slate-300 px-1.5 py-1 align-top">{{ $ps['batas'] ?? '-' }}</td>
+                        <td class="border border-slate-300 px-1.5 py-1 font-mono align-top">{{ $ps['format'] ?? '-' }}</td>
+                        <td class="border border-slate-300 px-1.5 py-1 align-top">
+                            <div class="font-mono font-bold text-[#134E5E]">{{ $ps['ukuran'] }}</div>
+                            <div>{{ $ps['rasio'] }}</div>
                         </td>
+                        <td class="border border-slate-300 px-1.5 py-1 text-slate-700 align-top">{{ $ps['lokasi'] }}</td>
                     </tr>
                 @endforeach
             </tbody>
         </table>
+        <div class="mt-1.5 text-[8.5px] text-slate-600 italic">
+            Tips Upload &amp; Cetak: Gunakan pencahayaan cukup, hindari screenshot buram/terpotong, dan sesuaikan ukuran file agar upload ke Telegram Cloud lebih cepat &amp; aman di hosting.
+        </div>
     </div>
 
     {{-- Pembagian Tugas per Jabatan --}}

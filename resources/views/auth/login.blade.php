@@ -60,6 +60,28 @@
         <!-- Right Split Panel (Login Form) -->
         <div class="flex items-center justify-center p-6 sm:p-12 bg-white">
             <div class="w-full max-w-md">
+                <!-- Status Koneksi + Jam Real-Time (Zona Waktu Setting Aplikasi) -->
+                <div
+                    x-data="loginStatusWidget({
+                        pingUrl: @js(route('ping')),
+                        serverEpochMs: {{ (int) ($serverEpochMs ?? now()->getTimestampMs()) }},
+                        timezone: @js($serverTimezone ?? kdkmp_setting('timezone', 'Asia/Jakarta')),
+                        tzLabel: @js($serverTzLabel ?? kdkmp_tz_label()),
+                    })"
+                    class="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-[11px]"
+                >
+                    <div class="font-semibold text-slate-700 font-mono tabular-nums" x-text="clockText">—</div>
+                    <div
+                        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-bold whitespace-nowrap"
+                        :class="badgeClass"
+                        :title="connDetail"
+                    >
+                        <span class="w-2 h-2 rounded-full" :class="dotClass"></span>
+                        <span x-text="connLabel">Mengecek...</span>
+                        <span class="font-mono font-semibold opacity-90" x-text="latencyText"></span>
+                    </div>
+                </div>
+
                 <h1 class="text-2xl font-extrabold text-[#134E5E] leading-snug">
                     Masuk Ke Akun<br>{{ $geraiName }}
                 </h1>
@@ -146,6 +168,174 @@
             </div>
         </div>
     </div>
+
+    <script>
+        function loginStatusWidget(cfg) {
+            return {
+                pingUrl: cfg.pingUrl,
+                tz: cfg.timezone || 'Asia/Jakarta',
+                tzLabel: cfg.tzLabel || 'WIB',
+                offsetMs: Number(cfg.serverEpochMs || Date.now()) - Date.now(),
+
+                clockText: '—',
+                connState: 'checking', // checking | fast | slow | very_slow | offline
+                latencyMs: null,
+                _clockTimer: null,
+                _pingTimer: null,
+                _onlineHandler: null,
+                _offlineHandler: null,
+                _visHandler: null,
+
+                get connLabel() {
+                    switch (this.connState) {
+                        case 'fast': return 'Cepat';
+                        case 'slow': return 'Lambat';
+                        case 'very_slow': return 'Sangat Lambat';
+                        case 'offline': return 'Terputus';
+                        default: return 'Mengecek';
+                    }
+                },
+                get latencyText() {
+                    if (this.connState === 'offline') return '(—)';
+                    if (this.latencyMs === null) return '';
+                    return `(${this.latencyMs} ms)`;
+                },
+                get connDetail() {
+                    return this.connState === 'offline'
+                        ? 'Koneksi ke server gagal, timeout (>3000 ms), atau perangkat sedang offline.'
+                        : `Latensi ke server: ${this.latencyMs ?? 0} ms`;
+                },
+                get badgeClass() {
+                    switch (this.connState) {
+                        case 'fast': return 'bg-emerald-50 border-emerald-200 text-emerald-800';
+                        case 'slow': return 'bg-amber-50 border-amber-200 text-amber-800';
+                        case 'very_slow': return 'bg-orange-50 border-orange-300 text-orange-800';
+                        case 'offline': return 'bg-rose-50 border-rose-200 text-rose-700';
+                        default: return 'bg-slate-100 border-slate-200 text-slate-600';
+                    }
+                },
+                get dotClass() {
+                    switch (this.connState) {
+                        case 'fast': return 'bg-emerald-500';
+                        case 'slow': return 'bg-amber-500';
+                        case 'very_slow': return 'bg-orange-500';
+                        case 'offline': return 'bg-rose-500';
+                        default: return 'bg-slate-400 animate-pulse';
+                    }
+                },
+
+                init() {
+                    this.updateClock();
+                    this._clockTimer = setInterval(() => this.updateClock(), 1000);
+
+                    this._onlineHandler = () => this.checkPing();
+                    this._offlineHandler = () => {
+                        this.connState = 'offline';
+                        this.latencyMs = null;
+                    };
+                    this._visHandler = () => {
+                        if (document.visibilityState === 'visible') {
+                            this.checkPing();
+                            this.startPingLoop();
+                        } else {
+                            this.stopPingLoop();
+                        }
+                    };
+
+                    window.addEventListener('online', this._onlineHandler);
+                    window.addEventListener('offline', this._offlineHandler);
+                    document.addEventListener('visibilitychange', this._visHandler);
+
+                    if (document.visibilityState === 'visible') {
+                        this.checkPing();
+                        this.startPingLoop();
+                    }
+                },
+
+                startPingLoop() {
+                    this.stopPingLoop();
+                    this._pingTimer = setInterval(() => {
+                        if (document.visibilityState === 'visible') {
+                            this.checkPing();
+                        }
+                    }, 7000);
+                },
+
+                stopPingLoop() {
+                    if (this._pingTimer) {
+                        clearInterval(this._pingTimer);
+                        this._pingTimer = null;
+                    }
+                },
+
+                updateClock() {
+                    const nowServer = new Date(Date.now() + this.offsetMs);
+                    try {
+                        const dateStr = new Intl.DateTimeFormat('id-ID', {
+                            timeZone: this.tz,
+                            weekday: 'long',
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric',
+                        }).format(nowServer);
+                        const timeParts = new Intl.DateTimeFormat('en-GB', {
+                            timeZone: this.tz,
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                            hour12: false,
+                        }).format(nowServer);
+                        this.clockText = `${dateStr} • ${timeParts} ${this.tzLabel}`;
+                    } catch (e) {
+                        this.clockText = `${nowServer.toLocaleString('id-ID')} ${this.tzLabel}`;
+                    }
+                },
+
+                async checkPing() {
+                    if (!navigator.onLine) {
+                        this.connState = 'offline';
+                        this.latencyMs = null;
+                        return;
+                    }
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 3000);
+                    const start = performance.now();
+                    try {
+                        const res = await fetch(this.pingUrl, {
+                            method: 'GET',
+                            cache: 'no-store',
+                            signal: controller.signal,
+                        });
+                        if (!res.ok) {
+                            throw new Error('Ping failed');
+                        }
+                        const ms = Math.max(1, Math.round(performance.now() - start));
+                        this.latencyMs = ms;
+                        if (ms < 300) {
+                            this.connState = 'fast';
+                        } else if (ms <= 1000) {
+                            this.connState = 'slow';
+                        } else {
+                            this.connState = 'very_slow';
+                        }
+                    } catch (e) {
+                        this.connState = 'offline';
+                        this.latencyMs = null;
+                    } finally {
+                        clearTimeout(timeoutId);
+                    }
+                },
+
+                destroy() {
+                    if (this._clockTimer) clearInterval(this._clockTimer);
+                    this.stopPingLoop();
+                    if (this._onlineHandler) window.removeEventListener('online', this._onlineHandler);
+                    if (this._offlineHandler) window.removeEventListener('offline', this._offlineHandler);
+                    if (this._visHandler) document.removeEventListener('visibilitychange', this._visHandler);
+                },
+            };
+        }
+    </script>
 
     @if(!empty($turnstileActive) && (session('error') || $errors->any()))
         <script>

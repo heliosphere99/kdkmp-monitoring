@@ -99,42 +99,129 @@
 
     <!-- Header & Toolbar -->
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 sm:p-5 space-y-4">
-        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div>
-                <h1 class="text-lg font-extrabold text-slate-800">Pendataan &amp; Kemitraan UMKM Desa</h1>
-                <p class="text-xs text-slate-500">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
+            <div class="min-w-0 flex-1 space-y-1">
+                <h1 class="text-lg sm:text-xl font-bold text-slate-800 leading-snug">Pendataan &amp; Kemitraan UMKM Desa</h1>
+                <p class="text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
                     Database internal pelaku UMKM binaan &amp; mitra KDKMP, wilayah administrasi Indonesia, legalitas (NIB/Halal/PIRT), serta galeri foto di Telegram Cloud (maks. 5 foto, &le; 1 MB).
                 </p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
-                @if($canCreate)
-                    <button type="button" @click="openCreateModal()"
-                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-bold shadow-xs transition cursor-pointer">
-                        + Tambah UMKM
+            <div class="w-full lg:w-auto shrink-0 flex flex-wrap items-center gap-2 lg:justify-end">
+                <!-- Dropdown Cetak & Ekspor (Sekunder) -->
+                <div class="relative" x-data="{ exportMenuOpen: false }" @click.outside="exportMenuOpen = false" @keydown.escape.window="exportMenuOpen = false">
+                    <button
+                        type="button"
+                        @click="exportMenuOpen = !exportMenuOpen"
+                        aria-haspopup="menu"
+                        :aria-expanded="exportMenuOpen ? 'true' : 'false'"
+                        class="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+                    >
+                        <svg class="w-4 h-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659"/>
+                        </svg>
+                        <span>Cetak &amp; Ekspor</span>
+                        <svg class="w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform" :class="{ 'rotate-180': exportMenuOpen }" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                        </svg>
                     </button>
-                    <button type="button" @click="openImportModal()"
-                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer">
-                        📥 Import Excel
+
+                    <div
+                        x-show="exportMenuOpen"
+                        x-cloak
+                        x-transition.opacity.duration.150ms
+                        role="menu"
+                        class="absolute left-0 lg:left-auto lg:right-0 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white shadow-lg py-1.5 z-40"
+                    >
+                        <a href="{{ route('umkm.blangko.pdf') }}"
+                           target="_blank"
+                           role="menuitem"
+                           @click="exportMenuOpen = false"
+                           class="w-full px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 whitespace-nowrap transition">
+                            <svg class="w-4 h-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+                            </svg>
+                            <span>Blangko PDF</span>
+                        </a>
+                        <a href="{{ route('umkm.template') }}"
+                           role="menuitem"
+                           @click="exportMenuOpen = false"
+                           class="w-full px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 whitespace-nowrap transition">
+                            <svg class="w-4 h-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+                            </svg>
+                            <span>Template .xlsx</span>
+                        </a>
+                        @if($canExport)
+                            <a href="{{ route('umkm.export', request()->only(['q', 'classification_id', 'partnership_type_id', 'nib_status', 'halal_status', 'verification_status'])) }}"
+                               role="menuitem"
+                               @click="exportMenuOpen = false"
+                               class="w-full px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 whitespace-nowrap transition">
+                                <svg class="w-4 h-4 shrink-0 text-emerald-600" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
+                                </svg>
+                                <span>Export Excel</span>
+                            </a>
+                            <a href="{{ route('umkm.pdf', request()->only(['q', 'classification_id', 'partnership_type_id', 'nib_status', 'halal_status', 'verification_status'])) }}"
+                               target="_blank"
+                               role="menuitem"
+                               title="Preview &amp; Cetak A4 (Kop Surat)"
+                               @click="exportMenuOpen = false"
+                               class="w-full px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 whitespace-nowrap transition">
+                                <svg class="w-4 h-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659"/>
+                                </svg>
+                                <span>Cetak A4</span>
+                            </a>
+                        @endif
+                        @if($canCreate)
+                            <div class="my-1 border-t border-slate-100"></div>
+                            <button type="button"
+                                    role="menuitem"
+                                    @click="exportMenuOpen = false; openImportModal()"
+                                    class="w-full px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 whitespace-nowrap cursor-pointer transition">
+                                <svg class="w-4 h-4 shrink-0 text-emerald-600" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+                                </svg>
+                                <span>Import Excel</span>
+                            </button>
+                        @endif
+                    </div>
+                </div>
+
+                @if($canCreate || $canEdit)
+                    <button type="button" @click="inviteOpen = true"
+                            class="h-9 px-3 rounded-lg border border-[#134E5E] bg-teal-50 hover:bg-teal-100 text-[#134E5E] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244"/>
+                        </svg>
+                        <span>Link Publik</span>
                     </button>
                 @endif
-                <a href="{{ route('umkm.template') }}"
-                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition">
-                    📄 Template .xlsx
-                </a>
-                @if($canExport)
-                    <a href="{{ route('umkm.export', request()->only(['q', 'classification_id', 'partnership_type_id', 'nib_status', 'halal_status'])) }}"
-                       class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-bold transition">
-                        📊 Export Excel
-                    </a>
-                    <a href="{{ route('umkm.pdf', request()->only(['q', 'classification_id', 'partnership_type_id', 'nib_status', 'halal_status'])) }}"
-                       target="_blank"
-                       class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition">
-                        🖨️ Preview &amp; Cetak A4 (Kop Surat)
-                    </a>
+
+                @if($canCreate)
+                    <button type="button" @click="openCreateModal()"
+                            class="h-9 px-3.5 rounded-lg bg-[#134E5E] hover:bg-[#0F3D4C] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs transition cursor-pointer">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+                        </svg>
+                        <span>Tambah UMKM</span>
+                    </button>
                 @endif
             </div>
         </div>
+
+        @if(($pendingCount ?? 0) > 0)
+            <div class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                <div>
+                    Ada <strong>{{ $pendingCount }}</strong> pendaftaran UMKM mandiri yang <strong>Menunggu Verifikasi</strong>. Data tidak aktif sampai Anda menyetujuinya.
+                </div>
+                <a href="{{ route('umkm.index', ['tab' => 'data', 'verification_status' => 'pending']) }}"
+                   class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition">
+                    Tampilkan Pending
+                </a>
+            </div>
+        @endif
 
         <!-- Filter Bar -->
         <form method="GET" action="{{ route('umkm.index') }}" class="flex flex-wrap items-end gap-2.5 pt-3 border-t border-slate-100">
@@ -185,6 +272,16 @@
                 </select>
             </div>
 
+            <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Verifikasi</label>
+                <select name="verification_status" onchange="this.form.submit()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold">
+                    <option value="">Semua Status</option>
+                    <option value="pending" @selected(($filters['verification_status'] ?? '') === 'pending')>Menunggu Verifikasi</option>
+                    <option value="approved" @selected(($filters['verification_status'] ?? '') === 'approved')>Disetujui</option>
+                    <option value="rejected" @selected(($filters['verification_status'] ?? '') === 'rejected')>Ditolak</option>
+                </select>
+            </div>
+
             <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] text-white text-xs font-bold cursor-pointer">Filter</button>
             @if(array_filter($filters))
                 <a href="{{ route('umkm.index', ['tab' => 'data']) }}" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Reset</a>
@@ -221,7 +318,7 @@
                         <th class="px-3 py-2.5 text-left">Desa / Alamat</th>
                         <th class="px-3 py-2.5 text-left">Legalitas</th>
                         <th class="px-3 py-2.5 text-center w-24">Foto</th>
-                        <th class="px-3 py-2.5 text-center w-36">Aksi</th>
+                        <th class="px-3 py-2.5 text-center w-44">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
@@ -230,9 +327,13 @@
                         <tr class="hover:bg-slate-50/80">
                             <td class="px-3 py-2.5 text-center font-semibold text-slate-600">{{ $umkms->firstItem() + $idx }}</td>
                             <td class="px-3 py-2.5">
-                                <div class="font-extrabold text-slate-800 flex items-center gap-1.5">
+                                <div class="font-extrabold text-slate-800 flex flex-wrap items-center gap-1.5">
                                     <span>{{ $u->business_name }}</span>
-                                    @if(! $u->is_active)
+                                    @if(($u->verification_status ?? 'approved') === 'pending')
+                                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9.5px] font-extrabold">Menunggu Verifikasi</span>
+                                    @elseif(($u->verification_status ?? 'approved') === 'rejected')
+                                        <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-bold">Ditolak</span>
+                                    @elseif(! $u->is_active)
                                         <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-bold">Non-Aktif</span>
                                     @endif
                                 </div>
@@ -310,11 +411,36 @@
                                             class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
                                         <x-action-icon name="detail" />
                                     </button>
+                                    <a href="{{ route('umkm.cetak.pdf', $u) }}"
+                                       target="_blank"
+                                       title="Cetak Profil &amp; Foto UMKM (A4)"
+                                       aria-label="Cetak profil dan foto {{ $u->business_name }}"
+                                       class="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:border-[#134E5E] hover:bg-teal-50 text-slate-700 hover:text-[#134E5E] whitespace-nowrap transition">
+                                        <x-action-icon name="pdf" />
+                                    </a>
                                     @if($canEdit)
                                         <button type="button" @click="openEditModal({{ $u->id }})" title="Edit UMKM"
                                                 class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 cursor-pointer">
                                             <x-action-icon name="edit" />
                                         </button>
+                                    @endif
+                                    @if($canEdit && ($u->verification_status ?? 'approved') === 'pending')
+                                        <form method="POST" action="{{ route('umkm.verify', $u) }}" class="inline-flex">
+                                            @csrf
+                                            <input type="hidden" name="decision" value="approved">
+                                            <button type="submit" title="Setujui Pendaftaran" aria-label="Setujui {{ $u->business_name }}"
+                                                    class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 cursor-pointer transition">
+                                                <x-action-icon name="check" />
+                                            </button>
+                                        </form>
+                                        <form method="POST" action="{{ route('umkm.verify', $u) }}" class="inline-flex" data-confirm="Tolak pendaftaran UMKM {{ $u->business_name }}?">
+                                            @csrf
+                                            <input type="hidden" name="decision" value="rejected">
+                                            <button type="submit" title="Tolak Pendaftaran" aria-label="Tolak {{ $u->business_name }}"
+                                                    class="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 cursor-pointer transition text-xs font-bold">
+                                                &times;
+                                            </button>
+                                        </form>
                                     @endif
                                     @if($canDelete)
                                         <x-action-menu width="w-44">
@@ -348,7 +474,14 @@
                 <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2.5 text-xs bg-white">
                     <div class="flex items-start justify-between gap-2">
                         <div>
-                            <div class="font-extrabold text-slate-800 text-sm">{{ $u->business_name }}</div>
+                            <div class="font-extrabold text-slate-800 text-sm flex flex-wrap items-center gap-1.5">
+                                <span>{{ $u->business_name }}</span>
+                                @if(($u->verification_status ?? 'approved') === 'pending')
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9.5px] font-extrabold">Menunggu Verifikasi</span>
+                                @elseif(($u->verification_status ?? 'approved') === 'rejected')
+                                    <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-bold">Ditolak</span>
+                                @endif
+                            </div>
                             <div class="text-slate-600">Pemilik: <strong>{{ $u->owner_name }}</strong></div>
                         </div>
                         <span class="px-2 py-0.5 rounded-full bg-teal-50 text-[#134E5E] text-[10px] font-bold shrink-0">
@@ -896,6 +1029,118 @@
             </div>
         </div>
     </div>
+
+    <!-- Modal Kelola Link Pendaftaran Mandiri UMKM (Bertoken) -->
+    @if($canCreate || $canEdit)
+    <div x-show="inviteOpen" x-cloak @click.self="inviteOpen = false" @keydown.escape.window="inviteOpen = false"
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div class="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                    <h3 class="text-base font-extrabold text-[#134E5E]">Link Pendaftaran Mandiri UMKM</h3>
+                    <p class="text-[11px] text-slate-500">Bagikan ke warga agar mengisi formulir mandiri. Data kiriman otomatis masuk status <strong>Menunggu Verifikasi</strong>.</p>
+                </div>
+                <button type="button" @click="inviteOpen = false" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 font-bold cursor-pointer">✕</button>
+            </div>
+
+            <div class="p-5 overflow-y-auto space-y-4 text-xs">
+                @if(session('created_umkm_link'))
+                    <div class="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-1.5">
+                        <div class="font-bold text-emerald-900">Link Baru Siap Dibagikan:</div>
+                        <div class="flex items-center gap-2">
+                            <input type="text" readonly value="{{ session('created_umkm_link') }}" class="flex-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-[11px]">
+                            <button type="button" @click="copyInviteLink(@js(session('created_umkm_link')))"
+                                    class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer shrink-0">
+                                Salin
+                            </button>
+                        </div>
+                    </div>
+                @endif
+
+                @if($canCreate)
+                    <form method="POST" action="{{ route('umkm.invite.store') }}" class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                        @csrf
+                        <div class="font-bold text-slate-700">Buat Link Pendaftaran Baru</div>
+                        <div class="grid sm:grid-cols-3 gap-2.5">
+                            <div class="sm:col-span-1">
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Label (Opsional)</label>
+                                <input type="text" name="label" maxlength="120" placeholder="mis. RT 01–03"
+                                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Masa Aktif</label>
+                                <select name="duration_days" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
+                                    <option value="3">3 Hari</option>
+                                    <option value="7" selected>7 Hari</option>
+                                    <option value="14">14 Hari</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Batas Kiriman (Opsional)</label>
+                                <input type="number" name="max_submissions" min="1" max="1000" placeholder="Tanpa batas"
+                                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                            </div>
+                        </div>
+                        <div class="flex justify-end">
+                            <button type="submit" class="px-4 py-2 rounded-xl bg-[#134E5E] hover:bg-[#0F3D4C] text-white font-bold cursor-pointer">
+                                + Buat Link Undangan
+                            </button>
+                        </div>
+                    </form>
+                @endif
+
+                <div class="space-y-2">
+                    <div class="font-bold text-slate-700">Daftar Link Pendaftaran (20 Terbaru)</div>
+                    @forelse($inviteLinks ?? [] as $lnk)
+                        @php
+                            $lnkBadge = match ($lnk->status_key) {
+                                'active' => 'bg-emerald-100 text-emerald-800',
+                                'expired' => 'bg-amber-100 text-amber-800',
+                                'full' => 'bg-sky-100 text-sky-800',
+                                default => 'bg-rose-100 text-rose-700',
+                            };
+                        @endphp
+                        <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="font-bold text-slate-800">{{ $lnk->label ?: 'Link Pendaftaran UMKM' }}</span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $lnkBadge }}">{{ $lnk->status_label }}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-500">
+                                    Kiriman: <strong>{{ $lnk->submissions_count }}</strong>{{ $lnk->max_submissions ? ' / '.$lnk->max_submissions : '' }}
+                                    &bull; s/d {{ $lnk->expires_at ? format_tanggal_id($lnk->expires_at, true) : '-' }}
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input type="text" readonly value="{{ $lnk->public_url }}" class="flex-1 min-w-[180px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[10.5px] text-slate-700">
+                                <button type="button" @click="copyInviteLink(@js($lnk->public_url))"
+                                        class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#134E5E] text-slate-700 font-bold text-[11px] cursor-pointer">
+                                    <span x-text="copiedUrl === @js($lnk->public_url) ? 'Tersalin ✓' : 'Salin Link'"></span>
+                                </button>
+                                @if($canEdit && $lnk->is_active && $lnk->revoked_at === null)
+                                    <form method="POST" action="{{ route('umkm.invite.revoke', $lnk) }}" data-confirm="Nonaktifkan / cabut link pendaftaran ini? Warga tidak bisa lagi mengaksesnya.">
+                                        @csrf
+                                        <button type="submit" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold text-[11px] cursor-pointer transition">
+                                            Cabut
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+                        </div>
+                    @empty
+                        <div class="rounded-xl border border-dashed border-slate-200 p-5 text-center text-slate-400">
+                            Belum ada link pendaftaran mandiri yang dibuat.
+                        </div>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="px-5 py-3 border-t border-slate-100 bg-slate-50 flex justify-end">
+                <button type="button" @click="inviteOpen = false" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-xs font-bold text-slate-700 cursor-pointer">Tutup</button>
+            </div>
+        </div>
+    </div>
+    @endif
 </div>
 </div>
 
@@ -959,6 +1204,28 @@ window.kdkmpUmkmPage = function () {
         detailOpen: false,
         detailItem: null,
         importOpen: false,
+        inviteOpen: {{ session('open_invite_modal') ? 'true' : 'false' }},
+        copiedUrl: '',
+        copyInviteLink(url) {
+            if (!url) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).then(() => {
+                    this.copiedUrl = url;
+                    window.showToast?.('success', 'Link pendaftaran berhasil disalin.');
+                    setTimeout(() => { if (this.copiedUrl === url) this.copiedUrl = ''; }, 2000);
+                }).catch(() => {});
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = url;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+                this.copiedUrl = url;
+                window.showToast?.('success', 'Link pendaftaran berhasil disalin.');
+                setTimeout(() => { if (this.copiedUrl === url) this.copiedUrl = ''; }, 2000);
+            }
+        },
         importMode: 'insert_only',
         importLoading: false,
         importError: '',

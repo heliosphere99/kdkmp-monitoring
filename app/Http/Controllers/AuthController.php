@@ -24,10 +24,21 @@ class AuthController extends Controller
             return redirect()->route('dashboard');
         }
 
+        $tz = trim((string) kdkmp_setting('timezone', 'Asia/Jakarta')) ?: 'Asia/Jakarta';
+        $tzLabel = match ($tz) {
+            'Asia/Jakarta' => 'WIB',
+            'Asia/Makassar' => 'WITA',
+            'Asia/Jayapura' => 'WIT',
+            default => $tz,
+        };
+
         return view('auth.login', [
             'turnstileActive' => $turnstile->isActive(),
             'turnstileSiteKey' => $turnstile->getSiteKey(),
             'turnstileTheme' => $turnstile->getTheme(),
+            'serverEpochMs' => now($tz)->getTimestampMs(),
+            'serverTimezone' => $tz,
+            'serverTzLabel' => $tzLabel,
         ]);
     }
 
