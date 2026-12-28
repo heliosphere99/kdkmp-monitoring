@@ -10,6 +10,7 @@
     'searchPlaceholder' => '🔍 Ketik nama wilayah...',
     'disabledExpr' => 'false',
     'onChange' => '',
+    'triggerClass' => 'px-3 py-2 text-xs',
 ])
 
 <div
@@ -32,7 +33,7 @@
     <!-- Select2 Box Trigger -->
     <div
         @click="openDropdown({{ $disabledExpr }})"
-        class="w-full rounded-xl border bg-white px-3 py-2 text-xs flex items-center justify-between gap-2 transition select-none"
+        class="w-full rounded-xl border bg-white {{ $triggerClass }} flex items-center justify-between gap-2 transition select-none"
         :class="{
             'border-[#134E5E] ring-2 ring-[#134E5E]/15': open,
             'border-slate-300 hover:border-slate-400 cursor-pointer': !({{ $disabledExpr }}) && !open,

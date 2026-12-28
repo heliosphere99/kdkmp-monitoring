@@ -36,6 +36,8 @@ Thumbs.db
 /storage/app/temp_exports/*
 /storage/app/temp_ai/*
 /storage/app/import_logs/*
+/storage/app/update_logs/*
+/storage/app/portal_media_cache/*
 /storage/framework/sessions/*
 !/storage/framework/sessions/.gitignore
 /storage/framework/views/*

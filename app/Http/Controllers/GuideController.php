@@ -245,7 +245,11 @@ class GuideController extends Controller
                     ],
                     [
                         'judul' => 'Kontrol Keamanan, Audit Log, Backup SQL/JSON, Storage Diagnostic & Reset Data Manajer',
-                        'detail' => 'Manajer mengatur Matriks Hak Akses (dengan centang/hapus per kolom, termasuk modul SARPRAS & Utilitas), memantau Log Aktivitas & status Online/IP/ISP seluruh user + cetak PDF, rotasi 10 Backup SQL ke Telegram, Backup/Restore JSON (JsonBackupRestoreService mencakup agrinas_bank_accounts & agrinas_transfers), Storage Diagnostic (memindai struk_close_shift_doc, bukti_transfer_doc, & extra_attachments), Update App via ZIP, serta Reset Data Safety Lock (Kartu 1 Fresh menghapus transaksi & master termasuk agrinas_bank_accounts, aset & akun utilitas sambil mempertahankan kategori SARPRAS; Kartu 2 Reset Transaksi hanya menghapus transaksi/log termasuk agrinas_transfers tanpa menghapus master rekening Agrinas, aset, & akun utilitas). Seluruh pesan error disanitasi oleh SecuritySanitizer, input rahasia termasker, dan rute sensitif dilindungi rate limiter & public/.htaccess.',
+                        'detail' => 'Manajer mengatur Matriks Hak Akses (dengan centang/hapus per kolom, termasuk modul SARPRAS & Utilitas), memantau Log Aktivitas & status Online/IP/ISP seluruh user + cetak PDF, rotasi 10 Backup SQL ke Telegram, Backup/Restore JSON (JsonBackupRestoreService mencakup agrinas_bank_accounts, agrinas_transfers, & subsidy_rules), Storage Diagnostic (memindai struk_close_shift_doc, bukti_transfer_doc, & extra_attachments), serta Reset Data Safety Lock (Kartu 1 Fresh menghapus transaksi & master termasuk agrinas_bank_accounts, aset & akun utilitas sambil mempertahankan kategori SARPRAS; Kartu 2 Reset Transaksi hanya menghapus transaksi/log termasuk agrinas_transfers tanpa menghapus master rekening Agrinas, aset, & akun utilitas). Seluruh pesan error disanitasi oleh SecuritySanitizer, input rahasia termasker, dan rute sensitif dilindungi rate limiter & public/.htaccess.',
+                    ],
+                    [
+                        'judul' => 'In-App Updater 6-Tahap AJAX, Progress Bar 0%–100% & Download Log (.txt)',
+                        'detail' => 'Pada /pengaturan/update-app, pembaruan paket ZIP dijalankan bertahap dalam 6 request AJAX terpisah agar aman di shared hosting cPanel (bebas buffering SSE/WebSocket & minim risiko 504): (1) Upload & Validasi Paket, (2) Ekstrak & Cek Versi (hotfix >= diizinkan, downgrade < ditolak), (3) Backup DB ke Telegram (lanjut dengan status Peringatan kuning jika belum aktif/gagal), (4) Terapkan File (artisan down/up singkat dibungkus finally agar situs tidak pernah terkunci 503), (5) Migrasi DB & Clear Cache, dan (6) Verifikasi & Simpan Log. Dilengkapi progress bar dinamis 0%–100%, checklist status, pengaman beforeunload, mini log expandable berstempel waktu WIB, tombol Coba Lagi bila gagal, serta tombol Download Log (.txt) ter-sanitasi (tanpa token/API key/password, rotasi otomatis 20 file terbaru di storage/app/update_logs/, tersedia di panel progres maupun tabel Riwayat Pembaruan).',
                     ],
                 ],
             ],
@@ -274,6 +278,10 @@ class GuideController extends Controller
                     [
                         'judul' => 'Buku Tamu Wajib Login (Public ON & OFF) & Kritik Saran Anti-DDoS 5 Lapis',
                         'detail' => 'Pengisian & submit Buku Tamu (POST /buku-tamu) WAJIB LOGIN (middleware auth + throttle:10,1) baik ketika Portal Publik ON maupun OFF. Saat Public OFF, riwayat kunjungan di / tetap dapat dilihat umum namun tombol "+ Isi Buku Tamu" dan modal form diganti tautan "Login untuk Isi Buku Tamu". Saat Public ON, menu & halaman /buku-tamu hanya tampil setelah login. Form Kritik & Saran di Beranda dilindungi Rate Limiter (maks. 2/10 menit & 5/hari per IP), Honeypot, Time-Trap >= 3 detik, Captcha Matematika Session, serta sanitasi input; pesan masuk tampil di sub-menu Kritik & Saran Masuk.',
+                    ],
+                    [
+                        'judul' => 'Standar UI/UX Portal Publik Seragam & Cache Disk Lokal Media/Dokumen Telegram',
+                        'detail' => 'Seluruh halaman portal publik memakai satu layout seragam (container max-w-6xl, fokus keyboard focus-visible, navigasi & tombol mobile minimal 44px). Gambar artikel/infografis serta unduhan dokumen besar (> 2 MB via streaming sink Guzzle) dari Telegram Cloud di-cache secara atomik selama 7 hari di storage/app/portal_media_cache/ (tanpa memerlukan storage:link), dengan validasi status 200/ukuran > 0 dan fallback direktori temp bila izin folder cache terbatas agar beban server tetap ringan.',
                     ],
                 ],
             ],
@@ -334,6 +342,34 @@ class GuideController extends Controller
                     [
                         'judul' => 'Standar UI/UX Tabel Modern: DateRangePicker, Live Search, AJAX & Menu Aksi Ringkas (⋮)',
                         'detail' => 'Seluruh tab /sarpras, /surat, /log-aktivitas, /analisis-tiktok, dan /pengaturan?tab=wa memakai DateRangePicker seragam (Hari Ini, 7 Hari Terakhir, Bulan Ini, Bulan Lalu, Semua Waktu), Live Search debounce dengan overlay indikator "Memuat data...", serta modal AJAX tanpa me-reset nomor halaman atau filter aktif. Selain itu, seluruh tabel dengan lebih dari 3 aksi kini diseragamkan menampilkan maksimal 3 tombol utama dan menempatkan aksi sekunder (Link Publik, WA, Bukti Luar, Riwayat, Hapus, dll.) di dalam menu 3 titik (⋮) agar kolom aksi tetap rapi di Desktop & Mobile.',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'cek-subsidi',
+                'no' => '10',
+                'title' => 'Cek Kuota Komoditas Subsidi (/cek-subsidi & /cek-subsidi/aturan)',
+                'badge' => 'READ-ONLY & KUOTA',
+                'badge_color' => 'emerald',
+                'summary' => 'Pengecekan cepat kelayakan beli komoditas subsidi (non-pupuk) secara murni read-only langsung dari histori transaksi penjualan (sales & sale_items), tanpa tombol Catat Beli, tanpa tabel log baru, dan tanpa upload foto KK.',
+                'route_name' => 'cek-subsidi.index',
+                'route_label' => 'Buka Cek Kuota Subsidi',
+                'steps' => [
+                    [
+                        'judul' => 'Pencarian Live Search Warga (Nama, 16 Digit NIK, atau 16 Digit No. KK)',
+                        'detail' => 'Buka /cek-subsidi (tersedia untuk seluruh user dengan izin penjualan atau master). Ketik Nama, 16 digit NIK, atau 16 digit No. KK pada 1 kotak pencarian — hasil muncul otomatis (live search debounce ~300ms, tombol clear ×, sinkron URL ?q= saat refresh) dalam format NIK/KK tersamar (masked). Jika dicari lewat No. KK dan terdapat lebih dari 1 anggota keluarga terdaftar (berdasarkan kk_hash), daftar anggota se-KK langsung dapat diklik untuk memeriksa kuota masing-masing.',
+                    ],
+                    [
+                        'judul' => 'Kartu Status Kelayakan & Modal Riwayat Berpaginasi',
+                        'detail' => 'Setiap komoditas aktif tampil dengan status tegas Hijau ("Boleh Beli") atau Merah ("Tidak Bisa / Batas Tercapai"), sisa kuota tiap lapis periode (Harian / Mingguan Senin–Minggu / Bulanan dalam zona waktu WIB), info pemakaian anggota KK lain, waktu transaksi terakhir, serta pengingat eksternal (mis. web MAP/MyPertamina). Klik "Riwayat" untuk membuka modal riwayat transaksi berpaginasi (AJAX) langsung dari sales & sale_items.',
+                    ],
+                    [
+                        'judul' => 'Pengaturan Aturan Kuota Non-Pupuk (/cek-subsidi/aturan)',
+                        'detail' => 'Khusus Manajer & Asisten Manajer. Pemilihan produk memakai dropdown Select2 yang difilter hanya menampilkan barang aktif berstatus Subsidi dan non-pupuk (validasi backend ikut menolak produk non-subsidi maupun pupuk bersubsidi). Mendukung mode acuan Per NIK, Per KK, atau Kombinasi (NIK + KK), batas 1 atau 2 lapis, serta kolom Aksi ikon saja (Edit, Aktif/Nonaktif, Hapus) yang seragam dengan Master Barang. Jika suatu barang diubah menjadi Non-Subsidi/Nonaktif di Master Produk, aturan otomatis disembunyikan dari /cek-subsidi dan diberi badge peringatan di /cek-subsidi/aturan.',
+                    ],
+                    [
+                        'judul' => 'Contoh Seed Awal & Cakupan Non-Pupuk',
+                        'detail' => 'Migrasi awal mengisi 2 aturan contoh idempoten (non-pupuk): (1) Gas LPG 3 Kg Bersubsidi (AGR-LPG-3KG) — acuan Per KK, batas 1 tabung/minggu & 4 tabung/bulan, disertai pengingat cek MAP/MyPertamina; dan (2) Beras SPHP Bulog 5 Kg (AGR-SPHP-5KG) — acuan Per NIK, batas 2 pcs/hari. Komoditas subsidi lainnya (mis. Minyakita) dapat ditambahkan kapan saja melalui /cek-subsidi/aturan.',
                     ],
                 ],
             ],

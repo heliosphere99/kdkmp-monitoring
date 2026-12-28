@@ -24,6 +24,7 @@ use App\Http\Controllers\NoteAccountController;
 use App\Http\Controllers\OperasionalController;
 use App\Http\Controllers\PortalAdminController;
 use App\Http\Controllers\PortalArticleController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicAgrinasDepositController;
 use App\Http\Controllers\PublicPortalController;
 use App\Http\Controllers\PublicSarprasHandoverController;
@@ -42,6 +43,7 @@ use App\Http\Controllers\StorageTelegramController;
 use App\Http\Controllers\StbController;
 use App\Http\Controllers\StbImportExportController;
 use App\Http\Controllers\StockHistoryController;
+use App\Http\Controllers\SubsidyCheckController;
 use App\Http\Controllers\TelegramProxyController;
 use App\Http\Controllers\TiktokAnalyticsController;
 use App\Http\Controllers\UmkmController;
@@ -143,13 +145,23 @@ Route::middleware('guest')->group(function () {
     // Rate limiter berlapis custom (Username+IP & IP) dikelola dinamis di AuthController::login()
     Route::post('/login', [AuthController::class, 'login'])->name('login.post');
     Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
-    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->middleware('throttle:10,1')->name('password.email');
+    // Rate limiter berlapis custom (Email+IP & IP) + Turnstile dikelola dinamis di AuthController::sendResetLink()
+    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->name('password.email');
     Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
     Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1')->name('password.update');
 });
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    // Profil Akun Pengguna (Avatar lokal aman tanpa storage:link, data kepegawaian read-only)
+    Route::prefix('profil')->group(function () {
+        Route::get('/', [ProfileController::class, 'index'])->name('profil.index');
+        Route::put('/', [ProfileController::class, 'update'])->name('profil.update');
+        Route::put('/password', [ProfileController::class, 'updatePassword'])->name('profil.password.update');
+        Route::delete('/avatar', [ProfileController::class, 'deleteAvatar'])->name('profil.avatar.destroy');
+        Route::get('/avatar/{filename}', [ProfileController::class, 'showAvatar'])->name('profil.avatar.show');
+    });
     Route::post('/ai/scan-ktp-kk', [AiIdentityScanController::class, 'scan'])->middleware('throttle:30,1')->name('ai.scan-ktp-kk');
     Route::post('/session/heartbeat', [AuthController::class, 'heartbeat'])->name('session.heartbeat');
     Route::post('/session/{userSession}/force-logout', [AuthController::class, 'forceLogoutSession'])->name('session.force-logout');
@@ -179,6 +191,18 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('module:dashboard,can_view')->name('dashboard');
+
+    // Cek Kuota Komoditas Subsidi (Murni Read-Only — RBAC dicek di controller)
+    Route::prefix('cek-subsidi')->group(function () {
+        Route::get('/', [SubsidyCheckController::class, 'index'])->name('cek-subsidi.index');
+        Route::get('/cari-warga', [SubsidyCheckController::class, 'searchCustomers'])->name('cek-subsidi.search');
+        Route::get('/riwayat/{rule}/{customer}', [SubsidyCheckController::class, 'history'])->name('cek-subsidi.history');
+        Route::get('/aturan', [SubsidyCheckController::class, 'rules'])->name('cek-subsidi.rules');
+        Route::post('/aturan', [SubsidyCheckController::class, 'storeRule'])->name('cek-subsidi.rules.store');
+        Route::put('/aturan/{rule}', [SubsidyCheckController::class, 'updateRule'])->name('cek-subsidi.rules.update');
+        Route::post('/aturan/{rule}/toggle', [SubsidyCheckController::class, 'toggleRule'])->name('cek-subsidi.rules.toggle');
+        Route::delete('/aturan/{rule}', [SubsidyCheckController::class, 'destroyRule'])->name('cek-subsidi.rules.destroy');
+    });
 
     // Panduan & SOP Penggunaan Aplikasi (tersedia untuk seluruh pengguna login + Cetak PDF A4 Kop Surat)
     Route::prefix('panduan')->group(function () {
@@ -651,6 +675,11 @@ Route::middleware('auth')->group(function () {
 
             Route::get('/update-app', [AppUpdateController::class, 'index'])->name('pengaturan.update-app.index');
             Route::post('/update-app', [AppUpdateController::class, 'store'])->name('pengaturan.update-app.store');
+            Route::post('/update-app/init', [AppUpdateController::class, 'init'])->name('pengaturan.update-app.init');
+            Route::post('/update-app/step', [AppUpdateController::class, 'step'])->name('pengaturan.update-app.step');
+            Route::get('/update-app/log/{filename}/download', [AppUpdateController::class, 'downloadLog'])
+                ->where('filename', '[A-Za-z0-9._-]+')
+                ->name('pengaturan.update-app.log.download');
 
             Route::get('/storage-telegram', [StorageTelegramController::class, 'index'])->name('pengaturan.storage-telegram.index');
             Route::post('/storage-telegram/quota', [StorageTelegramController::class, 'saveQuota'])->name('pengaturan.storage-telegram.quota');

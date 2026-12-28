@@ -17,10 +17,12 @@ use App\Models\StoreSchedule;
 use App\Services\DynamicConfigService;
 use App\Services\HybridMediaService;
 use App\Services\OperationalCalendarService;
+use App\Services\SecuritySanitizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
@@ -321,11 +323,11 @@ class PublicPortalController extends Controller
     }
 
     /**
-     * Proxy gambar Portal Publik dari Telegram Cloud.
+     * Proxy gambar Portal Publik dari Telegram Cloud dengan cache disk lokal aman (TTL 7 hari).
      * Pengunjung umum hanya dapat membuka file milik konten PUBLISHED (dan saat portal aktif).
      * Pengguna login dengan izin modul portal dapat melihat preview DRAFT.
      */
-    public function media(Request $request, string $fileId, HybridMediaService $media)
+    public function media(Request $request, string $fileId, HybridMediaService $media, DynamicConfigService $configService)
     {
         abort_unless(preg_match('/^[A-Za-z0-9_-]+$/', $fileId) === 1, 404);
 
@@ -337,26 +339,141 @@ class PublicPortalController extends Controller
         $authorized = $this->isAuthorizedPortalMedia($fileId, (bool) $isAdminViewer);
         abort_unless($authorized, 404, 'Media portal tidak ditemukan atau belum dipublikasikan.');
 
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+        $cacheDir = storage_path('app/portal_media_cache');
+        $hashKey = sha1($fileId);
+        $ttlSeconds = 7 * 86400;
+
+        // 1. Sajikan dari cache disk lokal bila masih segar & tidak kosong (tanpa perlu storage:link)
+        $cached = $this->findFreshPortalMediaCache($cacheDir, $hashKey, $ttlSeconds);
+        if ($cached !== null) {
+            return response()->file($cached['path'], [
+                'Content-Type' => $cached['mime'],
+                'Content-Disposition' => $disposition.'; filename="portal_'.$hashKey.'.'.$cached['ext'].'"',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'public, max-age=86400',
+                'X-Portal-Media-Cache' => 'HIT',
+            ]);
+        }
+
+        // 2. Unduh dari Telegram Cloud (CURL_IPRESOLVE_V4, connectTimeout 10s, file_path cache 45m)
         try {
             $stream = $media->streamFileFromTelegram($fileId);
-            $ext = strtolower(pathinfo($stream['file_path'], PATHINFO_EXTENSION));
-            $mime = match ($ext) {
-                'png' => 'image/png',
-                'webp' => 'image/webp',
-                'gif' => 'image/gif',
-                default => 'image/jpeg',
-            };
+            $body = (string) ($stream['body'] ?? '');
+            $httpStatus = (int) ($stream['status'] ?? 200);
+            $remoteMime = strtolower(trim(explode(';', (string) ($stream['content_type'] ?? ''))[0]));
 
-            $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+            if ($httpStatus !== 200 || $body === '') {
+                throw new \RuntimeException("Respons Telegram tidak valid (HTTP {$httpStatus}, size ".strlen($body).').');
+            }
 
-            return response($stream['body'], 200, [
+            // Deteksi tipe gambar valid dari magic bytes agar respons HTML/JSON/error tidak pernah ter-cache
+            $imgInfo = @getimagesizefromstring($body);
+            $detectedMime = is_array($imgInfo) ? strtolower((string) ($imgInfo['mime'] ?? '')) : '';
+            $allowedImageMimes = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'image/gif' => 'gif',
+            ];
+
+            if (array_key_exists($detectedMime, $allowedImageMimes)) {
+                $mime = $detectedMime;
+                $ext = $allowedImageMimes[$detectedMime];
+                $this->writePortalMediaCacheAtomic($cacheDir, $hashKey, $ext, $body);
+            } else {
+                // Tolak respons error HTML/JSON dari server remote
+                $head = strtolower(ltrim(substr($body, 0, 64)));
+                if (in_array($remoteMime, ['text/html', 'application/json', 'text/plain'], true)
+                    || str_starts_with($head, '<!doctype')
+                    || str_starts_with($head, '<html')
+                    || str_starts_with($head, '{"ok":false')) {
+                    throw new \RuntimeException('Konten media dari Telegram bukan gambar yang valid (mime: '.($remoteMime ?: 'unknown').').');
+                }
+
+                $ext = strtolower(pathinfo((string) $stream['file_path'], PATHINFO_EXTENSION));
+                $mime = match ($ext) {
+                    'png' => 'image/png',
+                    'webp' => 'image/webp',
+                    'gif' => 'image/gif',
+                    default => 'image/jpeg',
+                };
+            }
+
+            $filename = 'portal_'.(basename((string) $stream['file_path']) ?: ($hashKey.'.'.$ext));
+
+            return response($body, 200, [
                 'Content-Type' => $mime,
-                'Content-Disposition' => $disposition.'; filename="portal_'.basename($stream['file_path']).'"',
+                'Content-Disposition' => $disposition.'; filename="'.$filename.'"',
                 'X-Content-Type-Options' => 'nosniff',
-                'Cache-Control' => 'private, max-age=3600',
+                'Cache-Control' => 'public, max-age=86400',
+                'X-Portal-Media-Cache' => 'MISS',
             ]);
         } catch (Throwable $e) {
-            abort(404, 'Media gagal dimuat dari Telegram Cloud: '.$e->getMessage());
+            $token = trim((string) $configService->get('telegram_bot_token', ''));
+            $safeMsg = SecuritySanitizer::maskSensitive($e->getMessage(), $token !== '' ? [$token] : []);
+            Log::warning('Gagal memuat media portal dari Telegram Cloud', [
+                'file_id_hash' => $hashKey,
+                'error' => $safeMsg,
+            ]);
+
+            abort(404, 'Media gagal dimuat dari Telegram Cloud.');
+        }
+    }
+
+    /**
+     * @return array{path: string, ext: string, mime: string}|null
+     */
+    private function findFreshPortalMediaCache(string $cacheDir, string $hashKey, int $ttlSeconds): ?array
+    {
+        if (! is_dir($cacheDir)) {
+            return null;
+        }
+
+        $map = [
+            'jpg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+        ];
+
+        $now = time();
+        foreach ($map as $ext => $mime) {
+            $path = $cacheDir.DIRECTORY_SEPARATOR.$hashKey.'.'.$ext;
+            if (! is_file($path)) {
+                continue;
+            }
+            $size = @filesize($path);
+            $mtime = @filemtime($path);
+            if ($size !== false && $size > 0 && $mtime !== false && ($now - $mtime) <= $ttlSeconds) {
+                return ['path' => $path, 'ext' => $ext, 'mime' => $mime];
+            }
+        }
+
+        return null;
+    }
+
+    private function writePortalMediaCacheAtomic(string $cacheDir, string $hashKey, string $ext, string $body): void
+    {
+        try {
+            if (! is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0775, true);
+                @chmod($cacheDir, 0775);
+            }
+            if (! is_dir($cacheDir) || ! is_writable($cacheDir)) {
+                return;
+            }
+
+            $target = $cacheDir.DIRECTORY_SEPARATOR.$hashKey.'.'.$ext;
+            $tmp = $target.'.tmp_'.bin2hex(random_bytes(4));
+            if (@file_put_contents($tmp, $body, LOCK_EX) === strlen($body)) {
+                @chmod($tmp, 0664);
+                @rename($tmp, $target);
+            } else {
+                @unlink($tmp);
+            }
+        } catch (Throwable) {
+            // Jangan gagal menampilkan gambar hanya karena cache disk tidak writable
         }
     }
 
@@ -407,9 +524,9 @@ class PublicPortalController extends Controller
     }
 
     /**
-     * Proxy dokumen Pusat Unduhan dari Telegram Cloud dengan nama file asli.
+     * Proxy dokumen Pusat Unduhan dari Telegram Cloud dengan cache disk lokal atomik (TTL 7 hari).
      */
-    public function downloadDocument(Request $request, string $fileId, HybridMediaService $media)
+    public function downloadDocument(Request $request, string $fileId, HybridMediaService $media, DynamicConfigService $configService)
     {
         abort_unless(preg_match('/^[A-Za-z0-9_-]+$/', $fileId) === 1, 404);
 
@@ -424,23 +541,145 @@ class PublicPortalController extends Controller
             ->when(! $isAdminViewer, fn ($q) => $q->where('status', PortalDownload::STATUS_PUBLISHED))
             ->firstOrFail();
 
+        $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', (string) ($download->file_name ?: 'dokumen_kdkmp.pdf'))
+            ?: 'dokumen_kdkmp.pdf';
+        $ext = strtolower((string) pathinfo($safeName, PATHINFO_EXTENSION));
+        if ($ext === '' || ! preg_match('/^[a-z0-9]{1,10}$/', $ext)) {
+            $ext = 'bin';
+        }
+        $mime = $this->resolveDownloadMimeType($ext);
+
+        $cacheDir = storage_path('app/portal_media_cache');
+        $hashKey = sha1('dl:'.$fileId);
+        $ttlSeconds = 7 * 86400;
+        $cachePath = $cacheDir.DIRECTORY_SEPARATOR.$hashKey.'.'.$ext;
+
+        // 1. Sajikan dari cache disk lokal bila masih segar & tidak kosong
+        if (is_file($cachePath)) {
+            $size = @filesize($cachePath);
+            $mtime = @filemtime($cachePath);
+            if ($size !== false && $size > 0 && $mtime !== false && (time() - $mtime) <= $ttlSeconds) {
+                $download->increment('download_count');
+
+                return response()->file($cachePath, [
+                    'Content-Type' => $mime,
+                    'Content-Disposition' => 'attachment; filename="'.$safeName.'"',
+                    'Content-Length' => (string) $size,
+                    'X-Content-Type-Options' => 'nosniff',
+                    'Cache-Control' => 'private, max-age=300',
+                    'X-Portal-Media-Cache' => 'HIT',
+                ]);
+            }
+        }
+
+        // 2. Unduh langsung ke file sementara (sink) di storage/app/portal_media_cache/
+        //    agar file > 2 MB tidak memakai php://temp dan tetap hemat RAM di XAMPP/cPanel.
+        $tmpPath = null;
+        $canWriteCache = false;
         try {
-            $stream = $media->streamFileFromTelegram($fileId);
+            if (! is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0775, true);
+                @chmod($cacheDir, 0775);
+            }
+            $canWriteCache = is_dir($cacheDir) && is_writable($cacheDir);
+            $tmpDir = $canWriteCache ? $cacheDir : rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR);
+            $tmpPath = $tmpDir.DIRECTORY_SEPARATOR.$hashKey.'.tmp_'.bin2hex(random_bytes(4));
+
+            $stream = $media->streamFileFromTelegramToPath($fileId, $tmpPath);
+            $size = (int) ($stream['size'] ?? 0);
+            $httpStatus = (int) ($stream['status'] ?? 200);
+            $remoteMime = strtolower(trim(explode(';', (string) ($stream['content_type'] ?? ''))[0]));
+
+            if ($httpStatus !== 200 || $size <= 0 || ! is_file($tmpPath)) {
+                throw new \RuntimeException("Respons Telegram tidak valid (HTTP {$httpStatus}, size {$size}).");
+            }
+
+            // Cek 64 byte pertama agar respons error HTML/JSON tidak pernah ter-cache atau dikirim
+            $fh = @fopen($tmpPath, 'rb');
+            $headRaw = $fh ? (string) fread($fh, 64) : '';
+            if ($fh) {
+                fclose($fh);
+            }
+            $head = strtolower(ltrim($headRaw));
+            if (in_array($remoteMime, ['text/html', 'application/json'], true)
+                || str_starts_with($head, '<!doctype')
+                || str_starts_with($head, '<html')
+                || str_starts_with($head, '{"ok":false')) {
+                throw new \RuntimeException('Konten dokumen dari Telegram tidak valid (mime: '.($remoteMime ?: 'unknown').').');
+            }
+
+            if ($ext === 'bin' && ! empty($stream['file_path'])) {
+                $remoteExt = strtolower((string) pathinfo((string) $stream['file_path'], PATHINFO_EXTENSION));
+                if ($remoteExt !== '' && preg_match('/^[a-z0-9]{1,10}$/', $remoteExt)) {
+                    $ext = $remoteExt;
+                    $mime = $this->resolveDownloadMimeType($ext);
+                    $cachePath = $cacheDir.DIRECTORY_SEPARATOR.$hashKey.'.'.$ext;
+                }
+            }
+
             $download->increment('download_count');
 
-            $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', (string) ($download->file_name ?: basename($stream['file_path'])))
-                ?: 'dokumen_kdkmp.pdf';
+            if ($canWriteCache) {
+                @chmod($tmpPath, 0664);
+                if (@rename($tmpPath, $cachePath)) {
+                    $tmpPath = null;
 
-            return response($stream['body'], 200, [
-                'Content-Type' => 'application/octet-stream',
-                'Content-Disposition' => 'attachment; filename="'.$safeName.'"',
-                'Content-Length' => (string) $stream['size'],
+                    return response()->file($cachePath, [
+                        'Content-Type' => $mime,
+                        'Content-Disposition' => 'attachment; filename="'.$safeName.'"',
+                        'Content-Length' => (string) $size,
+                        'X-Content-Type-Options' => 'nosniff',
+                        'Cache-Control' => 'private, max-age=300',
+                        'X-Portal-Media-Cache' => 'MISS',
+                    ]);
+                }
+            }
+
+            $fallbackFile = $tmpPath;
+            $tmpPath = null;
+
+            return response()->download($fallbackFile, $safeName, [
+                'Content-Type' => $mime,
+                'Content-Length' => (string) $size,
                 'X-Content-Type-Options' => 'nosniff',
                 'Cache-Control' => 'private, max-age=300',
-            ]);
+                'X-Portal-Media-Cache' => 'BYPASS',
+            ])->deleteFileAfterSend(true);
         } catch (Throwable $e) {
-            abort(404, 'Berkas gagal diunduh dari Telegram Cloud: '.$e->getMessage());
+            if ($tmpPath && is_file($tmpPath)) {
+                @unlink($tmpPath);
+            }
+            $token = trim((string) $configService->get('telegram_bot_token', ''));
+            $safeMsg = SecuritySanitizer::maskSensitive($e->getMessage(), $token !== '' ? [$token] : []);
+            Log::warning('Gagal mengunduh dokumen portal dari Telegram Cloud', [
+                'download_id' => $download->id,
+                'file_name' => $safeName,
+                'file_id_hash' => $hashKey,
+                'error' => $safeMsg,
+            ]);
+
+            abort(404, 'Berkas gagal diunduh dari Telegram Cloud.');
         }
+    }
+
+    private function resolveDownloadMimeType(string $ext): string
+    {
+        return match (strtolower($ext)) {
+            'pdf' => 'application/pdf',
+            'doc' => 'application/msword',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'xls' => 'application/vnd.ms-excel',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'ppt' => 'application/vnd.ms-powerpoint',
+            'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'zip' => 'application/zip',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'txt' => 'text/plain; charset=utf-8',
+            default => 'application/octet-stream',
+        };
     }
 
     private function isAuthorizedPortalMedia(string $fileId, bool $allowDraft): bool

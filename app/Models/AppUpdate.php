@@ -14,6 +14,7 @@ class AppUpdate extends Model
         'files_updated_count',
         'status',
         'error_message',
+        'log_path',
         'updated_by',
     ];
 

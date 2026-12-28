@@ -1258,7 +1258,9 @@ class MasterExcelService
         $customer->nik_masked = $this->crypto->mask($w['nik']);
 
         if (! empty($w['no_kk'])) {
+            $cleanKk = preg_replace('/\D+/', '', (string) $w['no_kk']) ?: trim((string) $w['no_kk']);
             $customer->kk_encrypted = $this->crypto->encrypt($w['no_kk']);
+            $customer->kk_hash = $this->crypto->hash($cleanKk);
             $customer->kk_masked = $this->crypto->mask($w['no_kk']);
         }
 

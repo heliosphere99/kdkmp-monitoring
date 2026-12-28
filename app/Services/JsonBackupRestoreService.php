@@ -25,6 +25,7 @@ class JsonBackupRestoreService
         'payment_methods',
         'expense_categories',
         'products',
+        'subsidy_rules',
         'product_price_histories',
         'racks',
         'rack_items',

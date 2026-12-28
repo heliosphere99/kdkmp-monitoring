@@ -118,7 +118,9 @@ class MasterKtpKkScanController extends Controller
             $customer->nik_masked = $this->crypto->mask($nik);
         }
         if ($kk !== '') {
+            $cleanKk = preg_replace('/\D+/', '', $kk) ?: trim($kk);
             $customer->kk_encrypted = $this->crypto->encrypt($kk);
+            $customer->kk_hash = $this->crypto->hash($cleanKk);
             $customer->kk_masked = $this->crypto->mask($kk);
         }
 

@@ -19,6 +19,7 @@ class Customer extends Model
         'nik_hash',
         'nik_masked',
         'kk_encrypted',
+        'kk_hash',
         'kk_masked',
         'alamat_singkat',
         'is_anggota_koperasi',

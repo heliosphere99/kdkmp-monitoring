@@ -31,6 +31,7 @@ class User extends Authenticatable
         'name',
         'username',
         'email',
+        'avatar_path',
         'password',
         'role_jabatan',
         'is_active',
@@ -62,6 +63,36 @@ class User extends Authenticatable
     public function isManager(): bool
     {
         return $this->role_jabatan === 'Manajer';
+    }
+
+    public function getInitialsAttribute(): string
+    {
+        $name = trim((string) ($this->name ?? 'U'));
+        if ($name === '') {
+            return 'U';
+        }
+
+        return mb_strtoupper(mb_substr($name, 0, 1));
+    }
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        $path = trim((string) ($this->avatar_path ?? ''));
+        if ($path === '') {
+            return null;
+        }
+
+        $safeName = basename(str_replace('\\', '/', $path));
+        if ($safeName === '' || ! preg_match('/^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/i', $safeName)) {
+            return null;
+        }
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('public');
+        if (! $disk->exists('avatars/'.$safeName)) {
+            return null;
+        }
+
+        return route('profil.avatar.show', ['filename' => $safeName]);
     }
 
     public function employee(): HasOne

@@ -15,7 +15,7 @@ class DynamicConfigService
     {
         return [
             'app_name' => 'KDKMP Monitoring',
-            'app_version' => '1.11.0',
+            'app_version' => '1.12.0',
             'agrinas_reconcile_channels' => 'tunai',
             'gerai_name' => 'KDKMP Desa Lawatan',
             'badan_hukum' => 'AHU-0000000.AH.01.26.TAHUN 2025',

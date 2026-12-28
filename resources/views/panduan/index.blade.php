@@ -10,6 +10,7 @@
         'sarpras.index' => kdkmp_can('sarpras', 'can_view'),
         'umkm.index' => kdkmp_can('umkm', 'can_view'),
         'laporan.index' => kdkmp_can('laporan', 'can_view'),
+        'cek-subsidi.index' => kdkmp_can('penjualan', 'can_view') || kdkmp_can('master', 'can_view'),
     ];
 @endphp
 
@@ -89,7 +90,7 @@
                 <input
                     type="text"
                     x-model="q"
-                    placeholder="Ketik kata kunci: cloudflare, turnstile, site key, secret key, setoran agrinas, buku tamu wajib login, filter stok, sarpras, verval kemenkop, menu 3 titik, daterangepicker..."
+                    placeholder="Ketik kata kunci: cek subsidi, kuota lpg, sphp, update log, progress bar, cache telegram, cloudflare, turnstile, setoran agrinas, buku tamu wajib login, filter stok, sarpras..."
                     class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs focus:border-[#134E5E] focus:outline-none"
                 >
             </div>

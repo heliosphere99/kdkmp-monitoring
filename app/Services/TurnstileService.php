@@ -165,12 +165,12 @@ class TurnstileService
     }
 
     /**
-     * Verifikasi token Turnstile secara ketat (success, action === 'login', hostname cocok).
+     * Verifikasi token Turnstile secara ketat (success, action cocok, hostname cocok).
      * Fail-closed saat timeout atau gangguan koneksi keluar ke Cloudflare.
      *
      * @return array{ok: bool, message: string, error_type: string, error_codes?: array<int, string>}
      */
-    public function verifyToken(string $token, string $remoteIp, string $expectedHost): array
+    public function verifyToken(string $token, string $remoteIp, string $expectedHost, string $expectedAction = 'login'): array
     {
         $token = trim($token);
         if ($token === '') {
@@ -250,12 +250,14 @@ class TurnstileService
         }
 
         $returnedAction = (string) ($data['action'] ?? '');
-        if ($returnedAction !== 'login') {
-            $this->recordFailure('action_mismatch', $remoteIp, "action={$returnedAction}");
+        if ($returnedAction !== $expectedAction) {
+            $this->recordFailure('action_mismatch', $remoteIp, "expected={$expectedAction},got={$returnedAction}");
 
             return [
                 'ok' => false,
-                'message' => 'Token verifikasi keamanan tidak sesuai untuk halaman login.',
+                'message' => $expectedAction === 'login'
+                    ? 'Token verifikasi keamanan tidak sesuai untuk halaman login.'
+                    : 'Token verifikasi keamanan tidak sesuai untuk halaman ini.',
                 'error_type' => 'action_mismatch',
             ];
         }

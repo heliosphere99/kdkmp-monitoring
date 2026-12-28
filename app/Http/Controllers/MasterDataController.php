@@ -1114,7 +1114,9 @@ class MasterDataController extends Controller
             $customer->nik_masked = $crypto->mask($data['nik']);
         }
         if (! empty($data['kk'])) {
+            $cleanKk = preg_replace('/\D+/', '', (string) $data['kk']) ?: trim((string) $data['kk']);
             $customer->kk_encrypted = $crypto->encrypt($data['kk']);
+            $customer->kk_hash = $crypto->hash($cleanKk);
             $customer->kk_masked = $crypto->mask($data['kk']);
         }
 

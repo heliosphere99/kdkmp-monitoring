@@ -40,6 +40,7 @@
         ] : []),
         ['key' => 'riwayat_barang', 'label' => 'Riwayat Keluar Masuk', 'route' => 'riwayat-barang.index', 'pattern' => 'riwayat-barang*', 'icon' => 'M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4'],
         ['key' => 'penjualan', 'label' => 'Penjualan & Agrinas', 'route' => 'penjualan.index', 'pattern' => 'penjualan*', 'icon' => 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z'],
+        ['key' => 'penjualan', 'any_can_keys' => ['penjualan', 'master'], 'label' => 'Cek Kuota Subsidi', 'route' => 'cek-subsidi.index', 'pattern' => 'cek-subsidi*', 'icon' => 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z'],
         ['key' => 'operasional', 'label' => 'Operasional & Mitra', 'route' => 'operasional.index', 'pattern' => 'operasional*', 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
         ['key' => 'sarpras', 'label' => 'SARPRAS & Utilitas', 'route' => 'sarpras.index', 'pattern' => 'sarpras*', 'icon' => 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10'],
         ['key' => 'umkm', 'label' => 'Data UMKM Desa', 'route' => 'umkm.index', 'pattern' => 'umkm*', 'icon' => 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'],
@@ -255,8 +256,12 @@
                         @click="userMenuOpen = !userMenuOpen"
                         class="inline-flex items-center gap-1.5 sm:gap-2.5 pl-1.5 pr-2 sm:pl-2.5 sm:pr-3 py-1 sm:py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
                     >
-                        <div class="w-7 h-7 rounded-full bg-[#134E5E] text-white text-xs font-bold flex items-center justify-center shrink-0">
-                            {{ strtoupper(substr($user->name ?? 'U', 0, 1)) }}
+                        <div class="w-7 h-7 rounded-full bg-[#134E5E] text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                            @if($user?->avatar_url)
+                                <img src="{{ $user->avatar_url }}" alt="{{ $user->name }}" class="w-full h-full object-cover">
+                            @else
+                                {{ $user?->initials ?? 'U' }}
+                            @endif
                         </div>
                         <div class="text-left hidden md:block leading-tight">
                             <div class="text-xs font-bold text-slate-800 max-w-[140px] truncate">{{ $user->name ?? '' }}</div>
@@ -269,12 +274,22 @@
                         x-show="userMenuOpen"
                         x-cloak
                         @click.outside="userMenuOpen = false"
-                        class="absolute right-0 mt-2 w-56 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 text-sm"
+                        class="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 text-sm"
                     >
-                        <div class="px-4 py-2 border-b border-slate-100">
-                            <div class="font-bold text-slate-800 truncate">{{ $user->name }}</div>
-                            <div class="text-xs text-slate-500 truncate">{{ $user->email }}</div>
+                        <div class="px-4 py-2.5 border-b border-slate-100 flex items-center gap-2.5">
+                            <div class="w-9 h-9 rounded-full bg-[#134E5E] text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
+                                @if($user?->avatar_url)
+                                    <img src="{{ $user->avatar_url }}" alt="{{ $user->name }}" class="w-full h-full object-cover">
+                                @else
+                                    {{ $user?->initials ?? 'U' }}
+                                @endif
+                            </div>
+                            <div class="min-w-0">
+                                <div class="font-bold text-slate-800 truncate">{{ $user->name }}</div>
+                                <div class="text-xs text-slate-500 truncate">{{ $user->email }}</div>
+                            </div>
                         </div>
+                        <a href="{{ route('profil.index') }}" class="block px-4 py-2 text-xs font-semibold text-[#134E5E] hover:bg-teal-50/70">Profil Saya</a>
                         <a href="{{ route('absensi.index') }}" class="block px-4 py-2 text-xs text-slate-700 hover:bg-slate-50">Absensi Hari Ini</a>
                         @if(kdkmp_can('pengaturan'))
                             <a href="{{ route('pengaturan.index') }}" class="block px-4 py-2 text-xs text-slate-700 hover:bg-slate-50">Pengaturan Sistem</a>
@@ -327,7 +342,9 @@
                                 ? true
                                 : (!empty($item['manager_only'])
                                     ? ($user?->isManager() ?? false)
-                                    : kdkmp_can($item['key'], 'can_view'));
+                                    : (!empty($item['any_can_keys'])
+                                        ? ($user?->isManager() || collect($item['any_can_keys'])->contains(fn ($mk) => kdkmp_can($mk, 'can_view')))
+                                        : kdkmp_can($item['key'], 'can_view')));
                         @endphp
                         @if($canSeeNav)
                             @php $active = request()->is($item['pattern']); @endphp

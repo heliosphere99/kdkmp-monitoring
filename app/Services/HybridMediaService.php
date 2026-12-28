@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -1060,35 +1062,177 @@ class HybridMediaService
     public function streamFileFromTelegram(string $telegramFileId): array
     {
         $token = trim((string) $this->configService->get('telegram_bot_token', ''));
-        if ($token === '' || trim($telegramFileId) === '') {
+        $telegramFileId = trim($telegramFileId);
+        if ($token === '' || $telegramFileId === '') {
             throw new RuntimeException('Konfigurasi Telegram atau ID file tidak valid.');
         }
 
-        $meta = Http::timeout(10)->get("https://api.telegram.org/bot{$token}/getFile", [
-            'file_id' => $telegramFileId,
-        ]);
+        $httpOpts = ['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]];
+        $pathCacheKey = 'tg_file_path:'.sha1($telegramFileId);
+        $cachedPath = Cache::get($pathCacheKey);
+        $filePath = is_string($cachedPath) && trim($cachedPath) !== '' ? trim($cachedPath) : '';
+
+        if ($filePath === '') {
+            $filePath = $this->fetchTelegramFilePath($token, $telegramFileId, $httpOpts);
+            Cache::put($pathCacheKey, $filePath, now()->addMinutes(45));
+        }
+
+        $binary = $this->httpGetWithRetry(
+            "https://api.telegram.org/file/bot{$token}/{$filePath}",
+            [],
+            $httpOpts,
+            connectTimeout: 15,
+            timeout: 60
+        );
+
+        // Jika file_path cache ternyata kedaluwarsa lebih cepat di sisi Telegram, segarkan 1 kali
+        if (! $binary->successful() && is_string($cachedPath) && $cachedPath !== '') {
+            Cache::forget($pathCacheKey);
+            $filePath = $this->fetchTelegramFilePath($token, $telegramFileId, $httpOpts);
+            Cache::put($pathCacheKey, $filePath, now()->addMinutes(45));
+
+            $binary = $this->httpGetWithRetry(
+                "https://api.telegram.org/file/bot{$token}/{$filePath}",
+                [],
+                $httpOpts,
+                connectTimeout: 15,
+                timeout: 60
+            );
+        }
+
+        if (! $binary->successful()) {
+            throw new RuntimeException('Gagal mengunduh stream file dari server Telegram (HTTP '.$binary->status().').');
+        }
+
+        $body = $binary->body();
+        if ($body === '') {
+            throw new RuntimeException('Server Telegram mengembalikan file kosong.');
+        }
+
+        return [
+            'body' => $body,
+            'file_path' => $filePath,
+            'size' => strlen($body),
+            'status' => $binary->status(),
+            'content_type' => (string) ($binary->header('Content-Type') ?: ''),
+        ];
+    }
+
+    /**
+     * Unduh file dari Telegram langsung ke file lokal (sink) agar tidak memakai php://temp
+     * (menghindari error "Unable to create temporary file" untuk file > 2 MB di XAMPP/cPanel)
+     * dan tetap hemat RAM.
+     *
+     * @return array{file_path: string, size: int, status: int, content_type: string}
+     */
+    public function streamFileFromTelegramToPath(string $telegramFileId, string $destPath): array
+    {
+        $token = trim((string) $this->configService->get('telegram_bot_token', ''));
+        $telegramFileId = trim($telegramFileId);
+        if ($token === '' || $telegramFileId === '') {
+            throw new RuntimeException('Konfigurasi Telegram atau ID file tidak valid.');
+        }
+
+        $httpOpts = ['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]];
+        $pathCacheKey = 'tg_file_path:'.sha1($telegramFileId);
+        $cachedPath = Cache::get($pathCacheKey);
+        $filePath = is_string($cachedPath) && trim($cachedPath) !== '' ? trim($cachedPath) : '';
+
+        if ($filePath === '') {
+            $filePath = $this->fetchTelegramFilePath($token, $telegramFileId, $httpOpts);
+            Cache::put($pathCacheKey, $filePath, now()->addMinutes(45));
+        }
+
+        $sinkOpts = array_merge($httpOpts, ['sink' => $destPath]);
+        $binary = $this->httpGetWithRetry(
+            "https://api.telegram.org/file/bot{$token}/{$filePath}",
+            [],
+            $sinkOpts,
+            connectTimeout: 15,
+            timeout: 60
+        );
+
+        if (! $binary->successful() && is_string($cachedPath) && $cachedPath !== '') {
+            @unlink($destPath);
+            Cache::forget($pathCacheKey);
+            $filePath = $this->fetchTelegramFilePath($token, $telegramFileId, $httpOpts);
+            Cache::put($pathCacheKey, $filePath, now()->addMinutes(45));
+
+            $binary = $this->httpGetWithRetry(
+                "https://api.telegram.org/file/bot{$token}/{$filePath}",
+                [],
+                $sinkOpts,
+                connectTimeout: 15,
+                timeout: 60
+            );
+        }
+
+        if (! $binary->successful()) {
+            @unlink($destPath);
+            throw new RuntimeException('Gagal mengunduh stream file dari server Telegram (HTTP '.$binary->status().').');
+        }
+
+        clearstatcache(true, $destPath);
+        $size = is_file($destPath) ? (int) (@filesize($destPath) ?: 0) : 0;
+        if ($size <= 0) {
+            @unlink($destPath);
+            throw new RuntimeException('Server Telegram mengembalikan file kosong.');
+        }
+
+        return [
+            'file_path' => $filePath,
+            'size' => $size,
+            'status' => $binary->status(),
+            'content_type' => (string) ($binary->header('Content-Type') ?: ''),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $httpOpts
+     */
+    private function fetchTelegramFilePath(string $token, string $telegramFileId, array $httpOpts): string
+    {
+        $meta = $this->httpGetWithRetry(
+            "https://api.telegram.org/bot{$token}/getFile",
+            ['file_id' => $telegramFileId],
+            $httpOpts,
+            connectTimeout: 15,
+            timeout: 25
+        );
 
         if (! $meta->successful() || ! ($meta->json('ok') ?? false)) {
             $desc = $meta->json('description') ?: ('HTTP '.$meta->status());
             throw new RuntimeException('Gagal mengambil metadata file Telegram: '.$desc);
         }
 
-        $filePath = (string) ($meta->json('result.file_path') ?? '');
+        $filePath = trim((string) ($meta->json('result.file_path') ?? ''));
         if ($filePath === '') {
             throw new RuntimeException('Path file Telegram tidak ditemukan.');
         }
 
-        $binary = Http::timeout(25)->get("https://api.telegram.org/file/bot{$token}/{$filePath}");
-        if (! $binary->successful()) {
-            throw new RuntimeException('Gagal mengunduh stream file dari server Telegram (HTTP '.$binary->status().').');
+        return $filePath;
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     * @param  array<string, mixed>  $httpOpts
+     */
+    private function httpGetWithRetry(string $url, array $query, array $httpOpts, int $connectTimeout = 15, int $timeout = 30)
+    {
+        $attempts = 0;
+        while (true) {
+            $attempts++;
+            try {
+                return Http::connectTimeout($connectTimeout)
+                    ->timeout($timeout)
+                    ->withOptions($httpOpts)
+                    ->get($url, $query);
+            } catch (ConnectionException $e) {
+                if ($attempts >= 2) {
+                    throw $e;
+                }
+                usleep(250000);
+            }
         }
-
-        $body = $binary->body();
-
-        return [
-            'body' => $body,
-            'file_path' => $filePath,
-            'size' => strlen($body),
-        ];
     }
 }

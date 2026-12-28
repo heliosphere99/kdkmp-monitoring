@@ -131,18 +131,76 @@ class AuthController extends Controller
         return redirect()->route('login')->with('info', 'Anda telah keluar dari sistem.');
     }
 
-    public function showForgotPassword()
+    public function showForgotPassword(TurnstileService $turnstile)
     {
-        return view('auth.forgot-password');
+        return view('auth.forgot-password', [
+            'turnstileActive' => $turnstile->isActive(),
+            'turnstileSiteKey' => $turnstile->getSiteKey(),
+            'turnstileTheme' => $turnstile->getTheme(),
+        ]);
     }
 
-    public function sendResetLink(Request $request, DynamicConfigService $configService)
+    public function sendResetLink(Request $request, DynamicConfigService $configService, TurnstileService $turnstile)
     {
-        $request->validate(['email' => 'required|email']);
-        $user = User::where('email', $request->email)->first();
+        // Lapis 1: Honeypot anti-bot
+        if (trim((string) $request->input('website_url_hp', '')) !== '') {
+            return back()
+                ->withInput($request->only('email'))
+                ->with('error', 'Permintaan reset kata sandi tidak dapat diproses. Silakan coba kembali.');
+        }
+
+        $validated = $request->validate([
+            'email' => 'required|email|max:150',
+        ], [
+            'email.required' => 'Email wajib diisi.',
+            'email.email' => 'Format email tidak valid.',
+        ]);
+
+        $ip = (string) ($request->ip() ?: '0.0.0.0');
+        $emailKeyRaw = mb_strtolower(trim($validated['email']));
+
+        // Lapis 2: Rate Limiter berlapis dinamis (Email+IP & IP) mengikuti /pengaturan?tab=keamanan
+        $rl = $turnstile->rateLimitConfig();
+        $accountKey = 'forgot-fail:acc:'.sha1($emailKeyRaw.'|'.$ip);
+        $ipKey = 'forgot-fail:ip:'.sha1($ip);
+        $decaySeconds = $rl['decay_minutes'] * 60;
+
+        if ($rl['enabled']) {
+            if (RateLimiter::tooManyAttempts($ipKey, $rl['max_ip'])) {
+                $wait = RateLimiter::availableIn($ipKey);
+
+                return back()
+                    ->withInput($request->only('email'))
+                    ->with('error', "Terlalu banyak permintaan reset kata sandi dari jaringan ini. Silakan coba lagi dalam {$wait} detik.");
+            }
+
+            if (RateLimiter::tooManyAttempts($accountKey, $rl['max_user'])) {
+                $wait = RateLimiter::availableIn($accountKey);
+
+                return back()
+                    ->withInput($request->only('email'))
+                    ->with('error', "Terlalu banyak permintaan reset kata sandi. Silakan tunggu {$wait} detik sebelum mencoba kembali.");
+            }
+
+            RateLimiter::hit($accountKey, $decaySeconds);
+            RateLimiter::hit($ipKey, $decaySeconds);
+        }
+
+        // Lapis 3: Cloudflare Turnstile (action = forgot_password; auto-bypass jika OFF atau key kosong)
+        if ($turnstile->isActive()) {
+            $token = (string) $request->input('cf-turnstile-response', '');
+            $verify = $turnstile->verifyToken($token, $ip, $request->getHost(), 'forgot_password');
+            if (! $verify['ok']) {
+                return back()
+                    ->withInput($request->only('email'))
+                    ->with('error', $verify['message']);
+            }
+        }
+
+        $user = User::where('email', $validated['email'])->first();
 
         if (! $user) {
-            return back()->with('error', 'Email tidak terdaftar pada sistem.');
+            return back()->withInput($request->only('email'))->with('error', 'Email tidak terdaftar pada sistem.');
         }
 
         $configService->applyRuntimeConfig();
